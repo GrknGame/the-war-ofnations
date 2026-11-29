@@ -1,0 +1,1683 @@
+Oyunun adı: The War Of Nations, gerçek dünya haritası üzerinde oynanan, 36.000'den fazla gerçek eyaleti içeren büyük bir strateji oyunudur. İstediğiniz ülkeyi seçin ve yönetin: bütçeyi yazın, halkı, orduyu ve başkenti yanınızda tutun, seçimleri kazanın, ittifaklar kurun ve sınırlarınızı koruyun.
+
+Ulusların Savası. Günümüz dünyasında (2026) veya şu tarihi senaryolardan birinde başlayın: 1914, 1920 (Ankara Meclisi'nin açıldığı günden itibaren Türk Kurtuluş Savaşı) veya 1939. Her dönemin kendine özgü birimleri, teknolojileri, olayları ve resimleri vardır.
+
+Gerçek ekonomi. Vergiler ve beş harcama kalemi, borç ve faiz, inşaat projeleri ve gerçek kaynaklar: petrol, gaz, kömür, demir, bakır, kereste, atlar, kauçuk, uranyum, lityum ve daha fazlası, yüzlerce gerçek havzada yer alıyor. Abluka altında petrolünüz azalırsa tanklarınız, uçaklarınız ve gemileriniz yavaşlar.
+
+İsterseniz bir danışman da mevcut. Ekonomi konusunda yeni misiniz? Bütçe, durumunuzu tek bir renkli çizgiyle gösterir; danışman ise etkileriyle birlikte en fazla üç adım önerir ve bunları tek bir tıklamayla uygular veya bütçeyi sizin için çalıştırır. Sözlük her terimi açıklar. Deneyimli oyuncular bunların hepsini görmezden gelebilir: altındaki rakamlar aynıdır.
+
+Hafızalı diplomasi. İttifaklar beş yıl sürer ve bir nedene ihtiyaç duyar; ilişkileri ihmal ederseniz zayıflar; sizi düşman olarak görmek isteyen bir ülke elçilerinizi dinlemez. Saldırganlığın bir bedeli vardır: yaptırımlar, koalisyonlar ve yavaş yavaş size karşı dönen ülkeler.
+
+Karada, denizde ve havada savaş. Ordular, filolar ve hava birlikleri, deniz bombardımanı, paraşütçüler, çıkarmalar, ikmal hatları, 1914'te siperler ve 1939'da yıldırım savaşı. Cephe emirleri verin ve ordularınız bir sınırı tutsun veya kendi başlarına ilerlesin, savaş çıktığında kısmi veya genel seferberlik ilan edin. İstihbarat, bir komşunun saldırmasından haftalar önce sizi uyarır. Barış masasında her iki taraf da toprak, para ve şartlar üzerinde pazarlık yapar.
+
+Boğazlar, vasallar ve isyancılar. Boğaz'ın, Cebelitarık'ın, Süveyş'in veya Panama'nın her iki kıyısını da elinde tutan kişi geçiş ücretini belirler ve kimin geçeceğine karar verir. Vasallar yaratın ve bayraklarını tasarlayın veya asimile olmamış halkların isyancı olarak yükselişini izleyin. Görevden ayrıldığınızda, saltanatınız haritada yeniden canlandırılır ve bir tarih kitabı olarak yazılır.
+
+Dünya krizleri. Petrol şokları, durgunluklar, salgınlar, kuraklıklar ve ekonomik patlamalar herkesi aynı anda etkiledi.
+
+Oyun tarayıcınızda çalışır ve tarayıcınıza kaydedilir. Türkçe ve İngilizce dillerindedir. 18 adımlık bir eğitim, ilk oyununuzun temellerini öğretir. Bu erken bir sürümdür ve oyun hala geliştirilme aşamasındadır; yorumlarda geri bildirimleriniz çok değerlidir.
+
+
+Nasıl oynanır?
+Bir ülke seçin. Yeni oyun'a basın, bir dönem seçin ve haritadaki veya listedeki herhangi bir ülkeye tıklayın, ardından hükümetini kurun. İlk oyununuzda, her bir düğmeyi vurgulayarak size her temel bilgiyi gösteren 18 adımlık bir eğitim verilecektir.
+Zaman günler cinsinden ilerler. Boşluk tuşu duraklatır ve devam ettirir; 1-5 tuşları hızı ayarlar. Kararlar ve olaylar, yanıtlamanız gereken dosyalar olarak gelir.
+Ekonomiyi yönetin. Vergiler her ay hazineye girer. Ekonomi (E) bölümünde vergileri ve harcamaları ayarlayın, araştırma (R) ve inşaat (S) çalışmalarına başlayın. Hazine boşalırsa, açık borca, borç da faize dönüşür. Ne yapacağınızdan emin değil misiniz? Bütçe bölümündeki Danışmana Sor seçeneğine basın.
+İktidarda kalın. Halk, ordu ve sermaye farklı şeyler istiyor (Hükümet, H). Meşruiyet puanınız 32'nin altındaysa krizdesiniz; 20'nin altındaysa düşersiniz veya darbeyle karşı karşıya kalırsınız. Rejiminiz seçimleri düzenlerse kazanın.
+Diplomasi. Diplomasi'yi (D) açın veya bir ülkeye tıklayın: elçiler gönderin, ticaret, saldırmazlık ve ittifak anlaşmaları imzalayın, savaş nedeni hazırlayın.
+Savaş. Tümenleri eğitin (A). Bir ordu seçin (W veya üzerine tıklayın) ve yürüyüşe geçmek için bir eyalete tıklayın veya sağ tıklayın. T saldırı veya savunmayı ayarlar, C geri çekilir, B birleştirir. Toprakları alın, ardından barış masasında şartları yazın.
+Emin değilseniz: Herhangi bir sayının üzerine gelerek neden o değere sahip olduğunu görebilir ve oyun içi kılavuz için ? tuşuna basabilirsiniz. Haritada kaybolduysanız, Home tuşu sizi ülkenize, K tuşu ise başkentinize geri götürür.
+Fare ve dokunmatik ekran. Haritayı hareket ettirmek için sürükleyin, yakınlaştırmak için tekerleği veya parmaklarınızı kullanın. Bir eyaleti, orduyu, filoyu veya hava birliğini seçmek için üzerine tıklayın. Birimler seçiliyken, onları oraya göndermek için bir eyalete tıklayın veya sağ tıklayın. Shift + sürükleme, aynı anda birden fazla orduyu seçer.
+
+Anahtarlar.
+
+Boşluk tuşuyla duraklatma/devam ettirme · 1–5 oyun hızı
+W tuşuyla bir sonraki orduyu seçin (Shift W: tüm orduları) · F tuşuyla bir sonraki filoyu seçin · Z tuşuyla bir sonraki hava birliğini seçin
+T saldırı/savunma · X durma · C geri çekilme · B seçili orduları birleştirme
+A tren bölümleri · F tuşuyla gemi inşa et · Z tuşuyla uçak inşa et
+Q ordu dosyası · E ekonomi · S inşaat · R araştırma · D veya Tab diplomasi · G hedefler · H hükümet
+M veya Shift 1–8 harita görünümleri (siyasi, savaş, kaynaklar…)
++ / − yakınlaştırma · K büyük harfle yazma · O ayarlar (dil, ses) · ? kılavuz · Esc seçimi temizle, dosyayı kapat
+Kaydedilen dosyalar tarayıcınızda kalır. Ana menüden veya Ayarlar'dan İngilizce ve Türkçe arasında geçiş yapabilirsiniz.
+
+Türkçe. Yedi İklimin Hükümdarı (Yedi Diyarın Hâkimi) , 36.000'den fazla gerçek ilden oluşan gerçek dünya haritasında oynanan büyük bir strateji oyunu. Bir ülkeyi seç ve yönet: bütçeyi yaz, halkı, orduyu ve sermayeyi yanında tut, seçim kazan, ittifak kur, sınırını koru.
+
+Bugünün dünyasında (2026) ya da  1914, 1920 (Kurtuluş Savaşı) ya da 1939 senaryolarından birinde başla. Gerçek havzalara sunulan petrol, maden, tarım, kereste, uranyum ve destekli gibi kaynaklar; isteyene durumu anlatan, adım öneren ve bütçeyi yönetebilen bir ekonomi sağlanır; kalıcı ittifaklar ve hafızası olan diplomasi; karada, denizde ve havada savaş; cephe emri ve seferberlik; iki tarafın pazarlığının barış masasında; geçiş ücreti alınan boğazlar, kendi kurdukları vasallar ve isyancılar; tahttan beri tarih kitabına dönüşen dönem; istihbarat uyarıları; herkesin vuran dünya krizleri. Oyun tarayıcısında çalışır ve tarayıcıya bağlıdır. İlk oyun 18 adımlık öğretici temel her şeyi öğretir. Bu erken bir sürüm; yorumlarda geri bildirimini bekliyorum.
+
+Nasıl oynanır
+Ülkeni seç. Yeni oyunun temelinde, bir dönem seç, haritada ya da listede bir ülkede tıkla ve seç. İlk adımda 18 adımda, onu düğmeyi parlatarak temel olan her şeyi gösterir.
+Zaman gün gün akar. Boşluğu durdurur ve devam ettirir; 1–5 tuş Hız ayarları. Kararlar ve olaylar cevaplanması gereken dosyalar olarak gelir.
+Ekonomiyi yönet. Vergiler ona ay hazineye girer. Vergi ve harcamaları Ekonomi'de (E) ayarlayın, araştırmayı (R) ve şantiye (S) başlatın. Kasa boşalırsa açık borca, borç faize döner. Ne verim bilemezsen bütçede Danışmana sor'a bas.
+İktidarda kal. Halk, ordu ve sermayenin farklı şeyleri ister (Hükümet, H). Meşruiyet 32'nin altında kriz, 20'nin altında düşüş ya da darbe demektir. Rejimin seçim yapılıyorsa seçim kazanılır.
+Diplomasi. Diplomasi'yi (D) aç ya da bir ülkeye tıklayın: heyet gönder, ticaret, saldırızlık ve ittifak anlaşmaları imzala, savaş gerekçesi hazırla.
+Savaş. Tümen eğitti (A). Bir orduyu seçin (W ya da üstüne tıklayın), ardından bir ile tıklayın ya da sağ tıklayın, ordu yürüsün. T taarruz ya da savunma, C geri çekilme, B kopması. Toprak al, sonra barış masasında şartlar yaz.
+Alındığında: herhangi bir sayının üstüne gelin, neden o değerde olduğu görüldü; oyun içi rehber için ? bas tuşuna basın. Haritada değişmeyen Ana ülke düğmesine, K tuşu başkentine götürülmek.
+Ücret ve dokunmatik. Haritayı sürükleyerek kaydırarak, tekerleği ya da iki parmakla yakınlaştırın. Seçmek için ile, orduya, filoya ya da hava kanadına tıklayın. Birlik oluşumuyken bir ile tıklarsan ya da sağ tıklarsan gider. Shift + sürükle ile anında çok ordu seçilir.
+
+Tuşlar.
+
+Boşluk durdur / devam · 1–5 oyun hızı
+W sırasındaki ordu (Shift W: bütün ordular) · F sırasındaki filo · Z sırasındaki hava kanadı
+T taarruz / savunma · X dur · C geri çekme · B oluşan orduları birleştirin
+Tümen eğitilmiş · Shift F gemi yapımı · Shift Z uçağı üretmek
+Q ordu dosyası · E ekonomisi · S şantiyeler · R araştırması · D ya da Tab diplomasi · Gündem · H hükümeti
+M ya da Shift 1–8 harita görünümleri (siyasi, savaş, kaynaklar…)
++ / − yakınlaştır · K başkentin · O ayarlar (dil, ses) · ? Rehber · Esc seçimi bırakılacak, kapatılacak
+Kayıtlar tarayıcıda kalır. Ana menüden ya da Ayarlar'dan Türkçe ile İngilizce arasında geçebilirsiniz.
+
+
+
+
+
+
+Dünya Hükümdarı oyununu tarayıcınızda oynayabilirsiniz.
+Bu, gerçek dünya haritasında geçen büyük bir strateji oyunu olan Ruler of the Seven Climes'ın ilk halka açık sürümüdür . Dünyanın herhangi bir ülkesini seçin ve yönetin: bütçeyi yazın, halkı, orduyu ve başkenti yanınızda tutun ve sınırlarınızı koruyun. İndirme yok, hesap yok: Oyunu çalıştır'a basın ve oynayın. Kayıtlarınız tarayıcınızda kalır.
+
+İçinde ne var?
+Gerçek harita: 36.000'den fazla gerçek il ve günümüz dünyasının her ülkesi.
+Altı dönem: günümüz dünyası (2026) ve 1914 ve 1939 yıllarında başlayan tarihsel dönemler; her birinin kendine özgü birimleri, teknolojileri, olayları ve resimleri var.
+Ekonomi: yaklaşık 200 gerçek havzada vergiler ve harcamalar, borç ve faiz, inşaat ve gerçek kaynaklar (petrol, doğalgaz, kömür, demir, değerli metaller, tarım arazileri).
+Siyaset: Halk, ordu ve sermaye farklı şeyler ister; onların desteğini kaybederseniz krizle, düşüşle veya darbeyle karşı karşıya kalırsınız.
+Hafızalı diplomasi: beş yıl süren ittifaklar, ihmal edildiğinde solan ilişkiler, saldırganlara karşı yaptırımlar ve koalisyonlar.
+Karada, denizde ve havada savaş: filolar, hava birlikleri, çıkarma operasyonları, paraşütçüler, cephe emirleri ve komşu ülke saldırmadan önce sizi uyaran istihbarat.
+Dünya krizleri: petrol şokları, durgunluklar, salgınlar, kuraklıklar ve ekonomik patlamalar.
+Son günlerdeki yeni gelişmeler
+İngilizce: Oyunun tamamı artık Türkçe'nin yanı sıra İngilizce olarak da oynanabiliyor. Ana menüden veya Ayarlar'dan dil değiştirebilirsiniz.
+Kayıtlar: Kayıtlar artık tarayıcınızın veritabanını kullanıyor, bu nedenle uzun oyunlar sığıyor; eski kayıtlar otomatik olarak aktarılıyor.
+Ekranlar: Ayarlar ve jenerik ekranları artık her ekrana uyacak şekilde tasarlanmıştır.
+Sırada ne var?
+
+Türkçe: Ruler of the Seven Climes tarayıcısında oynanabilir
+Yedi Diyarın Hükümdarı (Yedi Diyarın Hâkimi) 'nin ilk açık sürümü yayında. Gerçek dünya haritasında bir büyük strateji oyunu: dünyanın herhangi bir ülkesini seç ve yönet; bütçeyi yaz, halkı, orduyu ve sermayeyi yanında tut, sınırını koru. İndirme yok, hesap yok: Run game'e bas ve oyna. Kayıtların tarayıcısında kalır.
+
+Neler var
+Gerçek harita: Bugün bütün ülkelerde 36.000'den fazla gerçek il ve dünya.
+Altı dönem: bugünün dünyasının (2026) ve 1914, 1939 tarihlerinin başlangıçları; her birinin kendi birlikleri, teknolojileri, olayları ve resimleri var.
+Ekonomi: vergi ve harcama, borç ve faiz, şantiyeler ve yaklaşık 200 gerçek havzada gerçek kaynaklar (petrol, doğalgaz, kömür, demir, değerli maden, tarım).
+Siyaset: halk, ordu ve sermayenin farklı şeyleri ister; Desteklerini kaybettiyseniz kriz, düşüş ya da darbe gelir.
+Hafızası olan diplomasi: beş yıl süren ittifaklar, ilgilenmeyince sönen ilişkiler, saldırgana karşı yaptırımlar ve destekleyiciler.
+Karada, denizde, havada savaş: filolar, hava kanatları, çıkarmalar, paraşütçüler, cephe emirleri ve komşun saldırısından önce uyaran istihbarat.
+Dünya krizleri: petrol şoku, süreklilik, kapsamlı, kuraklık ve büyüme başlıyor.
+Son günlerde gelenler
+İngilizce: oyunun tamamı artık Türkçenin yanında İngilizce de. Ana menüden ya da Ayarlar'dan çıkabilirsiniz.
+Kayıtlar: kayıtlar artık tarayıcının veri tabanında, uzun oyunlar da sığıyor; eski kayıtlar değiştirilecek.
+Ekranlar: ayarlar ve kaynaklar ekranları artık onun ekranı sığıyor.
+
+
+savaş ve barış
+Kaybeden taraf barış görüşmelerine başlayabilir: Barış masasında artık Talep ve Teslim Olma olmak üzere iki sekme bulunuyor . Savaş kötü gittiğinde kendi illerinizi (düşmanın zaten elinde bulunanlarla başlayarak) ve tazminatları teklif edebilirsiniz. Bir gösterge, düşmanın kabul edip etmeyeceğini gösterir.
+İmzalamadan önce şartları inceleyin: Düşman barış teklif ettiğinde veya teslim olmanızı istediğinde, istedikleri iller haritada altın renginde, bölge bölge, tazminatlarla birlikte gösterilir. Teslim olmayı bir kez reddedebilirsiniz, ancak bu desteğinizin bir kısmını kaybetmenize neden olur; ikinci talebi reddedemezsiniz.
+Mantıklı sınırlar: Yapay zeka artık haritanın her yerine dağılmış iller yerine, kendi sınırına bitişik tek bir bağlantılı toprak parçasını alıyor.
+Düzenli ordular: Yapay zeka, aynı yerde bulunan ordularını, filolarını ve hava birliklerini birleştirir, böylece harita artık onlarca küçük birlikle dolmaz.
+Deniz savaşları düzeltildi: Kayıplar artık kendi büyüklüğünüze değil, düşmanın gücüne bağlı. Dört kat daha güçlü bir filo kesin bir zafer kazanır ve limanında sıkışıp kalan zayıf bir filo sonsuza dek orada saklanmak yerine batırılır.
+Diplomasi
+Elçiler zaman alır: ticaret, saldırmazlık, ittifak ve askeri erişim teklifleri bir elçi aracılığıyla iletilir. Cevap 3-11 gün sonra gelir ve asla kesin değildir; düğme kabul edilme olasılığını gösterir. Cevap, gerekçelerle birlikte küçük bir pencerede açılır. Reddederlerse, siyasi gücünüzün yarısı geri gelir.
+Amaca yönelik ticaret: Ticaret anlaşmaları beş yıl sürer ve her iki taraf için de gerçek bir kazanç gerektirir. Şu anda fazla petrol, doğalgaz veya demire sahip bir ortak, yaptırımlar altında bile olsa, sizin açığınızı ilk ve daha ucuz şekilde karşılar.
+Küçük devletler koruma arar: Komşusundan tehdit alan küçük bir ülke artık güçlü bir müttefik arar ve muhtemelen sizi seçecektir.
+İller ve inşaat
+Asimilasyon iki kat daha hızlı gerçekleşiyor, daha az huzursuzluğa neden oluyor ve işgal altındaki topraklarda bile bir eyalet ayaklanmadan önce uyarı alıyorsunuz.
+Bir eyalette ikinci bir hava üssü veya liman inşa etmek, bir üst seviyeye geçiş anlamına gelir; inşaat ekranı bunu artık açıkça belirtiyor ve en üst seviyede duruyor.
+
+
+
+• Ana giriş sayfası burada Single-player / Multiplayer / Ayarlar / bölümü olsun.
+• LAN üzerinden arkadaşlarim ile birlikte online oynamak istiyorum bu olacak.
+• Her oyuncu oyuna girerken kendisine bir kullanıcı adı ve bir rastgele karakter oluştursun gerekirse kendi resmini&görselini koyabilsin.
+• Ayarlar menüsü üzerinden Hassasiyet/ Ses düzeyi/ Dil/ Grafik Ayarları/ vb. ayarlanabilsin.
+• Düşük sistem gereksinimli cihazlar için performans optimizasyonları yapılsın.
+• Oyuncu kayıtları otomatik olarak kaydedilsin. Oyuna başlarken son kayıtlı alandan başlatılabilsin. Multiplayer oynarken Oyunu kuran kişinin son kayıtlı aldığı yerden başlatılabilsin.
+• Düzenli güncellemeler ile hata düzeltmeleri ve içerik genişletmeleri yapılsın.
+• Çevrimdışı oyun desteği için yerel kayıt özelliği eklensin.
+• Platformlar için uyumlu olsun.
+• Oyun Türkçe ve ingilizce olsun ayarlar bölümünden secilebilsin.
+• Performans optimizasyonu ile düşük donanımlı cihazlarda akıcı deneyim hedeflensin.
+• Cihazlar arası bulut senkronizasyonu desteği getirilsin.
+• Performans optimizasyonu ile düşük donanımlı cihazlarda akıcı deneyim hedeflensin.
+• Ayrıca oyun verilerinin yedeklenmesi için bulut depolama desteği sağlansın.
+• Farklı platformlar arasında çapraz oyun oynama imkanı sunulsun.
+• Uygulamanın çevrimdışı kullanım moduna geçişi tamamlansın.              
+• Farklı ekran çözünürlükleri için tam uyumlu arayüz desteği sağlansın.
+• Oyunda Medeniyetler ve Din secenekleri olsun. Medeniyetler:Sümerler - Babilliler - Lidyalılar - Çin Medeniyeti - Hint - Roma İmparatorluğu - Mayalar - Aztekler - Avar - Hazar - Uygur - Karahanlılar - Gazneliler - Büyük Selçuklu - Anadolu Selçuklu - Harezmşahlar - Altın Orda - Timur- Babür - Osmanlı / Dinler: Hristiyanlık - İslam - Hinduizm - Budizm - Yahudilik - Sihizm - Etnik ve Halk Dinleri / Yerel Gelenekler: Çin geleneksel dinleri, Şintoizm, Afrika geleneksel dinleri/ medeniyetler ve dinlerin hepsini ayrı ayrı özellikleri olsun hem artı hem eksi olarak.  
+• Ülke yönetimi başlağıncta oyun kurma ekranında ve oyun içerisinde değiştirilebilsin senecekler olarak:  Cumhuriyet Sistemleri - Monarşi Sistemleri - Askeri Diktatörlükler - Monarşik Diktatörlükler (Mutlak Monarşiler) - Tek Partili Diktatörlükler. Secilen yönetim şekillerinin hem avantaj hemde dezavantajları olmalı.
+• Ülkelerin hepsi Oyun kurulurken sectikleri medeniyet ve dine göre para birimini ve ona göre olan finans / Askeri / Diplomasi kısmı olsun.
+• Oyunu oynarken ülkenin / Finans / Diplomasi / Askeri / gibi tüm şeyleri biz belirleyelim gerçek bir ülke yönetir gibi.
+• Oyunu kurarken ülken için belirlemen gereken şeyler: Ülke adı/ Ülkeyi yöneten siyasi parti/ Lider/ Olacak şekilde olsun. 
+• Oyunda yönettiğin ülkede senin siyasi partin hariç siyasi partiler olsun ve 5 Yılda Bir her ülkede seçim olsun eğer ki ülkendeki İstikrar/ Yolsuzluk/ İdare/ Halk desteğine göre seçimi kaybetme ihtimali olsun
+• Karakterlerin oyun içinde özelliği olarak: / Yönetim / İdare / Askeri / Finans / Diplomasi / Kurnazlık olsun bu ülke yönetirken avantaj&dezavantaj olarak yansısın.
+• Oyunda ajan gönderme/ sabotaj / darbe yap / gibi şeyler olsun.
+• Oyunda yaş olmalı ve zaman geçtikce oyundaki tüm karakterler yaşlanmalı ve ölüp yerlerine ya rastgele yada cocuğu ile devam etmeli. ortalama 65-95 yaş arası yaşasınlar ve belirli hastalıktan ve kompladan erken ölme ihtimalide olsun.
+• Oyunda liderin evlenme özelliği ve cocuk yapma özelliği olması gerekiyor eğer ki askeri diktatörlük veya monarşi gibi yönetilen ülkede lider ölünce liderin yerine cocuğu geçmeli.
+• Oyunda ajan gönderme/ sabotaj / darbe yap / gibi şeyler olsun.
+• Yönetim / İdare / Askeri / Finans / Diplomasi / Kurnazlık puanları 100 üzerinden olsun ve başlanğıç olarak 20 ile 35 arasında değişsin.
+• Oyunda belirli şehirlerde petrol, altın, gümüş, yiyecek ürünleri vb. kaynaklar olsun o şehirlere fabrika kurabilelim kurduğumuz fabrikalar türüne göre bize kaynak ve gelir sağlasın.
+• Petrol rezervi her ülke için olsun tank - motorisiye birlikler, bombardıman ucak birlikleri vb. için gerekli olsun.
+• lider secim kaybederse oyun bitmesin 5 yıl boyunca yeni secimleri beklemeli ve bu süre zarfındda devlette karşı: Darbe girişimi (başarı şansı %48 olmalı ve başarılı olursa ülke yönetim şekli askeri diktatörlük olarak otomatik güncellenmeli 10 yıl boyuncada değiştirilmemeli) / Nüfüs Yatırım/ Devletin yüksek mevkilrine kendi adamını yerleştirme/ başka ülkelerden darbe için yardım isteme / vb. gibi eylemler gerçekleştirebilmeli.
+• Ülke liderinin, ülkenin hazinesinden ülke hazinesi ve kaynakları hariç kendi adına para/ altın / petrol/ birikimi yapabilmesi ( bu kısım secim kaybedilirse kullanabileceği kaynak ve para için)
+• Ülkelerin hepsi Oyun kurulurken sectikleri medeniyet ve dine göre para birimini ve ona göre olan finans / Askeri / Diplomasi kısmı olsun.
+• Derin ekonomi ve kaynak yönetimi: Vergi, üretim, ticaret yolları, bütçe dengesi ve lojistiğin askeri güçle doğrudan bağlantılı olması.
+• Çok katmanlı diplomasi: İttifaklar, savaş ilanları, antlaşmalar, ticaret anlaşmaları, ambargolar ve diğer ülkelerin yapay zekâ tepkileri.
+• İç siyaset ve toplumsal dinamikler: Halk memnuniyeti, farklı gruplar veya sınıflar, isyan riskleri, yasalar ve yönetim biçimleri.
+• Makro düzeyde askeri strateji: Sadece anlık reflekse değil; ordu konuşlandırma, ikmal hatları, yıpranma, coğrafya avantajı ve uzun vadeli savaş planlarına dayalı mekanikler.
+• Araştırma ve gelişim: Teknolojik ilerleme, doktrinler veya ulusal gelişim yolları ile devletin zaman içinde dönüşebilmesi.
+• Ulus veya devlet farklılaşması: Her ülkenin kendine özgü avantajları, zayıflıkları, tarihsel veya senaryo bazlı dinamikleri olması.
+• Anlamlı ve öngörülebilir sonuçlar: Şans faktörünün kararların önüne geçmemesi; oyuncunun attığı adımların neden-sonuç ilişkisi içinde takip edilebilmesi.
+• Okunabilir arayüz ve otomasyon: Karmaşık sistemlerin karmaşaya boğmaması; net bilgi panelleri, kısayollar ve tekrarlayan işler için otomasyon seçenekleri.
+• Güçlü yapay zekâ ve tekrar oynanabilirlik: Farklı senaryolar, farklı ülkeler ve değişen diplomatik dengeler sayesinde her oyunun farklı ilerlemesi.
+• Kaynak üret: Bölgelerden vergi, hammadde veya insan gücü topla.
+• Savaş Sebepleri (Casus Belli) ve Barış Antlaşmaları: Sadece toprak almak yerine; savaş tazminatı, ticaret ambargosu, silahsızlanma veya kukla devlet (vasal) kurma gibi detaylı barış şartları. 
+• İttifak Blokları ve Küresel Krizler: Tek tek müttefiklikler yerine NATO veya Varşova Paktı benzeri ortak savunma blokları ve büyük güçlerin müdahil olduğu bölgesel kriz mekanikleri.
+• Kaynak ve Ticaret Ağları: Sadece altın ve nüfus yerine; demir, petrol, gıda ve teknoloji gibi stratejik kaynakların harita üzerindeki illere dağıtılması ve bunlar üzerinden işleyen ticaret yolları.
+• İkmal Hatları (Supply Lines): Orduların düşman topraklarının derinliklerine ilerledikçe ikmal sıkıntısı çekmesi ve kuşatılan birliklerin zamanla güç kaybetmesi.
+• Enflasyon ve Vergi Dengesi: Sürekli para basmanın veya aşırı vergi toplamanın halk isyanlarına (istikrarsızlığa) yol açtığı dinamik bir iç ekonomi.
+• GeoJSON/TopoJSON ile gerçek dünya haritası yapma.
+İklim Krizleri ve Su Savaşları (2026+ Gelecek Vizyonu)
+
+Oyunun 2026 yılında başladığı için klasik toprak fethetme mantığının yanına çağımızın en gerçekçi krizini ekle:
+• Baraj ve Nehir Kontrolü: Fırat-Dicle, Nil veya Tuna gibi büyük nehirlerin doğduğu eyaletleri kontrol eden ülke, nehrin akışını kesebilir.
+• Etkisi: Aşağıdaki komşu ülkelerde Yiyecek üretimi hızla düşer, kuraklık ve kıtlık başlar. Su vererek komşunu kendine muhtaç edebilir ya da suyunu keserek içeride halk isyanı (iç savaş) tetikleyebilirsin.
+
+İLLER İÇİN: 
+
+1. Aşama: Ham Veriyi Toplama (Sınırlar + İstatistikler)
+
+Tek bir dosyada hem sınır çizgisi hem nüfus/kaynak bilgisi bulamazsın; iki ücretsiz kaynağı birleştireceksin:
+• İl Sınırları İçin: Natural Earth (1:10m Admin 1 – States, Provinces) veri setini indir. İçinde Türkiye'nin 81 ili, ABD'nin 50 eyaleti dahil dünyanın yaklaşık 4.600 birinci düzey idari bölgesi ve ülke kodları (adm0_a3: TUR, USA vb.) hazır gelir. (Not: 36.000 ilçe seviyesine çıkarsan tarayıcıda RAM şişer; 4.600 il/eyalet web oyunu için en ideal dengedir).
+• Şehir ve Nüfus Verisi İçin: GeoNames (cities15000.txt) dosyasını indir. Bu dosyada dünyadaki tüm şehirlerin enlem/boylam koordinatları ve gerçek nüfusları yazar.
+
+2. Aşama: Haritayı Sıkıştırma ve Temizleme (Mapshaper)
+
+İndireceğin ham GeoJSON dosyası yaklaşık 80–100 MB civarındadır ve tarayıcıyı anında kilitler. Bunu Mapshaper (web sitesi veya Node.js CLI) ile 2–3 MB seviyesine düşüreceksin:
+1. Gereksiz onlarca sütunu sil, sadece ülke kodu ve il adını tut.
+2. Sınır çizgilerini şekli bozmadan sadeleştir (simplify).
+3. TopoJSON formatına çevir (ortak sınırları iki kez çizmek yerine tek çizgi olarak saklar, boyutu %85 küçültür).
+Terminalde Mapshaper komutuyla tek seferde şöyle yapabilirsin:
+bash
+npx mapshaper ne_10m_admin_1_states_provinces.shp \
+  -filter-fields adm0_a3,name,iso_3166_2,latitude,longitude \
+  -simplify visvalingam 8% keep-shapes \
+  -o format=topojson provinces.topojson
+Kodu dikkatli kullanın.
+
+3. Aşama: Komşuluk Ağı ve İl Bilgilerini Otomatik Üretme
+
+Oyunda bir ordunun Ankara'dan Konya'ya yürüyebilmesi için hangi ilin hangi ile komşu olduğunu bilmen gerekir. Bunu elle yazmana hiç gerek yok; topojson-client kütüphanesi ortak sınırlardan komşuları otomatik çıkarır.
+VS Code içinde bir kerelik çalıştıracağın küçük bir Node.js scripti (buildData.js) ile şu üç işlemi otomatize edebilirsin:
+1. Otomatik Komşuluk (neighbors): topojson.neighbors(topology.objects.provinces.geometries) fonksiyonu sana her ilin komşu indekslerini dizi olarak verir.
+2. Nüfus ve Ekonomi Dağıtımı: GeoNames'teki şehir koordinatlarını d3.geoContains(ilPoligonu, [boylam, enlem]) ile eşleştir. İçinde büyük şehir olan illere (örneğin İstanbul, Kocaeli) otomatik daha yüksek nüfus ve vergi geliri ata.
+3. Gerçek Kaynak Yerleşimi: Petrol, altın, demir havzalarının koordinatlarını aynı geoContains kontrolünden geçirip ilgili ile "resource": "oil" şeklinde yaz.
+Sonuçta elinde harita çiziminden tamamen bağımsız, hafif bir provinces_data.json dosyası oluşur:
+json
+{
+  "TR_41": {
+    "name": "Kocaeli",
+    "owner": "TUR",
+    "core": "TUR",
+    "population": 2100000,
+    "taxIncome": 420,
+    "resource": "industry",
+    "terrain": "coastal",
+    "loyalty": 85,
+    "neighbors": ["TR_34", "TR_54", "TR_16", "TR_77"]
+  }
+}
+Kodu dikkatli kullanın.
+
+4. Aşama: map.js İçinde Kasmadan Çizim ve Tıklama (Color-Picking)
+
+HTML5 Canvas üzerinde 4.600 ili çizerken oyuncunun faresinin hangi ilin üzerinde olduğunu her karede matematiksel poligon hesabıyla bulmaya çalışmak bilgisayarı kasar. Bunun yerine oyun sektöründeki Gizli Renk Haritası (Offscreen Color-Picking) tekniğini kullan:
+• Ekranda görünen ana <canvas> dışında arka planda görünmeyen ikinci bir <canvas> tut.
+• Görünmeyen tuvalde her ili kendi ID'sine karşılık gelen benzersiz bir RGB rengiyle boya (Örn: 0. il rgb(0,0,1), 41. il rgb(0,0,41)).
+• Oyuncu haritada bir yere tıkladığında sadece farenin altındaki 1 pikselin rengini oku (hiddenCtx.getImageData(x, y, 1, 1).data). Okuduğun RGB değerini doğrudan il ID'sine çevir. Bu yöntem 0.01 milisaniyede çalışır ve en eski bilgisayarda bile 60 FPS akıcılık sağlar.
+
+
+OYUN KURULUM EKRANI SİNGLEPLAYER & LAN & MULTİPLAYER İSTEKLERİ:
+
+• Ülke adı: / Ülkeyi yöneten siyasi parti: / Lider: / Yaş:
+• Medeniyetler ve Din secimleri olsun. Medeniyetler:Sümerler - Babilliler - Lidyalılar - Çin Medeniyeti - Hint - Roma İmparatorluğu - Mayalar - Aztekler - Avar - Hazar - Uygur - Karahanlılar - Gazneliler - Büyük Selçuklu - Anadolu Selçuklu - Harezmşahlar - Altın Orda - Timur- Babür - Osmanlı / Dinler: Hristiyanlık - İslam - Hinduizm - Budizm - Yahudilik - Sihizm - Etnik ve Halk Dinleri / Yerel Gelenekler: Çin geleneksel dinleri, Şintoizm, Afrika geleneksel dinleri/ medeniyetler ve dinlerin hepsini ayrı ayrı özellikleri olsun hem artı hem eksi olarak.  
+• Yönetim tarzı:  Cumhuriyet Sistemleri - Monarşi Sistemleri - Askeri Diktatörlükler - Monarşik Diktatörlükler (Mutlak Monarşiler) - Tek Partili Diktatörlükler. Secilen yönetim şekillerinin hem avantaj hemde dezavantajları olmalı.
+• LAN / Aynı internet üzerinden arkadaşını cağır kısmı olsun.
+
+
+Askeri Çeşitlilik ve Savaş Mekanikleri
+
+• Birim Türleri: Sadece asker sayısı yerine; piyade, süvari/tank, topçu ve donanma gibi taş-kağıt-makas dengesine sahip farklı birlik türleri.
+• Arazi ve Mevsim Etkileri: Dağlık arazilerde savunma bonusu, kış aylarında saldırı cezası ve nehir geçişlerinin stratejik önemi.
+• Generaller ve Askeri Doktrinler: Ordulara liderlik eden, seviye atlayabilen komutanlar ve ülkenin savaş tarzını belirleyen doktrin seçimleri.
+
+İhanet Ne Zaman Tetiklenir? (3 Temel Şart)
+
+Bir örgüt savaşın ortasında durduk yere taraf değiştirmemelidir; şu 3 durumdan biri gerçekleştiğinde ihanet süreci başlar:
+• Savaşın Gidişatı (Batan Gemiyi Terk Etme): Senin kontrolündeki Zafer Puanı (veya başkent dahil kritik eyaletlerin) %30'un altına düşerse, örgütler "Bu lider savaşı kaybediyor, kendimizi kurtaralım" diyerek karşı tarafla gizlice masaya oturur.
+• Rakibin Daha Yüksek Teklifi (Rüşvet ve Kadro İhalesi): Rakip lider (veya yapay zeka), senin safında savaşan bir örgüte senin verdiğinden en az %50 daha fazla Kişisel Servet veya daha kritik bir Savaş Sonrası Bakanlık (Örn: Ordu/Yargı) teklif ederse örgüt saf değiştirir.
+• Bölgesel Tehdit (Kalesinin İşgali): Örgütün asıl güçlü olduğu eyalet (örneğin Kuzey Cemaati için Konya veya Sendika için Kocaeli/İstanbul) düşman ordusu tarafından işgal edilirse, örgüt kendi mal varlığını ve tabanını korumak için zorunlu olarak düşmana biat eder.
+
+Oyuncuya Uyarı Sistemi (Adil Oyun Dengesi)
+
+Cephedeki askerlerinin hiçbir uyarı olmadan bir anda kırmızıya dönüp seni vurması oyuncuyu oyundan soğutur. Bunun yerine 2 aşamalı istihbarat uyarısı ver:
+1. Sarı Alarm ("Şüpheli Temaslar"): Örgütün sadakati %40'ın altına düştüğünde veya rakip onlara teklif götürdüğünde, sol alttaki Son Gelişmeler akışında uyarı çıkar: "İstihbarat Raporu: Yeraltı Sendikası liderleri karşı tarafın ajanlarıyla gizlice görüşüyor!"
+2. Müdahale Penceresi (30 Günlük Süre): İhanet gerçekleşmeden önce oyuncuya 1 oyun ayı süre tanınır. Oyuncu o örgütün kartına tıklayıp şu 3 hamleden birini yaparak ihaneti durdurabilir:
+	• Karşı Teklif (Kişisel Servet): Rakibin verdiği paranın üzerine çıkıp örgütü elde tutmak.
+	• Liderini Rehin Al / Tutukla: Eğer Karşı İstihbarat gücün yüksekse, örgüt liderini cephe gerisinde tutuklayıp milisleri kendi düzenli orduna zorla katmak (Riskli: Başarısız olursa anında isyan ederler).
+	• Önceden Tasfiye (İkmal Kesme): İhanet edeceklerini anladığın an o birliklerin silah ve petrol ikmalini kesip cephede erimelerini sağlamak.
+
+İhanet Gerçekleştiğinde Haritada Ne Olur?
+
+Eğer oyuncu 1 ay içinde müdahale etmezse veya gücü yetmezse İhanet Anı patlar:
+• Birim Dönüşümü: O örgütten aldığın milis birlikleri (veya örgütün kadrolaştığı düzenli tümenler) bulundukları eyalette anında düşman rengine döner. Eğer bu birlikler senin başkentini koruyorsa, başkent bir anda kuşatma altına girer!
+• Kaynak Kesintisi: Örgütün sağladığı kaçak Petrol, Silah veya Yiyecek akışı o saniye durur ve karşı tarafa geçer.
+• İhanet Damgası (Denge Kuralı): Bir örgüt savaşta 1 kez taraf değiştirdiğinde üzerine kalıcı olarak "Dönek / Güvenilmez" etiketi yapışır. Yeni geçtiği taraf o örgüte asla %100 güvenemez ve savaş bittiğinde yeni iktidarın ilk işi genellikle o dönek örgütü tasfiye etmek olur (Böylece yapay zeka da kendi safına geçen örgütü sonsuza dek kullanamaz).
+
+Denge Kuralı: "İdeolojik Kırmızı Çizgiler"
+
+Her örgüt her tarafa geçememelidir; bu hem gerçekçiliği korur hem de oyuncuya güvenli limanlar sunar:
+• Örneğin Aşırı Milliyetçi bir örgüt, toprak bütünlüğünü bölmek isteyen Ayrılıkçı bir isyancı grubun safına para verseler bile asla geçmez.
+• Seküler Bürokrasi ile Radikal Tarikat aynı cephede yer almaz.
+• Sadece Kaçakçılar, Paralı Askerler ve Çıkar Odaklı Oligarklar parayı verenin düdüğünü çalar. Bu ayrım, oyuncunun hangi örgüte ne kadar güvenebileceğini stratejik olarak hesaplamasını sağlar.
+
+
+Örgütlerin İç Savaştaki Uzmanlıkları (Ne Verebilirler?)
+
+İç savaş başladığında Siyaset ve Askeriye sekmelerinde "Acil Durum Yardım Talebi" menüsü açılmalı. Her örgüt kendi doğasına uygun kaynak sağlar:
+• Paramiliter / Yeraltı Örgütleri -> Milis Asker ve Kaçak Silah:
+	• Karşılığında Kişisel Servetinden (Gizli Kasa) nakit para veya savaş sonrası o bölgede özerklik/kaçakçılık izni isterler.
+	• Anlaştığın an, örgütün güçlü olduğu eyaletlerde haritada doğrudan senin kontrolüne geçen hazır milis tümenleri ve cephaneliğine +Silah/Mühimmat eklenir.
+• Cemaat / Tarikat Ağları -> Gıda (Yiyecek), Moral ve Lojistik:
+	• Kendi vakıf, aşevi ve taban ağlarını devreye sokarlar.
+	• Kuşatma altındaki eyaletlerinde Yiyecek stoğunu doldururlar, askerlerinin moralini artırırlar ve kendi kontrol ettikleri illerdeki halkın sana karşı isyan etmesini engellerler.
+• Enerji / Sınır Kaçakçısı Yapılar -> Kaçak Petrol ve Yakıt:
+	• İç savaşta rafinerilerini veya limanlarını kaybettiğinde tankların ve uçakların yakıtsız kalır.
+	• Bu örgütlere sınır kapılarında tam yetki veya altın karşılığı anlaşırsan, komşu ülkelerden gizli boru hatları ve tankerlerle sana her ay düzenli Petrol akıtırlar.
+
+Karşılığında Ne İsterler? (Savaş Sonrası Borç Senedi)
+
+İç savaş sırasında elinde devlet hazinesi kalmayabileceği için örgütler senden sadece peşin para istememeli; "Savaş Sonrası Taviz Sözleşmesi" imzalatabilmeliler:
+• Peşin Kişisel Servet (Gizli Kasa): Savaş öncesi biriktirdiğin kişisel servetini masaya koyup anında silah ve asker alırsın.
+• Savaş Sonrası Kadro / Bakanlık Sözü: "Savaşı kazanırsak Milli Savunma'yı veya Yargı'yı size vereceğim" sözüyle bedavaya asker ve petrol alırsın. (Ama savaşı kazandıktan sonra bu sözü tutmazsan, o örgüt yorgun orduna karşı ikinci bir iç savaş / darbe başlatır!).
+• Bölgesel İmtiyaz: Yardım eden örgüte kendi kalesi olan eyaletlerin vergi gelirini 10 yıllığına devretme sözü.
+
+Karşı Tarafın da Aynı Şeyi Yapabilmesi (Açık Artırma Gerilimi)
+
+İç savaşta sadece sen değil, karşındaki isyancı lider (veya rakip oyuncu) da aynı örgütlerin kapısını çalabilmeli:
+• Ülkedeki kararsız bir tarikat veya silah kaçakçısı örgütü, hanginiz daha yüksek kişisel servet veya daha büyük bakanlık tavizi verirse onun safına geçsin.
+• Hatta senin tarafında savaşan bir örgütün liderine rakibin daha fazla gizli para teklif ederse, cephedeki o milis birlikleri savaşın ortasında taraf değiştirip seni arkadan vurabilsin!
+
+
+Topluluk ve Modlama Desteği (Kritik)
+
+• Oyun İçi Senaryo ve Harita Editörü: AoH2'nin yıllarca oynanmasının en büyük sebebi oyuncuların kendi senaryolarını yapabilmesiydi. Kullanımı kolay bir editör oyunu uzun ömürlü kılar.
+• Olay (Event) Yaratıcı: Mod yapımcılarının kod yazmadan, belirli şartlara bağlı (örneğin: "X şehri düşerse Y ülkesi savaşa girsin") tarihsel olaylar ekleyebileceği bir arayüz.
+
+
+İç Siyaset, İdeoloji ve Halk Yönetimi
+
+• Odak Ağaçları (Focus Trees) veya Karar Mekanikleri: Hearts of Iron 4'teki gibi ülkelere özel veya genel kültürel/politik karar ağaçları.
+• Kültür ve Asimilasyon: Fethedilen toprakların tek bir tuşla asimile olması yerine; zaman, bütçe ve kültürel politikalara bağlı olarak entegre olması ve isyan riski taşıması.
+• İç Savaş ve Darbe Dinamikleri: Halk memnuniyeti düştüğünde veya ordu sadakati azaldığında ülkenin bölünmesine yol açan iç karışıklıklar.
+
+ŞEHİRLERE YAPILABİLECEK İNŞAATLAR:
+
+• Petrol, Altın, Gümüş, Yiyecek ürünleri vb. bir çok kaynaklar fabrikaları.
+• Bankalar.
+• Araştırma puanı için bilim merkezleri.
+• Halk mutluluğu için belirli binalar.
+• Eğer yönetilen askeri diktatör ise diktatörlük adına binalar yapılabilmeli.
+• Din binaları yapılabilmeli.
+• İnşa edilen fabrikalar aylık getiri olsun rezerve biriksin.
+
+LİDER:
+
+• Ülke lideri yönettiği ülkeden kendi hazinesine para alabilmeli (Yıllık sınırlar olmalı yıllık ülke gelirinin makisimum %20 alabilmeli)
+• Lider (Oyuncu) istediği zaman evlen seceneğine tıklayıp evlenebilmeli.
+• Liderin (Oyuncu) en fazla 4 cocuğu olabilmeli.
+• Lider (Oyuncu) cocukların isimlerini belirleyebilmeli.
+• Lider (Oyuncu) ülke için bir heyet kurmalı.
+• Lider (Oyuncu) seçim kaybettiğinde mualefet olarak rütbesi gözükmesi ve diğer ülkelerle sınırlı şeyler için görüşebilmeli.
+• Lider (Oyuncu) eğer secimi kaybettiyse lideri ile darbe yapabilmeli.
+• Darbe yapabilmesi için askeri kademeye rüşvet vermeli.
+• Yönetim / İdare / Askeri / Finans / Diplomasi / Kurnazlık yetenekleri araştırma ile gelişmeli.
+
+
+Ültimatom Ne Zaman ve Neden Verilir?
+
+Yapay zeka (veya online'daki rakip oyuncu) senden askeri ve ekonomik olarak en az 2 kat güçlüyse veya senin ülken iç savaş/ekonomik kriz yüzünden zayıf düştüyse kapına ültimatomla dayanır.
+Sadece "toprak ver" demek yerine, oyunundaki diğer sistemleri tetikleyen 5 farklı ültimatom talebi olabilir:
+1. Toprak / Stratejik Eyalet Talebi: Sınırındaki petrol zengini bir ili veya kritik bir boğaz/liman eyaletini savaşsız devretmeni ister.
+2. Kukla / Uydu Devlet Olma (Vasal): Bağımsızlığından vazgeçip onların himayesine girmeni, vergi ve kaynaklarının yarısını onlara aktarmanı ister.
+3. Siyasi / Örgüt Müdahalesi: Ülkendeki kendilerine yakın bir Tarikatı/Örgütü serbest bırakmanı, o örgüte bakanlık vermeni veya mevcut liderin (senin) istifa edip seçime gitmeni şart koşar.
+4. Tek Taraflı Kaynak Haracı: 5 yıl boyunca bedavaya her ay Petrol, Altın veya Yiyecek göndermeni talep eder.
+5. Üs Kurma ve Askeri Geçiş İzni: Senin topraklarına kendi askerlerini yerleştirmek ve komşularına saldırmak için sınırlarını açmanı ister.
+
+Oyuncunun Karşısına Çıkan 3 Zorlu Seçenek
+
+Ekrana kırmızı alarm sesiyle "DİPLOMATİK ÜLTİMATOM (30 Gün Süre)" penceresi geldiğinde oyuncu 3 yoldan birini seçmek zorundadır:
+• Seçenek A: Boyun Eğ ve Kabul Et
+	• Sonucu: Savaş çıkmaz, şehirlerin yıkılmaz. Ancak ülkede Halk Refahı ve Milliyetçi Moral dibe vurur! Ülkendeki milliyetçi örgütler ve ordu seni "Vatan Haini / Korkak" ilan edip Darbe veya İç Savaş başlatabilir. (Dış savaştan kaçarken iç savaşa yakalanma riski).
+• Seçenek B: Reddet ve Savaşa Hazırlan
+	• Sonucu: Süre dolduğu an güçlü ülke sana Savaş İlan Eder. Ancak ültimatomu reddettiğin için ülkede muazzam bir Milli Direniş Ruhu doğar; askeri moral ve halk desteği bir anda fırlar.
+• Seçenek C: Zaman Kazan ve Büyük Güçlere Sığın (Diplomatik Manevra)
+	• Sonucu: Ültimatomun 30 günlük süresi dolmadan hemen Diplomasi sekmesine girip, sana tehdit savuran ülkenin ezeli düşmanı olan başka bir süper güce (Örn: Rusya tehdit ediyorsa ABD'ye veya Çin'e) "Beni Koru / Garantör Ol" teklifi götürürsün. Eğer garantör bulursan, ültimatom veren ülke geri adım atmak zorunda kalır!
+
+Senin Güçlü Olduğunda Kullanman (Zorbalık Stratejisi)
+
+Aynı sistemi sen de zayıf ülkelere karşı kullanabilirsin:
+• Blöf Mekaniği: Ordun sınırda yığılıysa, aslında savaşmak istemesen bile komşuna ültimatom gönderip blöf yapabilirsin. Yapay zeka senin askeri gücüne, nükleer/füze kapasitene ve kendi iç karışıklığına bakarak kabul edip etmeyeceğini hesaplar.
+• Kriz Fırsatçılığı: Az önce kurguladığımız sistemle birleştir; komşu bir ülkede İç Savaş çıktığı veya Seçim Krizi yaşandığı an o ülke en zayıf halindedir. Tam o sırada ültimatom göndererek sınırındaki bir eyaleti tek kurşun atmadan kendi haritana katabilirsin.
+
+
+DARBE MANTIĞI:
+
+• Lider (Oyuncu) secim kaybettiğinde 5 yıl beklemek yerine darbe yapabilmeli.
+• Darbe başarı oranı %45 olmalı. (cok fazla rüşvet verirse oran artmalı)
+• Lider (Oyuncu) hariçide ülkedeki diğer siyasi partiler darbe teşebbüsünde bulunulabilmeli.
+• Farklı ülkeye darbe yaptırılır ise o 2seçenek çıkmalı 1- Ülke medeniyet, din, kullandığı para birimi ve senin vasalın olmalı. 2-Ülke yarıya bölünmeli yeni devlet kurulmalı ve yeni devletin ismi, lider, siyasi partisi, yönetim şekli, dini darbe yaptıran ülke tarafından belirlenmeli ve bizim vasalımız olmalı.
+• Oyuncu 1.madddeki kuralı yapmak için kendi ülkesi için darbe planı yaparken farklı ülkelerden yardım alabilmeli.
+• Oyuncu 5.maddeyi gercekleştirir ise ve darbe başarılı olursa ülkenin tüm kaynaklarından gelen gelirin %15 yardım eden ülkeye bağlanmalı.
+• Darbe yapılan ülkede 2. senecekteki yarıya bölüp yeni devlet kurulursa ülke sınırları ona göre güncellenip yeni devletinde sınırları belli olmalı.
+
+SECİM MANTIĞI:
+
+• Oyuncuların veya Yapay zeka (botların) yönettiği ülkeler 5 yılda bir secim yapmalı.
+• Secimi bir Oyuncu kaybederse belirli şeyler hariç diğer secim gelene kadar beklemeli, darbe yapmalıbilmeli ve iç savaş çıkarabilmeli.
+• Ülkede bulunan tarikat ve örgütler secimde oy konusunda, darbe ve iç savaş konularında secim için oy, darbe için güc, iç savaş için asker olacak şekilde para karşılığında yardım alınılabilmeli. 
+
+Paralel Hukuk ve "Yargı Silahı" (Lawfare)
+
+Rakip liderleri veya güçlenen örgütleri sadece suikast ya da darbeyle değil, mahkeme kararlarıyla tasfiye etme mekaniği:
+• Siyasi Yasak ve Kayyum: Seçime 3 ay kala anketlerde önde giden rakip parti liderine, yargıdaki adamların üzerinden dava açtırıp siyasi yasak getirebilir veya muhalif belediyelere/eyaletlere kayyum atayabilirsin.
+• Riski: Seçimi kazanmanı kolaylaştırır ama ülkede Halk Refahı ve uluslararası kredi notun çakılır; Batılı ülkeler sana ekonomik yaptırım uygular.
+
+
+Mevcut Arayüze Nasıl Yerleştirmelisin?
+
+Elindeki arayüz zaten çok temiz, yeni karmaşık menüler açmak yerine mevcut sekmeleri kullan:
+• Siyaset Sekmesi: Burayı ikiye böl. Üstte Seçim Sayacı ve Anketler (oy oranını ve sonraki seçime kalan süreyi gösterir), altta ise Ülkedeki Yapılar/Örgütler listesi olsun.
+• Hazine Ayrımı: Üst bardaki Hazine (50.000 ₺) devletin parası. Oyuncunun bir de kendi Parti / Gizli Kasası olmalı. İktidardayken devlet kasasından örgüte kaynak aktarabilsin ama bu yakalanırsa yolsuzluk skandalı çıkıp oy kaybettirsin.
+
+Yapay Zeka (Botlar) Nasıl Davranmalı?
+
+Diğer ülkelerdeki botların da 5 yılda bir seçime girmesi haritayı çok canlı tutar. Örneğin; seninle çok iyi geçinen barışçıl bir komşu ülkede 5 yıl sonra seçim olur ve iktidara aşırı milliyetçi, saldırgan bir parti gelirse bir anda sınırına asker yığmaya başlayabilir. Botlar da kendi içlerinde halk refahı çok düşerse darbe yesin veya iç savaşa sürüklensin ki sen de bundan faydalanıp o ülkeye müdahale edebilesin.
+
+
+Evlilik: Sadece Romantizm Değil, Stratejik İttifak
+
+Evlilik bir prestij veya siyasi hamle aracı olmalı. Oyuncunun karşısına 3 farklı evlilik seçeneği çıkabilir:
+• Örgüt / Tarikat Liderinin Kızı veya Oğluyla Evlilik: Ülkedeki en güçlü tarikatın veya mafya/sendika liderinin ailesiyle akraba olursun. O örgütün sana ihanet/darbe yapma ihtimali sıfıra iner ve seçimde sana tam destek verirler. (Ama onların kirli işlerine göz yummak zorunda kalırsın).
+• Oligark / Medya Patronu Ailesiyle Evlilik: Düğün hediyesi olarak Gizli Kasana yüklü miktarda para akar ve Medya Kontrolü maliyetin yarı yarıya düşer.
+• Yabancı Hanedan veya Yabancı Lider Ailesiyle Evlilik: Komşu bir monarşi veya diktatörlükle akraba olursun; iki ülke arasında saldırmazlık ve ticaret anlaşması otomatik mühürlenir.
+
+2. Çocuk Yapma ve "Veliaht Yetiştirme" (Eğitim Yatırımı)
+
+Çocuğun doğduktan sonra 18 yaşına gelene kadar onu nasıl yetiştirdiğin, lider öldüğünde ülkenin kaderini belirler:
+• Askeri Akademiye Gönder: Çocuk büyüdüğünde Askeri Puanı çok yüksek bir general olur. Ordu ve paramiliter örgütler ona sadık kalır (Diktatörlük devamlılığı için idealdir).
+• Yurt Dışında Ekonomi/Siyaset Okut: Finans ve Yönetim puanları yüksek doğar; enflasyonu düşürmekte ve dış borç bulmakta ustalaşır.
+• Cemaat / Tarikat Okullarında Yetiştir: Dini ve muhafazakar örgütlerin mutlak desteğini alır, seçimlerde taban oyu çok yüksek olur.
+• Şımarık / Savurgan Yetiştirme Riski: Çocuğa hiç ilgilenmezsen veya çok fazla gizli kasa parası yedirirsen; büyüdüğünde skandallara karışan, liyakatsiz ve sevilmeyen bir varis olur. Başa geçtiği an ülkede darbe riski patlar.
+
+3. Lider Ölünce Rejime Göre Veraset (Büyük Kırılma)
+
+Lider yaşlanıp öldüğünde (veya suikasta kurban gittiğinde) ülkenin o anki Yönetim Şekline (Rejimine) göre 3 farklı senaryo devreye girer:
+• Senaryo A: Monarşi veya Askeri Diktatörlük (Senin İstediğin Akış):
+	• Seçim yapılmaz! Eğer çocuğun 18 yaşından büyükse doğrudan yeni lider olarak koltuğa oturur.
+	• Kriz Anı (Çocuk 18'den Küçükse): Çocuk henüz reşit değilse (örneğin 10 yaşındaysa), çocuk 18 yaşına gelene kadar ülkeyi geçici bir Naip / Askeri Konsey yönetir. Bu 8 yıllık süreçte konsey başkanı veya güçlü örgütler çocuğa darbe yapıp hanedanlığını bitirmeye çalışabilir.
+• Senaryo B: Sözde Demokrasi / Otokrasi (Aile Partisi):
+	• Ülkede hala 5 yılda bir seçim yapılıyordur ama sen medyayı ve örgütleri elinde tuttuğun için, lider ölünce çocuğunu "Partinin Yeni Genel Başkanı" olarak aday gösterirsin. Babasının/annesinin mirasıyla seçime girip koltuğu korumaya çalışır.
+• Senaryo C: Tam Demokrasi ve Çocuğun Yoksa:
+	• Lider ölürse ve varisi yoksa, parti içinde kongre toplanır ve oyuncunun karşısına 3 farklı karakterde (biri asker, biri ekonomist, biri örgüt destekli) yeni lider adayı çıkar; oyuncu birini seçip yola devam eder.
+
+
+Konsey Kurulumu: "Kimi Naip Seçeceksin?"
+
+Lider öldüğü an ekrana acil bir "Veraset ve Konsey Kurulumu" penceresi gelir. Oyuncu, çocuk 18 yaşına gelene kadar ülkeyi yönetecek Naip'i (Geçici Lideri) seçmek zorundadır. Önünde 3 tehlikeli seçenek vardır:
+1. Çocuğun Annesi / Babası (Eş):
+	• Avantajı: Çocuğa ihanet etme ihtimali %0'dır (Hanedana tam sadıktır).
+	• Dezavantajı: Ordu ve örgütler üzerinde otoritesi zayıftır; dışarıdan gelecek darbe girişimlerine ve iç isyanlara karşı savunmasızdır.
+2. Genelkurmay Başkanı (Askeri Naip):
+	• Avantajı: Ülkedeki isyanları ve sokak olaylarını demir yumrukla bastırır, dış savaşlarda orduyu çok iyi yönetir.
+	• Dezavantajı: Gücü çok sever. Çocuk 17 yaşına geldiğinde "Ülke tehlikede, çocuk yönetemez" deyip koltuğu çocuğa devretmeyi reddedebilir (Kendi Darbesini Yapar).
+3. En Güçlü Örgüt / Tarikat Lideri:
+	• Avantajı: Kendi tabanını ve medyasını kullanarak halkı sakin tutar, hazineye destek sağlar.
+	• Dezavantajı: Çocuğu kendi kuklası gibi yetiştirir. Çocuk 18 yaşına geldiğinde artık senin değil, o örgütün piyonu olarak başa geçer (Örgütün taleplerini asla reddedemezsin).
+
+2. Naip Döneminin Temel Kuralları ve Kısıtlamalar
+
+Çocuk 18 yaşına girene kadar oyuncu tam yetkili değildir; Gölge Yönetim modunda oynar:
+• Savaş Açma Yasağı: Çocuk reşit olana kadar agresif dış savaş başlatamazsın (sadece savunma yapabilirsin).
+• Sadakat Barı (Taht Güvencesi): Sağ alttaki Lider Bilgileri kutusunda çocuğun portresi görünür ve altında "Taht Sadakati (%0 - %100)" barı yer alır. Naip ve örgütler güçlendikçe bu bar her ay erir. Bar %20'nin altına düşerse Naip çocuğa suikast düzenler veya sürgüne gönderir.
+• Eğitim Kesintisi: Lider hayattayken çocuğa verdiğin elit eğitim (Askeri Akademi, Ekonomi vb.), Naip döneminde sekteye uğrar; çocuğun gelecekteki yetenek puanları bir miktar düşebilir.
+
+3. Hayatta Kalma Stratejileri (Oyuncu Ne Yapabilir?)
+
+Oyuncu elini kolunu bağlayıp 18 yaşını beklememeli; arka planda Gizli Kasa ve İstihbarat üzerinden satranç oynamalıdır:
+• Saray Muhafızları / Özel Koruma Tutma: Gizli kasandan düzenli para ödeyerek çocuğun etrafına sadece hanedana sadık özel paralı askerler (Praetorian Muhafızları) dikersin. Bu, suikast ve saray darbesi ihtimalini düşürür.
+• Naip ile Örgütleri Birbirine Düşürme: Baktın askeri Naip çok güçlendi ve koltuğu bırakmayacak; İstihbarat sekmesinden ülkedeki tarikatları veya sendikaları Naip'e karşı kışkırtıp sokak olayları çıkarırsın. Naip onlarla uğraşırken zaman kazanırsın.
+• Erken Taç Giyme (Riskli Hamle): Çocuk 16 yaşına geldiğinde ekranda "Erken Taç Giyme / Yetkiyi Devral" butonu açılır. Oyuncu 2 yıl daha beklemek istemezse bu butona basıp Naip'i görevden alabilir.
+	• Sonucu: Eğer o an Taht Sadakati %60'ın üzerindeyse çocuk erken yaşta tam yetkiyle başa geçer. Eğer %60'ın altındaysa Naip emri reddeder ve ülkede Veraset İç Savaşı patlar (Bir tarafta çocuk liderin sadık ordusu, diğer tarafta Naip'in darbeci ordusu).
+
+4. Büyük Final: 18. Yaş Günü (Hesaplaşma)
+
+Çocuk 18 yaşına bastığı gün eğer hala hayattaysa ve darbe yemediyse "Yetki Devri Töreni" gerçekleşir:
+• Kilitli olan tüm devlet yetkileri (savaş açma, vergi, kadro atama) yeniden açılır.
+• Oyuncunun ilk icraatı olarak karşısına "Eski Naip'in Kaderi" penceresi çıkar:
+	• Onurlandır ve Emekli Et (Halk refahı artar),
+	• Hapse At / Tasfiye Et (İntikam alırsın ama destekçileri kızar),
+	• Başbakan / Vezir Olarak Tut (Yeteneklerinden faydalanmaya devam edersin).
+
+Medya Kontrolü ve Algı Operasyonu
+
+• Siyaset sekmesine Medya Özgürlüğü / Kontrolü ayarı ekle.
+• Hazine parasıyla ülkedeki gazeteleri/televizyonları satın alırsan; enflasyon patlasa bile halkın Halk Refahı algısını yapay olarak yüksek tutabilirsin.
+• Ama riski şu: Halk gerçek krizle sandık günü ya da ekmek bulamadığı gün aniden yüzleşirse, normalde %20 artacak isyan gerilimi bir anda %80 patlar (Yalancı bahar etkisi).
+
+
+Tüm Ülkelerin Gerçek İl/Eyalet Sınırları ve İsimleri (Admin 1 Verisi)
+
+Harita ve strateji oyunlarının tamamı (Paradox oyunları dahil) ülkelerin gerçek idari bölünmeleri için Natural Earth veya GADM veri tabanlarını kullanır:
+• Kaynak: Natural Earth Data (1:10m Cultural Vectors -> Admin 1 – States, Provinces) veri setini indir.
+• Ne İçerir? Dünyadaki neredeyse tüm ülkelerin (Türkiye'nin 81 ili, ABD'nin 50 eyaleti, Rusya'nın oblastları, Almanya'nın eyaletleri vb.) gerçek poligon koordinatlarını, gerçek isimlerini (name), ülke kodlarını (iso_a2 / adm0_a3) ve hatta bölgesel isimlerini barındırır.
+• Web Oyunu İçin Optimizasyon (Çok Önemli):
+	• İndireceğin ham GeoJSON dosyası 50-100 MB civarında olabilir; bu da tarayıcıyı dondurur.
+	• Ücretsiz Mapshaper (mapshaper.org) sitesine bu dosyayı sürükleyip bırak, Simplify (Basitleştir) aracını %5-%10 seviyesine çek ve TopoJSON olarak dışa aktar.
+	• Bu işlem dosya boyutunu 3-4 MB'a düşürür, il sınırlarını korur ve oyununa yüklediğin an dünyadaki ~3.500 gerçek il/eyaletin tamamı hem harita çizimi hem de isimleriyle hazır hale gelir.
+
+Tüm Ülkelerin Gerçek Para Birimleri ve Dolar Kurları
+
+Oyununun mevcut arayüzünde (1$ = 34.5 ₺) kurduğun döviz sistemini tüm dünyaya yaymak için iki farklı JSON verisini birleştirmelisin:
+1. Ülke - Para Birimi Eşleşmesi (Statik JSON):
+	• GitHub'da açık kaynak olarak bulunan country-by-currency-code ve country-by-currency-name JSON dosyalarını indir.
+	• Bu dosyada her ülkenin ISO kodu karşısında gerçek para birimi yazar (Örn: TUR -> TRY / Türk Lirası, JPN -> JPY / Japon Yeni, DEU -> EUR / Euro).
+2. Başlangıç Döviz Kurları (1 USD Karşılığı):
+	• Ücretsiz bir döviz kuru API'sinden (örneğin ExchangeRate-API veya Frankfurter API) tek seferlik bir JSON çıktısı al ve projenin içine exchange_rates.json olarak kaydet.
+	• Oyun 1 Ocak 2026'da başladığında her ülke bu taban kurla oyuna girer (Örn: Türkiye 34.5, Japonya 150.2, Avrupa 0.92).
+	• Oyun İçi Dinamik Kur: Oyun başladıktan sonra bu kurları sabit bırakma! Bir ülkede Enflasyon arttıkça veya Karşılıksız Para Basıldıkça o ülkenin Dolar karşısındaki kuru otomatik olarak yükselsin (parası değer kaybetsin).
+
+Verileri Birleştirme Mantığı (Master Data Pipeline)
+
+İndirdiğin bu 3 ücretsiz veri kaynağını oyun açılırken tek bir ortak anahtar (Ülke Kodu: ISO-3 / Örn: TUR, USA, RUS) üzerinden birbirine bağlamalısın:
+1. countries.json (Ülke Veritabanı): Ülke adı, ISO kodu, başkenti, nüfusu, para birimi adı/sembolü ve başlangıç Dolar kuru burada durur.
+2. provinces.topojson (Harita ve İl Veritabanı): İçindeki her bir poligonun adm0_a3 (Ülke Kodu) ve name (İl Adı - Örn: Kocaeli, Ankara, Teksas, Bavyera) bilgisini okuyup doğrudan o ülkeye bağlarsın.
+3. Otomatik İstatistik Dağıtımı: Her ülkenin toplam nüfusunu ve ekonomisini, sahip olduğu gerçek il sayısına ve o illerin başkent/büyükşehir olup olmamasına göre otomatik paylaştırırsın (Böylece İstanbul'un nüfusu ve vergi geliri Bayburt'tan otomatik olarak katbekat yüksek çıkar).
+
+Entrikaların Çalışma Mantığı (3 Aşamalı Akış)
+
+Oyuncu bir entrika başlattığında arka planda şu döngü çalışır:
+1. Hedef Seçimi ve Başlatma: Oyuncu bir hedef seçer (Örn: Genelkurmay Başkanı, Muhalefet Lideri, Tarikat Şeyhi veya Komşu Ülke Lideri) ve Gizli Kasasından başlangıç bütçesi ayırır.
+2. Hazırlık ve "Ajan / Ortak" Bulma (İlerleme Çubuğu): Operasyon 3 ile 6 ay arası sürer. Bu sürede başarı şansını artırmak için hedefin çevresindeki açgözlü kişilere (korumasına, sekreterine, rakip bir örgüte) rüşvet teklif ederek komplonun içine çekersin.
+3. Tetikleme ve Sonuç (Gizlilik vs. Skandal):
+	• Tam Başarı: Hedef ortadan kalkar veya itibarı biter, kimse senin yaptığını anlamaz.
+	• Kirli Başarı: Hedef yok edilir ama iz bırakırsın; uluslararası prestijin düşer ve ülkedeki örgütler sana düşman olur.
+	• İfşa Olma (Fiyasko): Operasyon patlar! Hedef hayatta kalır, tüm medya bunu konuşur ve sana karşı Darbe / İç Savaş başlatma hakkı kazanır.
+
+2. Oyunda Yer Alması Gereken 6 Temel Entrika Türü
+
+
+A. İç Siyaset ve Derin Devlet Entrikaları
+
+Kaset / İtibar Suikastı (Karalama Kampanyası):
+	• Amacı: Öldürmeden bitirmek. Seçim öncesi yükselen rakip lidere veya çok güçlenen bir tarikat liderine sahte/gerçek yolsuzluk veya ahlak skandalı dosyası sızdırırsın.
+	• Etkisi: Hedefin oy oranı ve örgüt gücü bir gecede yarıya iner; hatta utanıp istifa edebilir.
+Sahte Bayrak Operasyonu (False Flag):
+	• Amacı: Bahane üretmek. Kendi sınır karakoluna veya ülkendeki bir anıta gizlice kendi adamlarına saldırı düzenletip suçu komşu ülkeye veya istemdiğin bir örgüte atarsın.
+	• Etkisi: Halk öfkelenir; böylece savaş ilanı için gereken desteği toplarsın ya da o örgütü "terörist" ilan edip kimse tepki göstermeden tasfiye edersin.
+İçeriden Çökertme (Örgüt Bölme):
+	• Amacı: Çok büyüyen bir yapıyı parçalamak. Gücü %70'e dayanıp darbe sinyali veren bir cemaatin veya sendikanın "ikinci adamına" gizli kasadan para verip liderine isyan ettirirsin.
+	• Etkisi: Tek parça olan dev örgüt iki zayıf parçaya bölünür ve birbirleriyle savaşmaya başlar.
+
+B. Saray ve Hanedanlık Entrikaları
+
+"Kaza" Süsü Verilmiş Suikast:
+	• Amacı: Başarısız bir Naip'i, sana sadık olmayan Genelkurmay Başkanını veya şımarık/tehlikeli bir veliahtı sessizce ortadan kaldırmak (Helikopter kazası, kalp krizi vb.).
+	• Etkisi: Doğrudan idam etmek gibi halk isyanı çıkarmaz; sadece kısa süreli bir yas havası yaratır.
+Zorla Evlilik / Şantajla İttifak:
+	• Amacı: Sana muhalif olan zengin bir oligarkın veya aşiret liderinin kirli bir sırrını ele geçirip, çocuğunu senin çocuğunla evlendirmeye veya sana biat etmeye zorlamak.
+
+C. Dış Politika ve İstihbarat Entrikaları
+
+Yabancı Lideri Devirme / Darbe İhracı:
+	• Amacı: Komşu ülkede sana düşman bir lider varsa, o ülkedeki muhalif generallere silah ve para akıtarak orada darbe tezgahlamak.
+	• Etkisi: Başarılı olursa sınırında sana sadık, ticaret anlaşmalarını kabul eden yeni bir kukla hükümet kurulur.
+
+3. Savunma: Karşı İstihbarat (Kontrespiyonaj)
+
+Sadece sen entrika çevirmeyeceksin; yapay zeka ülkeler ve içerideki örgütler de sana karşı suikast ve darbe entrikaları kuracak.
+• İstihbarat Sekmesi: Bütçenden düzenli Karşı İstihbarat payı ayırırsan, ajanların sana kurulan tuzakları henüz %50 aşamasındayken yakalar.
+• Oyuncuya Seçim Sunma: Tuzağı yakaladığında önüne 2 seçenek çıkar:
+	• Hemen Tutukla ve İfşa Et (Komplocuları hapse atarsın),
+	• Görmezden Gel ve Tuzağı Tersine Çevir (Suikastçıları kendi tarafına çekip, emri veren rakip lidere geri gönderirsin!)
+
+Örgüt ve Tarikatların Dengesi (4 Farklı Arketip)
+
+Her ülkede birbirine rakip 4 farklı yapı olsun. Oyuncu hepsini aynı anda memnun edememeli; birine kadro verince diğeri düşman olmalı:
+• 1. Geleneksel Cemaat / Tarikat Ağı:
+	• Ne Verir? Sandıkta çok yüksek Oy (%10-%15) ve tabanda sadakat.
+	• Ne İster? Eğitim/İçişleri kadroları ve düzenli bağış.
+	• Yan Etkisi: Ülkedeki Teknoloji ve Bilim araştırmaları %25 yavaşlar; aşırı güçlenirse kendi şeriat/teokrasi rejimini kurmak için darbe yapar.
+• 2. Derin Bürokrasi ve Yargı Lobisi:
+	• Ne Verir? Yüksek Darbe Gücü ve yolsuzluk/kaçakçılık dosyalarını örtbas etme (medyada skandal çıkmasını engeller).
+	• Ne İster? Adalet/Savunma kadroları ve gizli örtülü ödenek.
+	• Yan Etkisi: Yönetim ve İdare puanını düşürür (liyakat azalır), halkın adalete güveni (refahı) zamanla erir.
+• 3. Yeraltı Sendikaları ve Sokak Örgütleri:
+	• Ne Verir? İç savaş çıktığında haritada beliren hazır milis orduları ve rakip iktidar varken ülkeyi kilitleyen genel grev gücü.
+	• Ne İster? Karapara/Kaçakçılık hatlarına göz yumulması ve yüksek vergi muafiyeti.
+	• Yan Etkisi: Devletin vergi gelirini %20 azaltır, sınır güvenliğini zayıflatır.
+• 4. Milliyetçi / Paramiliter Gençlik Yapıları:
+	• Ne Verir? Savaş sırasında asker moralini artırır, ayrılıkçı eyaletlerde isyanı zorla bastırır.
+	• Ne İster? Saldırgan dış politika ve sınır operasyonları.
+	• Yan Etkisi: Barış döneminde tutulamaz; uzun süre savaş açmazsan kendi hükümetine karşı ayaklanır.
+
+
+Küresel Güç Sıralaması ve "İlk 15 Süper Güç" Kalkanı
+
+Üst bardaki Askeri Güç ve Ekonomik Güç puanlarını birleştirip dünyadaki tüm ülkeleri 1'den 195'e kadar dizen dinamik bir Küresel Güç Sıralaması tablosu oluştur.
+• İlk 15 Ülke Koruması: Sıralamada ilk 15'te yer alan ülkelerin (ABD, Çin, Rusya, Türkiye, Almanya, İngiltere vb.) Derin Devlet ve Karşı İstihbarat Kalkanı çok yüksektir.
+• Neredeyse İmkansız Başarı Oranı: İlk 15'teki bir ülkeye darbe tezgahlamak hem devasa miktarda Gizli Kasa parası ister hem de başarı şansı tabanda %5 - %10 civarındadır (ancak o ülkede zaten büyük bir iç savaş veya ekonomik çöküş varsa bu oran %25'e çıkabilir).
+• Sert Misilleme (Karşılık Verme): İlk 15'teki bir ülkeye yaptığın darbe girişimi başarısız olup yakalanırsa, o ülke sana sadece kınama mesajı atmaz; anında ekonomik ambargo uygular, senin ülkendeki ayrılıkçı örgütlere silah yağdırır, siber saldırıyla hazineni vurur ya da doğrudan savaş ilan eder.
+
+2. Dış Darbe Başarılı Olduğunda Açılan "Yeni Düzen İnşası" Ekranı
+
+Darbe operasyonun başarıya ulaştığı an oyun duraklar ve ekrana "Rejim İnşa Penceresi" gelir. Oyuncu burada iki büyük stratejiden birini seçer:
+
+Seçenek A: Tüm Ülkeyi Dönüştür (Tam Rejim Değişikliği)
+
+Ülke tek parça kalır ama eski devlet yapısı tamamen yıkılır. Darbeyi yaptıran ülke olarak şu 5 özelliği sen belirlersin:
+1. Yeni Lider: Kendi ajanlarından veya o ülkedeki işbirlikçi generallerden/örgüt liderlerinden birini başa atarsın.
+2. Yönetim Şekli: Askeri Diktatörlük, Kukla Demokrasi, Teokrasi veya Tek Parti Rejimi.
+3. Siyasi Parti ve İdeoloji: Ülkenin yeni iktidar partisini (senin ideolojinle uyumlu olacak şekilde) belirlersin.
+4. Resmi Din ve Medeniyet / Kültür Yönelimi: Ülkenin resmi dinini ve medeniyet eksenini (Batı Bloku, Avrasya, İslam Medeniyeti vb.) değiştirirsin. (Not: Halkın gerçek dini ve kültürü ile yeni atadığın resmi din/medeniyet uyuşmuyorsa o ülkede uzun yıllar sürecek Asimilasyon ve İsyan Riski doğar; kukla liderini korumak için o ülkeye kendi askerini konuşlandırman gerekir).
+5. Otomatik Vasallık: Ülke doğrudan senin Vasalın (Kuklan) olur; vergi ve kaynaklarının belirli bir yüzdesini sana aktarır ve senin savaşlarına otomatik katılır.
+
+Seçenek B: Ülkeyi Yarıya Böl ve Yeni Devlet Kur (Kuzey/Güney Kore Modeli)
+
+Hedef ülkenin tamamını kontrol altında tutmak zorsa veya o ülkeyi kalıcı olarak parçalamak istiyorsan Böl ve Yönet seçeneğini kullanırsın:
+• Harita Bölünmesi: Ülkenin en stratejik (petrol zengini veya senin sınırına komşu) eyaletleri koparılır ve haritada yepyeni bir ülke doğar.
+• Kukla Devlet Tasarımı: Kurulan bu yeni devletin İsmini, Bayrağını, Liderini, Siyasi Partisini, Yönetim Şeklini ve Dinini sıfırdan sen yazıp seçersin.
+• Kalıcı Düşmanlık: Yeni kurulan bu devlet senin sadık vasalın olurken, ülkenin geri kalan eski yarısı sana ve yeni kurduğun devlete ebedi düşman kesilir.
+
+3. Kukla / Vasal Devletin Hayatta Kalma Dengesi
+
+Senin kurduğun bu yeni rejim veya bölünmüş devlet, halkı tarafından "Dış Güçlerin İşbirlikçisi" olarak görüleceği için ilk 5 yıl boyunca çok kırılgandır:
+• Eğer yeni kurduğun vasal devlete silah, para ve askeri garnizon desteği vermezsen, eski rejimin kalıntıları veya halk ayaklanıp senin atadığın kukla lideri devirebilir.
+• Bu durum seni sürekli olarak kurduğun düzeni korumak için arka planda istihbarat ve ekonomi harcamaya zorlar; böylece oyun asla "yap-unut" kolaylığına düşmez.
+
+
+Medya Kontrolü ve Yapay Kriz (Algı Yönetimi)
+
+Oyuncunun koltuğunu korumak için kullanacağı kirli siyaset araçları şöyle çalışmalı:
+• Medya Kontrol Barı (%0 - %100):
+	• %0 (Özgür Medya): Enflasyon %50 ise halk bunu %50 hisseder. Kaçakçılık yaparsan veya hazineden gizli kasaya para çalarsan ertesi gün manşet olur ve oyun %15 çakılır.
+	• %100 (Tam Sansür / Satın Alınmış Medya): Her ay hazineden ciddi bir bakım parası keser ama enflasyon %80 bile olsa ekrandaki Halk Refahı %65 görünür. Yolsuzlukların gizlenir.
+	• Kırılma Noktası (Yalancı Bahar): Medya %100 kontroldeyken bile ülkede Yiyecek stoğu biterse veya Enflasyon %150'yi aşarsa "Gerçeklik Duvarı" yıkılır. Sansür çöker ve biriken tüm öfke tek günde %90 İç Savaş Gerilimi olarak patlar.
+• Yapay Kriz / Günah Keçisi:
+	• Seçime 6 aydan az kaldıysa ve anketlerde %45'in altındaysan "Sınır Ötesi Operasyon / Yapay Kriz" butonuna basabilirsin.
+	• En zayıf komşuna savaş açtığın an ülkede 6 aylık OHAL (Olağanüstü Hal) ilan edilir: Seçimler otomatik 1 yıl ertelenir, halk "vatan savunması" diyerek zamları unutur ve oyun bir anda +%15 fırlar. (Ama 1 yıl içinde o savaşı kazanamazsan oyun bu kez -%30 çakılır).
+
+
+"Gölge Ekonomi" ve Çift Kasa Altyapısı
+
+İlk olarak oyunun finansal omurgasını ikiye ayırmalısın, çünkü tüm kirli operasyonlar buradan beslenecek:
+• Hazine vs. Gizli Kasa: Üst bardaki devlet hazinesinin yanına oyuncunun şahsi/parti parasını gösteren Gizli Kasa ekle.
+• Karapara Akışı: Eyalet menüsüne "Kaçakçılığa Göz Yum" ve Ekonomi sekmesine "Örtülü Ödenek Aktar" butonları koy.
+• Risk Faktörü: Hazine'den gizli kasaya para aktarırken Medya Kontrolü barına bakan bir yakalanma ihtimali ekle. Yakalanırsa yolsuzluk skandalı patlasın ve halk refahı düşsün.
+
+Adım 2: Örgütler, Tarikatlar ve "Kadro vs. Liyakat" Dengesi
+
+İkinci adımda ülkedeki paralel yapıları devreye al:
+• 4 Temel Örgüt Kartı (Siyaset Sekmesi): Her ülkeye Cemaat/Tarikat, Derin Bürokrasi/Ordu, Yeraltı Sendikası ve Paramiliter Gençlik yapılarını tanımla.
+• Pazarlık Butonları: Kartların üzerine [Para Ver], [Kadro Ver] ve [Tasfiye Et] butonlarını yerleştir.
+• Puan Bağlantısı: Örgütlere kadro verdikçe sağ paneldeki Yönetim, Askeri, Finans puanlarını düşür (liyakat kaybı), ama örgütün sadakatini ve darbe gücünü artır. Gücü %75'i geçen örgütün sana darbe yapma tetiğini kur.
+
+Adım 3: 5 Yıllık Seçim, Muhalefet Kilidi ve Sürgün Döngüsü
+
+Üçüncü adımda iktidar mücadelesini ve kaybetme senaryosunu bağla:
+• Seçim Motoru: Her 5 yılda bir Refah + Medya Algısı + Örgüt Oyları - Enflasyon formülüyle seçimi çalıştır.
+• Kilitli Muhalefet Modu: Oyuncu kaybederse vergi, faiz ve savaş butonlarını kilitle. Sadece Siyaset (Örgütler) ve İstihbarat (Entrikalar) açık kalsın.
+• Geri Dönüş ve Sürgün: Muhalefetteyken Darbe Yap veya İç Savaş Başlat butonlarını aktif et. İç savaşı da kaybederse haritadan silmek yerine komşu bir ülkenin başkentinde Sürgün Karargahı aç.
+
+Adım 4: Hanedanlık, Aile ve Naip (Konsey) Krizi
+
+Dördüncü adımda uzun soluklu oynanışı sağlayan lider ve soy ağacı sistemini ekle:
+• Portre ve Özellikler: Katmanlı avatar sistemiyle kadın/erkek lider yaratma, yaşlanma ve evlilik (örgüt lideri veya yabancı hanedanla) menüsünü kur.
+• Veraset ve Naip Modu: Monarşi veya Askeri Diktatörlükte lider öldüğünde çocuk 18 yaşından küçükse Naip Seçimi (Eş, Genelkurmay Başkanı veya Tarikat Lideri) ekranını tetikle ve 18 yaşına kadar sürecek Taht Sadakati gerilimini başlat.
+
+Adım 5: Küresel Güç Sıralaması ve Dış Rejim Mühendisliği (Büyük Final)
+
+Son adımda içeride kurduğun bu karanlık düzeni tüm dünya haritasına yay:
+• İlk 15 Kalkanı: Üst bara #Sıralama göstergesini ekle. İlk 15'teki ülkelere dış darbe ihtimalini çok düşük tut ve başarısız olursa ağır misilleme (ambargo, siber saldırı, savaş) yapay zekasını bağla.
+• Rejim İnşa Ekranı: Dış darbe başarılı olduğunda açılan pencerede oyuncuya "Tüm Ülkeyi Dönüştür" veya "Ülkeyi Yarıya Böl ve Yeni Devlet Kur" seçeneklerini sun; yeni devletin ismini, liderini, siyasi partisini, yönetim şeklini ve din/medeniyetini oyuncuya seçtirip otomatik vasal yap.
+
+
+Sürgün Hükümeti (Haritadan Silinsen Bile Oyun Bitmez)
+
+İç savaşı kaybettin ve elinde hiç eyalet kalmadı. Tam "Kaybettiniz" ekranı çıkacakken önüne Sürgün Penceresi açılır:
+• Sığınma Seçimi: İlişkilerinin en iyi olduğu veya yeni iktidarın düşmanı olan 3 ülke listelenir (Örn: Almanya, ABD, Rusya). Birini seçersin.
+• Haritadaki Görünüm: Artık toprak yönetmezsin; sadece sığındığın ülkenin başkentinde küçük bir karargah ikonu olarak görünürsün.
+• Sürgünde Ne Yapabilirsin?
+	• Dış İstihbarat Maaşı: Sığındığın ülke, kendi rakibini (senin eski ülkeni) zayıflatman için sana her ay düzenli Gizli Kasa parası bağlar.
+	• Uyuyan Hücreler: Eski ülkendeki eyaletlere tıklayıp gizlice sabotaj, suikast veya grev örgütlersin.
+	• Büyük Dönüş: Eski ülkende halk refahı düştüğünde, sığındığın ülkenin verdiği paralı askerlerle sınır eyaletlerinden birine çıkarma / sızma yapıp iç savaşı yeniden başlatır ve koltuğunu geri almaya çalışırsın.
+
+Karapara, Kaçakçılık ve Kara Borsa
+
+• Senin "Gizli Kasa" olayını besleyecek en gerçekçi yol budur. Devlet hazinesinden para çalmak yakalanma riski taşır; bunun yerine sınır illerindeki yeraltı örgütleriyle anlaşıp silah, petrol veya altın kaçakçılığına göz yum.
+• Bu sayede devlet vergi kaybeder ve sınır güvenliği düşer ama senin kişisel Gizli Kasan ağzına kadar dolar. Seçimi kaybetsen bile darbe yapacak veya örgüt besleyecek devasa bir servetin hazır olur.
+
+"Günah Keçisi" ve Dış Düşman Yaratma
+
+• İçeride ekonomi çok mu kötüye gidiyor? Seçime 6 ay kala oy oranın %35'te mi kaldı?
+• Yapay Kriz Çıkar: Komşu bir ülkeyle sınır çatışması başlat veya küçük bir adaya/toprağa operasyon düzenle. Savaş başladığı an ülkede Milliyetçilik Dalgası yükselsin ve seçimler otomatik olarak ertelensin ya da oyun bir anda %15-20 fırlasın. (Gerçek siyasetteki en klasik kurtuluş manevrası).
+
+Vekalet Savaşları (Başkasının İç Savaşına Çomak Sokma)
+
+• Senin kurduğun bu harika Tarikat/Örgüt sistemini sadece kendi ülkende değil, rakip ülkelerde de kullanabilmelisin.
+• Örneğin İran veya Rusya'da seçim yaklaşıyorsa, İstihbarat sekmesinden o ülkedeki ayrılıkçı veya muhalif örgütlere gizlice para gönder. O ülkede iç savaş çıktığında, senin fonladığın örgüt başa geçerse o ülke otomatik olarak senin kuklan (vasalın) haline gelsin.
+
+Liyakat vs. Sadakat Dengesi (Kadrolaşma)
+
+• Sağ panelde Yönetim, İdare, Askeri, Finans puanların var. Örgütlerle veya tarikatlarla anlaştığında senden sadece para istemesinler; "Bakanlık / Kadro" istesinler.
+• Örneğin orduyu bir örgüte teslim edersen Darbe Riskin sıfırlanır (çünkü artık senin adamların) ama ordunun savaş gücü (Askeri Puan) %30 düşer. Tam tersi liyakatli komutanları tutarsan savaşları kazanırsın ama ekonomi bozulduğunda sana darbe yapma ihtimalleri artar.
+
+Sürgün Hükümeti ve Dış Destek (Kayıp Sonrası Hayatta Kalma)
+
+• Seçimi kaybettin, darbe yaptın tutmadı, iç savaşta da başkentini kaybettin... Oyun bitmesin!
+• Dost veya rakip bir ülkeye "Siyasi Sığınma" talep et. Örneğin Türkiye'de kaybettiysen Yunanistan veya Almanya'ya sığınıp oradan Sürgün Hükümeti kur. Sığındığın ülkenin parasını ve istihbaratını kullanarak kendi ülkende gizli hücreler örgütlemeye devam et. (Tabii sığındığın ülke de senden bunun karşılığında ileride toprak veya ticari taviz isteyecektir).
+
+
+Küçük Ama Etkili Bir Denge Kuralı (İhanet Mekanizması)
+
+Oyuncu tek bir örgüte sürekli para basıp onu aşırı güçlendirirse (örneğin etki gücü %70'i geçerse), seçimden sonra o örgüt kontrolden çıkıp oyuncunun kendisine darbe yapmaya kalkışsın. Böylece oyuncu hem örgütleri kullanmak zorunda kalır hem de hiçbirini fazla büyütmemeye çalışır.
+
+Seçimi Kaybedince Oyun Nasıl Akmalı? (En Kritik Kısım)
+
+Oyuncu 5. yılın sonunda seçimi kaybederse "Game Over" ekranı çıkarmak yerine oyunu gerilim moduna sok:
+1. Yetkileri Kilitle: Sağ paneldeki vergi, faiz, para basma ve üstteki savaş açma butonlarının üstüne kilit simgesi koy. Artık ülkeyi yapay zeka (yeni hükümet) yönetsin; sen sadece haritayı izleyip kendi gizli bütçenle hamle yapabil.
+2. Oyuncuya 3 Yol Sun:
+	• Sabır Yolu (Demokratik): 5 yıl boyunca miting/propaganda yap, yapay zeka hükümetin enflasyonu patlatmasını bekle ve bir sonraki seçimde geri dön.
+	• Kısa Yol (Darbe): Elindeki parayı bürokratik örgütlere basıp Darbe Gücü barını yükselt. Şansına güveniyorsan "Darbe Yap" butonuna bas. Tutarsa iktidarı geri alırsın ama halk refahı dibe vurur; tutmazsa örgütlerin tasfiye edilir veya iş doğrudan iç savaşa döner.
+	• Kaos Yolu (İç Savaş): Sabretmek istemiyorsan, anlaştığın silahlı örgütlerle birlikte haritadan kendine sadık bir eyalet seçip isyan başlat. O andan itibaren ülkenin yeni kurulan "İsyancı" tarafını tam yetkiyle yönetmeye başla ve başkenti ele geçirmeye çalış.
+
+Örgüt ve Tarikatların Çalışma Mantığı
+
+Ülkede 4-5 farklı karakterde yapı oluştur ve her birinin uzmanlık alanı farklı olsun ki oyuncu strateji kursun:
+• Tabanı Geniş Yapılar (Cemaat/Sendika vb.): Darbe gücü ve silahlı adamı azdır ama seçim yaklaştığında para verirsen sandıkta çok yüksek oy getirir.
+• Bürokratik / Derin Yapılar: Oyu azdır ama para yedirdikçe ordu ve emniyet içindeki Darbe Gücü barını doldurur.
+• Yeraltı / Paramiliter Örgütler: Ne oyu vardır ne darbe gücü; ama olası bir iç savaş çıktığı anda haritada senin tarafında hazır milis ordusu olarak belirirler.
+
+HARİTA:
+
+• Gerçek dünya haritası olacak örnek görsel göndereceğim.
+• Her ülkenin gerçek İl ve İl sayıları olacak.
+• Her ülkenin illerinin sınır çizgileri olacak.
+• Haritayı HTML5 Canvas veya d3-geo ile optimize ederek çizeceğiz (düşük sistemlerde kasmaması için görünmeyen bölgeleri/detayları sadeleştirerek).
+• Geniş ve asimetrik harita: Ülkelerin farklı coğrafyalara, kaynaklara ve başlangıç koşullarına sahip olduğu detaylı bir dünya veya bölge haritası.
+
+HABERLER VE MESAJ KUTUSU:
+
+• Oyunda haber mantığı olmalı.
+• Haberler oyun içindeki önemli olayları haber olarak göstermeli.
+
+SİYASİ PARTİ:
+
+• Liderin partisi hariçinde bir ülkede en az 3 tane en fazlada 7 tane parti olabilir.
+• Ülkedeki tüm siyasi partiler lideri devirmek için belirli eylemler yapmalı.
+
+
+Temel Ticaret Akışı (İthalat ve İhracat)
+
+• Dinamik Dünya Borsası: Her hammaddenin (Petrol, Altın, Yiyecek, nadir madenler/çip vb.) küresel bir taban fiyatı olsun. Dünyada büyük bir savaş çıktığında petrol fiyatları fırlasın, kuraklık veya kriz olduğunda yiyecek pahalılaşsın.
+• Sözleşmeli Ticaret (Anlaşmalar): Tek seferlik anlık alım-satım yerine, ülkelere 1, 3 veya 5 yıllık ticaret anlaşmaları teklif et (Örn: "Azerbaycan'dan her ay 50 Petrol al, karşılığında 5.000 Hazineden para öde" veya "Takas (Barter): 100 Yiyecek ver, 30 Petrol al").
+• Para Birimi Etkisi: Kendi para birimin (TRY) enflasyon yüzünden değer kaybettikçe, yurt dışından Dolar/Altın endeksli petrol ve gıda ithal etmek hazineye çok daha pahalıya patlasın. Bu durum oyuncuyu yerli üretime veya takas anlaşmalarına zorlar.
+
+Ticaret Yolları ve Fiziksel Kuşatma (Harita Entegrasyonu)
+
+Eyalet bazlı harita yapını burada konuşturabilirsin:
+• Sınır Kapıları ve Limanlar: İki ülke arasında ticaret yapılabilmesi için ya kara sınırlarının komşu olması ya da iki ülkenin de deniz limanına sahip olması gerekir.
+• Ticaret Yolu Kesme: Eğer ticaret yaptığın iki ülke arasına düşman bir ülke girerse veya deniz yollarına düşman donanması abluka uygularsa ticaret anlaşması otomatik durur ve ülkende anında hammadde kıtlığı başlar.
+
+Diplomatik Silah: Ambargo ve "Vana Kapatma"
+
+• Enerji ve Gıda Şantajı: Eğer bir komşunun petrolünün veya yiyeceğinin %60'ını sen sağlıyorsan, o ülke sana karşı gelemez. Sınırda bir gerilim olduğunda "Ticaret anlaşmasını askıya alırım" tehdidiyle ondan toprak, üs izni veya oy desteği koparabilirsin.
+• Uluslararası Yaptırımlar: Ülkende darbe yaptığında veya yargı yoluyla muhalefeti kapattığında, büyük güçler sana Ticaret Ambargosu uygular. Resmi borsadan mal alamaz hale gelirsin.
+
+Kara Borsa ve Kaçak Ticaret (Senin Gizli Kasa Sisteminle Bağlantı)
+
+İşte senin kurduğun derin devlet sisteminin ticaret kısmındaki en keyifli yeri burası:
+• Ambargoyu Delme: Resmi yollardan ambargo yediğinde veya düşman bir ülkeyle ticaret yapman yasaklandığında, sınır eyaletlerindeki Yeraltı Örgütleri / Kaçakçılar devreye girer.
+• Yüksek Kâr, Yüksek Risk: Kara borsadan piyasanın 2 katı fiyatına petrol/silah alabilir veya kendi petrolünü el altından satıp parasını doğrudan devlet hazinesi yerine kendi Gizli Kasana aktarabilirsin. (Yakalanırsan uluslararası skandal çıkar).
+
+
+TARİKATLER VE ÖRGÜTLER:
+
+• Ülkenin din secimine göre belirli tarikat ve örgütler olmalı.
+• Ülkedeki tarikat ve örgütler istekleri ve halkın mutluluk oranına göre isyan cıkarabilmeli.
+• İsyan durumunda bir iç savas söz konusu olabilmeli.
+• Her tarikat ve örgütün devletten belirli taleplerde bulunabilmeli.
+• Tarikatlar ve Örgütler konsey ve kabine'de bir görev isteme talebi olabilmeli ve kimi istedikleri olabilmeli. 
+
+Eyalet Bazlı Hakimiyet (Harita Üzerinde Kök Salma)
+
+Bu yapılar sadece "Siyaset" menüsünde yazan birer isim olmasın; haritadaki eyaletlerde fiziksel olarak örgütlensinler:
+• Bölgesel Kaleler: Her örgütün güçlü olduğu belirli eyaletler (kaleleri) olsun. Örneğin; Kuzey Cemaati İç Anadolu ve Karadeniz illerinde güçlüyken, Yeraltı Sendikaları sanayi şehirlerinde (İstanbul, Kocaeli, İzmir), Ayrılıkçı Örgütler ise sınır illerinde taban bulsun.
+• Eyalet Etkisi: Bir örgüt hangi eyalette güçlüyse, o eyaletin oy dağılımını, vergi gelirini ve olası bir iç savaşta kimin safına geçeceğini doğrudan belirler. O eyaletteki valiyi veya komutanı görevden almaya kalktığında o ilde anında grev veya sokak olayları başlar.
+
+Üçlü Etkileşim Dengesi (Para, Kadro ve Taviz)
+
+Örgütlerin senden isteyeceği şeyler ve sana vereceği güçler 3 ana eksende dönmeli:
+• Para (Bağış ve İhale): Gizli kasandan veya devlet ihalelerinden onlara pay verirsin. Karşılığında seçimde oy ve sokakta miting desteği alırsın.
+• Kadro (Devlete Sızma): Onlara Ordu, Yargı, Polis veya Eğitim bakanlıklarında kadro verirsin.
+	• Yargıyı verirsen: Rakip siyasetçilere dava açıp siyasi yasak getirebilirsin ama ülkenin adalet puanı ve dış yatırımı düşer.
+	• Orduyu verirsen: Darbe gücün artar (veya sana darbe yapılmasını engellersin) ama ordunun savaş yeteneği (Askeri Puan) zayıflar.
+• Yasal / İdeolojik Taviz: Kendi yaşam tarzlarına, ticaret ağlarına veya sınır kaçakçılıklarına dokunmamanı isterler.
+
+Kendi Aralarındaki Çatışma ve İhanet Dinamiği
+
+Ülkedeki 4-5 farklı örgüt birbirinden nefret etmelidir. Oyuncu bir cambaz gibi hepsini idare etmeye çalışmalıdır:
+• Sıfır Toplamlı Oyun: Bir cemaate eğitim kadrolarını verdiğinde, seküler/bürokratik örgütün sadakati düşer. Bir yeraltı örgütüne kaçakçılık izni verdiğinde, milliyetçi paramiliter grup sana düşman olur.
+• Kontrolden Çıkma (Paralel Devlet Krizi): Eğer tek bir örgüte hem çok para hem de ordu/yargı kadrosu verirsen ve o örgütün ülke genelindeki güç barı %75'i geçerse; artık senin emrinden çıkar. Seçimi beklemeden sana karşı darbe yapar veya taleplerini reddettiğin an elindeki kadrolarla ülkeyi kilitler.
+
+Tasfiye ve "Temiz Eller" Operasyonu
+
+Oyuncu her zaman bu örgütlere boyun eğmek zorunda olmamalı; güçlendiğinde onları yok edebilmelidir:
+• Tasfiye Kararı: Yeterli halk desteğine, medyaya ve ordu sadakatine ulaştığında bir örgütü "Terör Örgütü / Yasa Dışı Yapı" ilan edip operasyon başlatabilirsin.
+• Risk ve Ödül: Operasyon başarılı olursa tüm kadroları geri alırsın, örgütün mal varlığına (Hazineye ve Gizli Kasana) el koyarsın ve devletin liyakat puanları yükselir. Ancak örgüt çok güçlüyse, tasfiye düğmesine bastığın an elindeki ordu/polis kadrolarıyla sana karşı kanlı bir darbe veya iç savaş başlatır.
+
+
+Özel Ülke Profilleri (Örnek Tasarımlar)
+
+
+🇹🇷 Türkiye
+
+1. Anadolu İrfan Cemaati (İnanç / Eğitim Ağı):
+	• Güçlü Olduğu Yer: İç Anadolu ve Karadeniz eyaletleri.
+	• Ne Verir? Seçimde çok yüksek Oy (+%12) ve eğitim/bürokrasi kadrosu.
+	• Riski: Gücü %70'i geçerse paralel devlet kurup darbe yapmaya kalkışır; bilim/teknoloji hızını düşürür.
+2. Kuvayi Milliye / Derin Bürokrasi Lobisi (Askeri / Yargı):
+	• Güçlü Olduğu Yer: Ankara, İzmir ve Trakya.
+	• Ne Verir? Yüksek Darbe Savunması (veya muhalefetteysen darbe gücü) ve dış tehditlere karşı askeri moral.
+	• Riski: Dış politikada taviz verirsen veya ekonomiyi çökertirsen "muhtıra" verip hükümeti devirir.
+3. Bozkurt / Ulusal Gençlik Ocakları (Paramiliter / Milliyetçi):
+	• Güçlü Olduğu Yer: Doğu ve Güneydoğu sınır eyaletleri.
+	• Ne Verir? Ayrılıkçı isyanları bastırma ve iç savaşta hazır milis birlikleri.
+	• Riski: Barış döneminde tutulamaz; sınır ötesi operasyon yapmazsan kendi partine karşı ayaklanır.
+4. DİSK-İş / Devrimci Sendikalar Konfederasyonu (Sol / İşçi Tabanı):
+	• Güçlü Olduğu Yer: İstanbul, Kocaeli, Adana (Sanayi şehirleri).
+	• Ne Verir? Muhalefetteyken ülkeyi kilitleyen Genel Grev gücü ve seçimde kentli oyu.
+	• Riski: Vergileri artırırsan veya özelleştirme yaparsan fabrikaları durdurup ekonomiyi çökertir.
+
+🇺🇸 ABD (Amerika Birleşik Devletleri)
+
+1. Evanjelik Kıyamet Kilisesi (Dini Lobi): Güney eyaletlerinde (Teksas, İncil Kuşağı) çok yüksek oy verir; Orta Doğu'da saldırgan dış politika ve İsrail/müttefik desteği şart koşar.
+2. Silikon Vadisi Teknokrasi Karteli (Büyük Teknoloji): Medya ve Algı kontrolünü bedavaya yakın sağlar, teknolojiyi uçurur; ama vergi artırırsan sermayeyi yurt dışına kaçırıp enflasyonu patlatır.
+3. Pentagon / Silah Sanayii Lobisi (Derin Devlet): Darbe ve dış istihbarat operasyonlarını güçlendirir; ama sürekli yeni bir cephede savaş açmanı ister, barış yaparsan seni indirir.
+4. Özgürlük Milisleri (Silahlı Sivil Örgüt): İç savaş çıkarsa kırsal eyaletlerde devasa silahlı milis ordusu çıkarır; federal vergilere ve merkezi otoriteye düşmandır.
+
+🇷🇺 Rusya
+
+1. Siloviki (Eski İstihbarat ve Güvenlik Eliti): Moskova ve St. Petersburg'da mutlak Darbe ve Polis kontrolü sağlar; liyakati öldürür ve yolsuzluğu (Gizli Kasa) körükler.
+2. Sibirya Enerji Oligarkları: Petrol ve Altın gelirlerini artırır, dış borç bulur; ama yaptırım yediğinde paraları kesilirse sana karşı suikast/darbe örgütler.
+3. Ortodoks İmparatorluk Cemaati: Muhafazakar kırsalda oy ve milliyetçi moral verir; Batı ile yakınlaşırsan isyan çıkarır.
+4. Kızıl Cephe / Eski Sovyet Sendikası: Ekonomik krizde ve emekli maaşları düştüğünde sanayi şehirlerinde iç savaş milisi toplar.
+
+🇮🇷 İran
+
+1. Kum Medreseleri ve Din Adamları Konseyi: Mutlak oy ve rejim sadakati sağlar; dışa açılma veya reform yaparsan fetva verip seni devirir.
+2. Devrim Muhafızları Ticaret Ağı: Hem ordu gücü hem de kara borsa/kaçakçılık gelirini kontrol eder; aşırı güçlenirse sivil yönetimi tamamen ele geçirir.
+3. Tebriz / Azeri ve Kürt Ayrılıkçı Cepheleri: Sınır eyaletlerinde dış istihbarat (sen veya rakiplerin) tarafından fonlandığında anında bölgesel iç savaş başlatır.
+
+Geri Kalan 180+ Ülke İçin Otomatik Sistem (Kültür Şablonları)
+
+Her ülkeye tek tek isim yazmak yerine veritabanında ülkeleri 5 Kültür Bölgesine ayır ve otomatik isim üreten bir havuz kur:
+• Orta Doğu & İslam Coğrafyası: Merkez Tarikat Ağı, Kabile/Aşiret Konseyi, İslami Direniş Cephesi, Seküler Ordu Komitesi.
+• Avrupa & Batı: Muhafazakar Kilise Birliği, Sanayici ve Bankacılar Lobisi, Radikal İşçi Sendikası, Aşırı Sağ Sokak Hareketi.
+• Latin Amerika: Sınır Kartelleri (Kaçakçılık ve Milis uzmanı), Cunta Subayları (Darbe uzmanı), Halkçı Gerilla Cephesi, Katolik Cemaati.
+• Asya & Uzak Doğu: Teknoloji Zaibatsu/Holdingleri, Geleneksel Tapınak Tarikatı, Yeraltı Triad/Yakuza Ağı, Komünist Gençlik Birliği.
+• Afrika: Elmas/Maden Şirketleri, Kuzey/Güney Kabile Konseyi, Paralı Asker Şirketi, Kurtuluş Cephesi.
+
+
+KONSEY & KABİNE KURMA:
+
+• Bir ülkede olması gereken kabine veya konsey kurulması gerekmeli.
+• Bu konsey ve kabinenin artı ve eksileri olmalı.
+
+
+ÜLKE HEYETİ:
+
+• Din adamı secimi yapılacak. (Din işleri ile ilgilenecek)
+• Ekonomi Danışmanı. (Ülke ekonomisini arttıran bir danışman secilecek)
+• Maraşel. (Maraşel ne kadar yetenekli olursa ordular için iyi generaller yetişecek.)
+
+OYUN İÇİ ZAMAN:
+
+• 3 Kademeli hızlandırma olmalı.
+• Bir yıl 365 gün olarak olmalı.
+• 1. kademe hızda bir gün 10 saniyede bitmeli / 2. kademe hızda bir gün 5 saniyede bitmeli / 3. kademe hızda bir gün 1 saniyede bitmeli.
+• LAN üzerinden veya online olarak oynanan oyunda hız herhangi bir oyuncu tarafından değiştirilirse tüm oyuncular aynı hızda oynamalı.
+
+ARAŞTIRMA:
+
+• Araştırma puanları şehirlere kurulan bilim merkezleri tarafından kazanılmalı.
+• Araştırmalar sayesinde ülke geliri ve kaynak geliri arttırılabilir olmalı.
+• Yönetim / İdare / Askeri / Finans / Diplomasi / Kurnazlık yetenekleri araştırılabilmeli gelişmek için.
+
+ÜLKELERDE VE İLLERDE OLAN KAYNAKLAR:
+
+• Altın, Petrol, Gümüş, Yiyecek vb. ürünleri.
+• Kaynak ve Ticaret Ağları: Sadece altın ve nüfus yerine; demir, petrol, gıda ve teknoloji gibi stratejik kaynakların harita üzerindeki illere dağıtılması ve bunlar üzerinden işleyen ticaret yolları.
+
+ÜLKE YÖNETİM MANTIĞI:
+
+• Ülkelerin hepsinin kendine özel para birimleri olmalı.
+• Altın, Petrol, Yiyecek ürünleri vb. kaynakların birikmesi ülkenin hazive ve rezervi için gerekli olmalı.
+• Ülkelerde belirli koşullara göre eflasyon olmalı.
+• Yönetilen ülkenin Finans, Askeri, Diplaması vb. tüm herşeyi en ince ayrıntıya kadar yönetebilmeliyiz.
+• Farklı ülkelerle Savaş, Ticaret, İttifak vb. herşeyi yapabilmeliyiz.
+
+OYUN İÇİNDE YAPILABİLİNEN KURNAZLIKLAR:
+
+• Farklı ülkelere sabotaj.
+• Farklı ülkeye veya secimi kaybetme durumunda kendi ülkene darbe.
+• Farklı ülkelerdeki tarikat ve örgütlere finansal yardımda bulunarak isyan cıkarma.
+
+Tetikleyiciler (İç Savaş Neden Çıkar?)
+
+İç savaş bir anda rastgele patlamamalı; oyuncunun yönetemediği krizlerin bir sonucu olarak adım adım yaklaşmalıdır:
+• Ulusal İstikrar / Refah Düşüşü: Ülke genelindeki Halk Refahı belirli bir eşiğinin (örneğin %30'un) altına düştüğünde ülkede "Huzursuzluk" sayacı başlar.
+• Ekonomik Çöküş: Sürekli karşılıksız para basılması sonucu Enflasyonun aşırı yükselmesi veya Vergilerin çok artırılması refahı hızla eritir.
+• Bölgesel Sadakatsizlik: Eyalet bazlı yapıda, yeni fethedilmiş veya merkezden uzak illerin kendi Sadakat (Loyalty) puanı olmalıdır. Genel refah yüksek olsa bile sadakati %20'nin altına düşen eyaletlerde bölgesel ayrılıkçı isyanlar çıkabilir.
+• Dış Müdahale (İstihbarat): Rakip ülkelerin sizin ülkenizdeki muhalefeti veya ayrılıkçı grupları gizlice finanse edip silahlandırması.
+
+Kriz Aşamaları ve Uyarı Sistemi
+
+Oyuncuya müdahale şansı tanımak için iç savaşı 3 aşamalı bir gerilim çubuğuyla yönetin:
+1. Grevler ve Protestolar (Gerilim %40): İlgili eyaletlerde vergi geliri %50 düşer, üretim yavaşlar.
+2. Silahlı Çatışmalar ve Sabotaj (Gerilim %75): Eyaletlerdeki fabrikalar veya altyapılar hasar görür, merkezi hükümet o eyaletten asker basamaz.
+3. Tam Ölçekli İç Savaş (Gerilim %100): Ülke ikiye bölünür ve haritada yeni bir devlet (örneğin "Türkiye Devrimci Cephesi" veya "Ayrılıkçı Güçler") doğar.
+
+İç Savaş Patladığında Haritada Ne Olur? (Teknik Akış)
+
+İç savaş tetiklendiği anda arka planda şu adımlar çalışmalıdır:
+• Toprak Bölünmesi: Sadakati en düşük olan eyaletler otomatik olarak isyancı fraksiyona geçer. (Eğer ideolojik bir iç savaşsa, ülkenin yaklaşık %35-%50'si komşu eyaletler bütünlüğü korunarak isyancılara verilir).
+• Ordu ve Donanmanın Bölünmesi: Mevcut ordunuzun bir kısmı isyancıların safına geçer. (Örneğin isyancı eyaletlerde konuşlu birliklerin %70'i taraf değiştirir; bu da oyuncuyu kritik birliklerini sadık bölgelerde tutmaya zorlar).
+• Yeni Ülke Nesnesi: İsyancı taraf, mevcut ülkenizin bir kopyası olarak yaratılır; ancak farklı bir bayrak, farklı bir ideoloji ve otomatik olarak size karşı Savaş İlanı (At War) durumuyla başlar.
+
+Oyuncunun Müdahale Seçenekleri (Siyaset & İstihbarat)
+
+Oyuncu iç savaşı engellemek veya bastırmak için şu araçları kullanabilmelidir:
+• Siyasi Tavizler: Vergileri düşürmek, sosyal yardımlara bütçe ayırmak veya muhalif liderlerle masaya oturup koalisyon kurmak (Gerilimi düşürür ama bütçeye yük bindirir).
+• Sıkıyönetim ve Baskı: İlgili eyaletlere asker yığarak isyan sayacını zorla dondurmak (Kısa vadede isyanı engeller ama uzun vadede gerilimi daha da biriktirir).
+• Dış Destek İsteme: İç savaş çıktıktan sonra müttefik ülkelerden silah, para veya doğrudan askeri müdahale talep etmek. (Aynı şekilde diğer büyük güçler de karşı tarafı destekleyerek savaşı bir vekalet savaşına çevirebilir).
+
+Karma Sistemin Çalışma Mantığı
+
+• Bölgesel Ayrılıkçı İsyan (Eyalet Bazlı): Bir eyaletin coreOwner (asıl sahibi) mevcut owner (kontrol eden) ülkeden farklıysa ve o eyaletteki loyalty (sadakat) değeri %20'nin altına düşerse tetiklenir. Sadece o bölgeye ait eyaletler kopar ve bağımsızlık ister.
+• İdeolojik İç Savaş (Ülke Bazlı): Ülkenin genel Halk Refahı %25'in altına düşerse veya Enflasyon aşırı yükselirse ülke genelindeki nationalUnrest (ulusal huzursuzluk) %100'e ulaşır. Bu durumda ülke ortadan ikiye bölünür ve iktidarı ele geçirmek için savaşırlar.
+• Zincirleme Etki (Kaos Çarpanı): Ülkede ideolojik bir iç savaş patladığı anda merkezi otorite zayıfladığı için, ayrılıkçı eyaletlerin sadakati de otomatik olarak -30 puan düşer. Böylece iç savaş sırasında fırsatçılık yapıp bağımsızlık ilan eden bölgeler ortaya çıkar (gerçek tarihteki gibi çok cepheli krizler oluşur).
+
+• Lider Seçimi (Taraf Seçme): İdeolojik iç savaş patladığında oyuncuya bir pop-up penceresi çıkarıp "Mevcut Hükümetle Devam Et" veya "İsyancıların Başına Geç (Rejim Değiştir)" seçeneği sunmak oyuncuya harika bir rol yapma özgürlüğü verir.
+• İstihbarat Entegrasyonu: Mevcut arayüzünüzdeki İstihbarat sekmesine "Muhalefeti Fonla (+15 Ulusal Huzursuzluk)" ve "Ayrılıkçıları Kışkırt (-20 Eyalet Sadakati)" butonları ekleyerek bu mekaniği dış politikada bir silaha dönüştürebilirsiniz.
+
+İÇ SAVAŞ
+
+• Secim kaybeden lidere 2 seçenek çıkmalı bir sonraki secimi bekle veya iç savaş başlat diye.
+• İç savaş başlat seçilirse Lider sadece kişisel servetini kullanabilir.
+• Kaybeden lider kaybetmeden önce yönettiği ülkedeki askeri ve diğer hiç bir şeye karışamamalı savaşmak için tarikatlardan veya kiralık paralı askerlerle ordu kurmalı ve yönetmeli.
+
+ÜLTİMATOM:
+
+• Güçlü ülkeler güçsüz ülkelere ultiatom vererek vasallık, medeniyet ve din değiştirme talebinde bulunabilmeli.
+• Ülkendeki tarikatlar belirli talepte bulunabilmeli ve bu talepler yerine gelmezse seni iç savaşla tehdit edip seçilen seçeneğe göre iç savaş başlamalı.
+
+
+Mevcut Ekonomi ve Para Sistemiyle Entegre Özellikler
+
+Arayüzünüzde Para Birimi (TRY), Enflasyon (%4.5), Faiz (%12) ve Karşılıksız Para Basma gibi harika detaylar var. Bunları haritadaki aksiyonlarla bağlayabilirsiniz:
+• Döviz Kuru ve Rezerv Baskısı: Her ülkenin kendi para birimi olduğundan (örneğin Dolar veya Euro karşısında TRY), sürekli karşılıksız para basmanın veya savaş ilan etmenin para biriminin değerini düşürdüğü, ithalatı (Petrol/Altın alımını) pahalılaştırdığı bir sistem.
+• Stratejik Kaynak Tüketimi: Üst bardaki Petrol (120), Altın (45) ve Yiyecek (300) değerlerini aktif tüketime bağlayın. Örneğin; ordular hareket ederken veya tank/uçak üretirken petrol harcansın; yiyecek stoğu sıfırlanırsa Halk Refahı (%72) hızla düşüp isyan çıkarsın.
+
+
+Modern Dönem (2026) Askeri ve İstihbarat Mekanikleri
+
+Oyun 1 Ocak 2026 tarihinde başladığı için klasik kılıç-kalkan veya sadece piyade mantığı yerine modern savaş dinamikleri çok yakışacaktır:
+• Asimetrik ve Siber Savaş (İstihbarat Sekmesi): İstihbarat sekmesine rakip ülkelerin ekonomisine siber saldırı düzenleme, rakip ülkede muhalefeti veya isyancıları fonlama, ya da enerji hatlarını sabote etme gibi gizli operasyonlar ekleyin.
+• Hava Üstünlüğü ve SİHA/Füze Sistemleri: Haritada sadece kara birlikleri yürütmek yerine, menzilli füze bataryaları veya insansız hava araçları (SİHA) ile düşman altyapısını (petrol kuyularını, fabrikaları) bombalama mekaniği.
+• Yaptırımlar ve Ambargolar (Diplomasi): Bir ülkeye savaş açmadan önce uluslararası koalisyon kurarak ekonomik ambargo uygulama, ticaret yollarını kapatma veya SWIFT benzeri finansal sistemlerden dışlama.
+
+
+Lider, Bakanlar ve Yönetim Puanları
+
+Sağ panelde Yönetim (30/100), İdare (30/100), Askeri (32/100) gibi yetenek puanları görünüyor. Bunları pasif sayılar olmaktan çıkarın:
+• Kabine ve Danışman Atama: Lider sekmesine ekonomi bakanı, genelkurmay başkanı veya istihbarat şefi atama özelliği ekleyin. İyi bir ekonomi bakanı enflasyonu düşürürken, kötü bir seçim yolsuzluğu ve istikrarsızlığı artırsın.
+• Olaylar ve Karar Mekanizması (Events): Sol alttaki "Son Gelişmeler" akışını etkileşimli hale getirin. Örneğin "Rusya sınır hatlarında tatbikat başlattı" haberi geldiğinde oyuncuya 3 seçenek sunan (Nota ver, Sınıra asker yığ, Görmezden gel) karar pencereleri açılsın.
+
+
+Katmanlı PNG / SVG Sistemi (En Klasik ve Kontrol Edilebilir Yöntem)
+
+Tıpkı Crusader Kings veya Sims mantığının 2D hali gibi çalışır. Tasarımcıya veya yapay zekaya şeffaf arka planlı (PNG) parçalar çizdirip üst üste bindirirsin:
+• Katman 1 (Arka Plan): Cumhurbaşkanlığı forsu, bayrak, parlamento veya askeri karargah arka planı.
+• Katman 2 (Ten ve Yüz Şekli): Kadın ve erkek için 10 farklı yüz hattı ve ten rengi.
+• Katman 3 (Kıyafet): İdeolojiye ve ülkeye göre değişir! (Demokratsa takım elbise/tayyör, darbeciyse askeri üniforma, teokratikse geleneksel kıyafet).
+• Katman 4 (Saç, Sakal ve Göz/Kaş): Kadın ve erkek havuzlarından rastgele çekilir. Yaşlandıkça saçların otomatik olarak beyazlaması bile bu yöntemle çok kolaydır.
+• Katman 5 (Aksesuar): Gözlük, madalyalar, şapka veya yara izi.
+
+
+Görünüm Özelleştirme (Ok Tuşlarıyla Seçim)
+
+Oyuna başlarken veya seçim öncesi yeni parti kurarken açılan ekranda oyuncu sağ-sol ok tuşlarıyla şunları değiştirebilir:
+• Cinsiyet ve Yaş: Erkek / Kadın seçimi ve başlangıç yaşı (Örn: 35 yaşında genç bir reformist mi, 65 yaşında kurt bir siyasetçi mi?).
+• Yüz ve Saç: Ten rengi, saç modeli, saç rengi ve erkekler için sakal/bıyık stili.
+• Kıyafet (İdeolojiye Göre): Sivil takım elbise, askeri üniforma, geleneksel kıyafet veya modern ceket.
+• Aksesuarlar: Gözlük, şapka/kalpak, kravat/fular veya yakada madalya.
+• Tek Tıkla "Zar At" Butonu: Uğraşmak istemeyenler için tek tıkla rastgele ama uyumlu bir lider oluşturan buton.
+
+Görünümün Ötesinde: "Geçmiş ve Özellik" Seçimi (RPG Dokunuşu)
+
+Karakteri sadece görsel olarak değil, oyuna etki edecek 2 adet karakter özelliği (Trait) seçtirerek de düzenletebilirsin. Bu, mevcut sağ paneldeki Yönetim, Askeri, Finans puanlarını doğrudan etkiler:
+• Eski General: Askeri puanı yüksek başlar, Derin Bürokrasi/Ordu örgütüyle arası iyidir ama halk refahı biraz düşük başlar.
+• Karizmatik Hatip: Seçimlerde oy oranı otomatik +%5 yüksek başlar ve medya kontrolü daha ucuz olur.
+• Ekonomi Profesörü: Enflasyonu düşürme hızı artar, dış borç faizleri daha düşük gelir.
+• Yeraltı Bağlantılı: Oyuna Gizli Kasada +20.000 ekstra parayla başlar ve kaçakçılık gelirleri daha yüksek olur.
+• Oluşan karakter Lider, eş ve çocuklar gerçek insan görseli olmalı
+
+Oyun İçinde Dinamik Değişim (Yaşlanma ve Darbe Etkisi)
+
+Oyuncu karakterini tasarlayıp oyuna girdikten sonra da portre sabit kalmaz:
+• Oyun 2026'dan 2046'ya ilerlediğinde karakterinin saçları otomatik beyazlar ve yüzüne yaşlılık çizgileri eklenir.
+• Eğer oyuncu muhalefetteyken Darbe yapıp başa geçerse, üzerindeki sivil takım elbise otomatik olarak Askeri Üniformaya dönüşür.
+
+
+Harita ve Görsel Kullanılabilirlik İyileştirmeleri
+
+Web tabanlı haritanız (muhtemelen SVG veya Canvas tabanlı) şu an ülke bazlı görünüyor. Oynanışı derinleştirmek için:
+• Eyalet / Şehir Bazlı Bölünme: Ülkelerin tek parça halinde tek seferde işgal edilmesi yerine, stratejik şehirlerin ve bölgelerin (örneğin Türkiye için Marmara, Ege, İç Anadolu veya il bazlı) ayrı ayrı ele geçirilebilmesi savaşları çok daha taktiksel hale getirir.
+• Harita Modları (Map Modes): Üst barın yanına; Siyasi, Kaynaklar (Petrol/Altın nerede?), İttifaklar, İstikrar/İsyan Riski ve Askeri Güç gibi farklı harita filtreleri ekleyin.
+
+Eyalet Veri Yapısı (Data Structure)
+
+Haritadaki her bir eyaleti/ili (örneğin İstanbul, Ankara, Musul, Tebriz) bağımsız bir nesne (object) olarak kurgulamalısınız. Bir eyaletin sahip olması gereken temel özellikler:
+• Kimlik ve Sahiplik: id, name, ownerCountryId (şu an kimin kontrolünde?), coreCountryId (asıl sahibi kim? - milliyetçilik ve isyan mekaniği için kritik).
+• Komşuluk Ağı (neighbors): Orduların bir ilden diğerine geçebilmesi için komşu eyalet ID'lerinin listesi (Graph/Çizge yapısı). Deniz bağlantıları için liman eyaletleri arasına özel "deniz yolu" komşuluğu ekleyebilirsiniz.
+• Ekonomi ve Kaynak: population (nüfus), taxIncome (vergi geliri), resourceType (Petrol, Altın, Yiyecek, Sanayi vb.) ve developmentLevel (gelişmişlik seviyesi).
+• Askeri ve Savunma: terrain (Dağlık, Ova, Şehir, Çöl - savunma bonusları için), fortLevel (kale/savunma hattı seviyesi) ve stationedUnits (o ilde bulunan birlikler).
+
+Eyalet Bazlı Oynanış Mekanikleri
+
+• Başkent Düşmesi ve Teslimiyet (Capitulation): Bir ülkeyi yenmek için tüm illerini tek tek almak yerine, her ülkenin Zafer Puanı (Victory Points) olan kritik şehirlerini (Başkent, sanayi merkezleri, limanlar) ele geçirmeye dayalı bir teslimiyet çubuğu ekleyin. Örneğin İstanbul, Ankara ve İzmir düştüğünde karşı taraf barış masasına oturmak zorunda kalmalı.
+• Kuşatma ve İkmal Kesme (Encirclement): Eyalet sistemi sayesinde düşman ordularının etrafını sarıp ikmal hatlarını kesebilirsiniz. Kendi ana topraklarıyla veya limanıyla bağlantısı kesilen eyaletteki düşman birlikleri zamanla erir ve kolayca yok edilir.
+• Bölgesel İnşaat ve Yatırım: Oyuncu tüm ülkeye genel yatırım yapmak yerine; petrol çıkan bir eyalete Rafineri, sınır illerine Savunma Hattı/Hava Üssü, liman şehirlerine Tersane inşa edebilmeli.
+• Asimilasyon ve Özerklik: Başka bir ülkeden fethettiğiniz bir ilde hemen tam vergi ve asker alamamalısınız. O ilde İstikrar/Sadakat düşük başlar; oyuncu bütçe harcayarak asimilasyon politikası uygulamalı veya isyan riskini göze almalıdır.
+
+
+Kullanılacak 3 Temel Firebase Servisi
+
+Projene Firebase SDK'sını eklediğinde sadece şu 3 servisi aktif etmen yeterlidir:
+1. Firebase Authentication (Giriş Sistemi): Oyuncuların Google hesabı, e-posta veya tek tıkla "Misafir (Anonim) Giriş" ile hesap açmasını sağlar. Böylece kayıt dosyaları kullanıcının userId kimliğine bağlanır.
+2. Cloud Firestore (Tekli Oyun Kayıtları ve Oda Listesi): Oyuncunun tekli oyun kayıtlarını (save_slots) ve online maçların lobilerini/kurallarını saklamak için kullanılır.
+3. Firebase Realtime Database (Online Maç İçi Canlı Akış): Firestore doküman bazlıdır ve sık güncellemede maliyetlidir. Online maçlarda saniyeler içinde değişen asker hareketleri, savaş ilanları, gizli entrikalar ve sohbet için çok daha hızlı ve ucuz olan Realtime Database kullanmalısın.
+
+2. Tekli Oyun (Singleplayer) Bulut Kayıt Mantığı
+
+Oyuncu "Kayıtlı Oyunlar" butonuna bastığında, tüm dünyayı parça parça değil, tek bir sıkıştırılmış JSON paketi olarak buluta kaydetmelisin:
+• Veri Sıkıştırma (Çok Kritik): 3.500 eyaletin sınır koordinatlarını (GeoJSON) sakın Firebase'e kaydetme! Harita şekilleri zaten oyuncunun tarayıcısındaki dosyada sabit duruyor. Firebase'e sadece değişen verileri kaydet (Örn: TR_34 ilinin yeni sahibi kim, sadakati kaç, ülkenin hazinesi ve enflasyonu ne?).
+• Kayıt Yolu: users/{userId}/saves/slot_1
+• Offline Desteği: Oyuncu internetsiz oynarsa önce tarayıcının localStorage hafızasına kaydeder; internet geldiği an arka planda otomatik olarak Firebase'e senkronize eder.
+
+3. Online Çok Oyunculu (Multiplayer) Mimarisi
+
+Strateji oyunlarında online modun hilesiz ve senkronize çalışması için "Oda Kurucusu (Host) Yetkili" modeli kullanmalısın:
+1. Lobi Sistemi: Bir oyuncu "Oda Kur" dediğinde Realtime Database'de rooms/{roomId} altında bir oda açılır. Diğer oyuncular lobi listesinden odayı görüp katılır ve kendi ülkelerini (Türkiye, Rusya, ABD vb.) seçer.
+2. Zaman Akışı (Host Kontrolü): Oyunun tarih saatini (1x, 2x, 3x hız ve duraklatma) sadece Oda Kurucusu (Host) ilerletir. Host'un bilgisayarında her gün/ay döndüğünde oluşan yeni ekonomik ve siyasi veriler Realtime Database'e yazılır; diğer oyuncuların ekranı buradan güncellenir.
+3. Oyuncu Hamleleri (Action Queue): Örneğin ABD'yi oynayan oyuncu Türkiye'ye ticaret teklifi attığında veya gizli bir entrika başlattığında, doğrudan veritabanını değiştirmez; rooms/{roomId}/actions klasörüne "ABD, Türkiye'ye petrol teklif etti" komutunu yollar. Host bu komutu işleyip oyuna uygular.
+4. Gizli Bilgilerin Korunması (Entrika ve Gizli Kasa): Online oyunda kimse birbirinin Gizli Kasasını, Örgüt anlaşmalarını veya Suikast entrikalarını görmemelidir. Bu gizli verileri rooms/{roomId}/private/{playerId} altında tutarak sadece o oyuncunun kendi ekranında görünmesini sağlarsın.
+
+
+Oda Kurma ve "Oda Kodu" Üretme Akışı
+
+1. Yeni Oda: Host "Online Oyun Kur" butonuna bastığında sistem arka planda 6 haneli benzersiz bir kod üretir (Örn: WIAW-492).
+2. Firebase Kaydı: Realtime Database'de active_rooms/WIAW-492 yolunda bir oda açılır. Host'un kendi ülkesi (örneğin Türkiye) bu odaya kilitlenir.
+3. Kod ile Katılım: Diğer oyuncular ana menüdeki "Odaya Katıl" kutusuna WIAW-492 kodunu yazdıklarında doğrudan o odanın lobisine düşerler ve boşta olan ülkelerden birini (Rusya, ABD, İran vb.) seçerler.
+
+2. Kaydetme ve Yükleme (Save / Load) Mantığı
+
+Maç uzadığında ve ertesi gün kaldığınız yerden devam etmek istediğinizde sistem şöyle çalışır:
+1. Sadece Host Kaydeder: Host oyundayken "Oyunu Kaydet" butonuna bastığında, tüm haritanın son durumu (eyalet sahipleri, hazineler, entrikalar, kimin hangi ülkeyi oynadığı) Host'un kendi Firestore kayıt alanına (users/{hostId}/mp_saves/save_1) kaydedilir. Diğer oyuncuların veritabanına hiçbir şey yazılmaz.
+2. Kayıtlı Maçı Yeniden Başlatma: Ertesi gün Host kendi kayıtlı oyunlarından o dosyayı açtığında, sistem otomatik olarak yeni bir Oda Kodu (Örn: WIAW-715) üretir ve lobiyi açar.
+3. Eski Oyuncuların Kendi Ülkelerine Dönmesi:
+	• Arkadaşların yeni kodu (WIAW-715) girip odaya katıldığında, kayıt dosyasının içinde daha önce kimin hangi ülkeyi yönettiği (playerAssignments: { "user_123": "RUS", "user_456": "USA" }) yazılıdır.
+	• Eski oyuncular odaya girdiği an otomatik olarak kendi ülkelerine atanırlar. Eğer o gün bir arkadaşın oyuna gelemezse, onun ülkesini Yapay Zeka (Bot) devralır; arkadaşın bir sonraki oturumda tekrar bağlandığında ülkesini bottan geri alabilir.
+
+
+1. Mantık Nasıl İşler? (Genetik + Katmanlı SVG)
+
+Her karakter (Lider, Eş ve Çocuklar) veritabanında sadece birkaç rakamdan oluşan bir DNA (Görünüm Kodu) taşır. Ekrandaki portrait.js modülü bu rakamları okuyup üst üste şeffaf SVG vektör katmanları çizer:
+1. Arka Plan Katmanı: Seçilen rejime göre değişir (Cumhuriyet ise bayrak/meclis, Askeri Diktatörlük ise harita/karargah, Monarşi ise saray/arma).
+2. Yüz ve Ten Katmanı: Yüz şekli (oval, köşeli, yuvarlak) ve ten rengi tonu.
+3. Göz, Kaş ve Burun Katmanı: İfadeyi belirleyen (sert, sakin, kurnaz) göz/kaş vektörleri.
+4. Kıyafet Katmanı: İdeolojiye ve göreve göre otomatik değişir (Takım elbise, mareşal üniforması, geleneksel kaftan veya çocuk için okul/askeri akademi kıyafeti).
+5. Saç ve Sakal Katmanı: Saç modeli, sakal/bıyık stili ve saç rengi.
+6. Yaşlanma ve Aksesuar Katmanı: Gözlük, madalya, şapka/kalpak ve yaş ilerledikçe otomatik beliren kırışıklık çizgileri.
+
+2. Çocuklarda "Genetik Miras" Özelliği
+
+Kod ile çizmenin en büyük avantajı şudur: Lider ve eş evlenip çocukları olduğunda, çocuğun yüzü rastgele oluşmaz; anne ve babanın DNA kodlarından miras alır:
+• Çocuğun ten rengi ve göz rengi anne veya babadan rastgele seçilir.
+• Saç rengi ebeveynlerden birinden gelir.
+• Çocuk 0-12 yaş arasındayken çocuk portresi çizilir; 18 yaşına bastığında seçtiğin eğitime göre (Askeri Akademi'ye gittiyse üniformalı, Ekonomi okuduysa takım elbiseli) yetişkin portresine dönüşür.
+
+3. Oyun İçi Dinamik Değişimler (Otomatik Tetikleyiciler)
+
+Portre sadece oyun başında seçilip sabit kalmaz; oyundaki olaylara göre kod tarafından anlık değiştirilir:
+• Yaşlanma: Karakter 55 yaşını geçtiğinde kod otomatik olarak saç rengini griye (#9ca3af), 70 yaşını geçtiğinde beyaza (#f3f4f6) çevirir ve göz altına kırışıklık vektörleri ekler.
+• Darbe Etkisi: Muhalefetteyken sivil takım elbiseli olan lider, darbe yapıp başa geçtiği saniye kıyafet katmanı otomatik olarak Askeri Üniforma olur.
+• Suikast Yarası: Lider bir suikast girişiminden yaralı kurtulursa yüzüne yara izi katmanı eklenir.
+
+
+1. Veri Mimarisi: "Tek Karakter Havuzu" (characters Objesi)
+
+Soy ağacının nesiller boyu (torunun torununa kadar) kopmadan ilerlemesi için tüm akrabaları tek bir merkezi havuzda ID numaralarıyla birbirine bağlamalısın:
+javascript
+const characters = {
+    "CHAR_01": {
+        id: "CHAR_01",
+        name: "Ahmet Demir",
+        age: 62,
+        isAlive: true,
+        role: "leader",          // 'leader', 'heir', 'general', 'rebel', 'puppet_ruler', 'civilian'
+        countryId: "TUR",
+        fatherId: null,
+        motherId: null,
+        spouseId: "CHAR_02",
+        childrenIds: ["CHAR_03", "CHAR_04", "CHAR_05"],
+        opinionOfLeader: 100,    // -100 ile +100 arası (İlişki puanı)
+        ambition: 75,            // Hırs puanı (Yüksekse taht/koltuk kavgası çıkarır)
+        stats: { admin: 34, military: 38, intrigue: 30 },
+        dna: { /* portrait.js SVG kodları */ }
+    }
+};
+Kodu dikkatli kullanın.
+
+2. Veraset Anı: Lider Ölünce Kardeşler Ne Yapar?
+
+Lider öldüğünde oyuncu otomatik olarak Varis (CHAR_03) kontrolüne geçer. Geride kalan diğer çocuklar (CHAR_04, CHAR_05) ve amca çocukları yapay zekâya devredilir ve İlişki (opinionOfLeader) + Hırs (ambition) puanlarına göre 3 farklı yola saparlar:
+
+Durum	Kardeşin İlişkisi	Oyundaki Etkisi ve Yapay Zekâ Hamlesi
+Sadık Sağ Kol	+40 ve üzeri	Ülke ordusunda General veya Kabinede Bakan olur. Darbe girişimlerinde sana sadık kalır, cephede savaşır.
+Kırgın / Hırslı Rakip	-20 ile +39 arası	Sürekli senden Bakanlık, Valilik veya Para ister. Vermezsen gizlice muhalefet partilerine veya oligarklara yanaşır.
+Hanedan Haini (İsyancı)	-20 altı ve Hırs >60	Ülkedeki en güçlü Tarikat veya Yeraltı Örgütüne katılır! Örgütün gücünü kullanarak sana karşı Kardeş Kavgası (İç Savaş) veya suikast başlatır.
+
+
+3. Otonom Yapay Zekâ Yaşamı (Evlilik ve Torunlar)
+
+Soy ağacının dallanıp budaklanması için oyun içi takvimde her yılbaşı (1 Ocak) arka planda çalışan bir processDynastyYearly() döngüsü kurmalısın:
+• Otomatik Evlilik: 22 yaşını geçen ve bekâr olan yapay zekâ akrabaların (kardeşlerin, yeğenlerin), kendi ideolojilerine göre (asker ise subay kızıyla, tarikatçı ise şeyhin kızıyla, diplomat ise yabancı hanedanla) otomatik evlenir.
+• Otomatik Çocuk ve DNA Mirası: Evli yapay zekâ çiftlerin %25 ihtimalle çocuğu olur. Doğacak çocuğun yüzü PortraitGenerator.generateChildDNA() fonksiyonuyla anne-babasından üretilir ve soy ağacına torun / yeğen olarak eklenir.
+• Doğal Ölüm: 65 yaşından sonra her yıl artan bir ihtimalle karakterler yaşlılıktan ölür, portreleri siyah-beyaz (sepya) olur ve soy ağacında hatıra olarak kalır.
+
+4. Kukla Devletlerin Başına Akraba Atama (Hanedan Diplomasisi)
+
+Darbe yaparak veya savaşla ikiye böldüğün bir ülkenin başına rastgele bir yabancı yerine kendi kardeşini veya varis olmayan oğlunu atayabilirsin:
+• Avantajı: Başka bir ülkenin başına kendi kanından birini koyduğun için o vasal devletin sana ihanet etme ihtimali çok düşer ve vergi/petrol aktarımı %100 verimle çalışır.
+• Riski (Taht İddiası): Eğer kukla devletin başına koyduğun kardeşin orada çok güçlenir ve seninle arası bozulursa, komşu ülkenin ordusunu arkasına alıp "Asıl meşru lider benim" diyerek senin ülkene savaş açabilir.
+
+5. VS Code'da Arayüz (Soy Ağacı Ekranı) Nasıl Çizilir?
+
+Karmaşık grafik kütüphanelerine gerek kalmadan, HTML/CSS Flexbox yapısıyla yukarıdan aşağıya (Kurucu Lider -> Çocuklar -> Torunlar -> Torunların Çocukları) yatay kaydırılabilir bir ağaç çizebilirsin:
+• Yeşil Çerçeve: Mevcut Lider (Sen) ve Varisin.
+• Mavi Çerçeve: Sadık Akrabalar (Generaller, Bakanlar, Kukla Devlet Liderleri).
+• Kırmızı Çerçeve: Örgütlere katılmış veya sürgüne kaçmış Hırslı / Düşman Akrabalar.
+• Gri / Siyah-Beyaz Portre: Vefat etmiş atalar.
+
+
+1. Performans Dostu Veri Mimarisi (Seyrek İlişki Haritası)
+
+Binlerce karakterin birbirine olan puanını tek tek bellekte tutmak yerine Dinamik Hesaplama + Sadece Özel Olayları Kaydetme (Sparse Map) yöntemini kullanmalısın:
+javascript
+// Karakter nesnesinin içine sadece "özel geçmişi olan" kişilerin ID'si yazılır
+character.memories = {
+    "CHAR_USA_GEN1": [
+        { reason: "Gizli Kasa Rüşveti", value: +35, expiresYear: 2032 },
+        { reason: "Ortak Tatbikat", value: +15, expiresYear: 2030 }
+    ],
+    "CHAR_RUS_LEADER": [
+        { reason: "Kardeşine Suikast Düzenledi", value: -100, expiresYear: 9999 }
+    ]
+};
+Kodu dikkatli kullanın.
+Biriyle ilk kez karşılaştığında puan sıfırdan başlar; özellikler (din, ideoloji, akrabalık) o an hesaplanır, üzerine varsa memories içindeki anılar eklenir.
+
+2. Karakter İlişkilerini Neler Etkiler?
+
+İki karakter arasındaki -100 / +100 puanı 3 katmandan oluşmalıdır:
+1. Kimlik ve İdeoloji Uyumu (Otomatik):
+	• Aynı din veya medeniyet: +15
+	• Aynı yönetim anlayışı (ör. iki karakterin de asker kökenli olması): +20
+	• Zıt karakter özellikleri (ör. Dindar bir kurmay ile Seküler/Oligark bir lider): -25
+2. Aile ve Hanedan Bağları (Kalıcı):
+	• Evlilik yoluyla akrabalık (ör. kızını yabancı bir veliahtla veya kurmayla evlendirmek): +40
+	• Kan bağı (kardeş, kuzen): +30 (Hırs puanı yüksekse taht/koltuk rekabetinden -40'a dönebilir).
+3. Eylemler ve Hafıza (Oyun İçi Hamleler):
+	• Gizli kasadan lüks hediye / rüşvet gönderme: +25
+	• Savaşta esir düşen kurmayı veya veliahtı fidye istemeden serbest bırakma: +45
+	• Ailesinden birini tasfiye etme, hapse atma veya suikast düzenleme: -80 ile -100 arası (Kan davası).
+
+3. Bu İlişkiler Oynanışı Nasıl Değiştirir?
+
+Karakter ilişkileri sadece ekranda duran bir sayı olmamalı; şu 4 kritik kapıyı açmalıdır:
+• Düşman Kurmayını Satın Alma (İhanet ve İltica):
+Rakip ülkenin başarılı bir Mareşali kendi liderinden nefret ediyorsa (-50 altı) ve seninle arası iyiyse (+40 üstü); savaşın ortasında ordusuyla birlikte senin safına geçmesini veya cephe planlarını satmasını sağlayabilirsin.
+• Eşler Üzerinden Arka Kapı Diplomasisi:
+İki ülke savaşın eşiğindeyken, senin eşin ile rakip liderin eşi iyi anlaşıyorsa veya akrabalıkları varsa; resmi elçilerin reddedildiği yerde "Aile Zirvesi" başlatıp gizli ateşkes imzalayabilirsin.
+• Geleceğin Liderlerine Yatırım (Veliaht Dostluğu):
+Yabancı ülkelerin henüz başa geçmemiş çocuklarıyla veya genç subaylarıyla erkenden dostluk kurarsan; yıllar sonra o çocuklar ülkelerinin başına geçtiğinde sana otomatik olarak ticaret ve ittifak ayrıcalığı tanırlar.
+• İçeride Darbe ve Suikast Kalkanı:
+Kendi ülkendeki Genelkurmay Başkanı veya İstihbarat Şefi ile kişisel ilişkin +60 üzerindeyse; ülkede enflasyon patlasa ve tarikatlar darbe istese bile kurmayların sana sadık kalır ve darbeyi bastırır.
+
+4. Arayüzde Nasıl Gösterilmeli?
+
+Herhangi bir karakterin portresine veya ismine tıkladığında açılan mini kartta:
+• Portresinin altında Sana Olan Görüşü (+65 Dostane veya -75 Düşman) barı yer alır.
+• Farenin imlecini bu barın üzerine getirdiğinde (Tooltip) neden o puanda olduğu alt alta yazar:
+	• +35 Evlilik Bağı (Kızın ile evli)
+	• +20 Asker Kökenli
+	• -10 Farklı Din
+	• Toplam: +45
+• Kartın altında 3 etkileşim butonu bulunur: [Hediye / Rüşvet Gönder], [Evlilik Teklif Et], [Gizli İttifak / Ajanlık Teklif Et].
+
+
+İlişki Başlatma ve "Akraba Zorluğu" Dengesi
+
+Herhangi bir karakterle gizli ilişki başlatmak için Kurnazlık puanı ve karşılıklı yüksek İlişki Puanı (+60 üzeri) gerekir:
+• Zorluk Çarpanı: Hedef karakter evliyse kabul şansı -%30, liderin akrabasıysa (kuzen, yeğen vb.) -%75 düşer.
+• İkna Şartları: Akraba olan bir karakterin bu teklifi kabul etmesi için ya karakter özelliğinin Hırslı / Kural Tanımaz olması ya da oyuncunun Gizli Kasa üzerinden yüksek miktarda servet harcaması gerekir.
+
+2. Gizli Çocuk Doğumu ve "Sır Saklama" Dengesi
+
+İlişkiden çocuk doğduğunda bebek doğrudan soy ağacına açıkça eklenmez; arka planda isSecret: true ve realFatherId / realMotherId etiketleriyle oluşturulur:
+• Sır Gizliliği Barı (%100): Sır doğduğu an gizlilik %100'dür. Çocuğu yurt dışında veya uzak bir eyalette gizlice büyütmek için her ay Gizli Kasa'dan düzenli sus payı ödenir.
+• Sızıntı Riski: Sırrı bilen kişi sayısı arttıkça (doktorlar, korumalar, diğer ebeveyn) ve bu kişilerin sadakati düştükçe gizlilik barı her ay yavaş yavaş erir.
+
+3. Düşmanların Sırrı Öğrenmesi ve Şantaj / İfşa
+
+Oyundaki diğer karakterler (özellikle Kurnazlık puanı yüksek olan rakip parti liderleri, istihbarat şefi, kıskanç eş veya muhalif generaller) pasif olarak "Sır Arama" kontrolü yapar:
+• Dost Öğrenirse: Sırrı üstünü örter veya senden sadece küçük bir iyilik/makam ister.
+• İlişkisi Kötü Biri Öğrenirse (İlişki < -30): Karakterin önüne iki seçenek çıkar ve yapay zekâ hırsına göre birini seçer:
+	1. Şantaj (Blackmail): "Bana Savunma Bakanlığını ver ve gizli kasandan şu kadar para aktar, yoksa her şeyi basına sızdırırım" diyerek seni kuklası haline getirir.
+	2. Doğrudan İfşa (Skandal Patlatma): Özellikle seçime 6 ay kala veya ülkede kriz varken sırrı tüm medyaya ve örgütlere servis eder.
+
+4. Sırrın Yayılmasının Lidere Zararları
+
+Skandal patladığı an oyunda "Hanedan ve Ahlak Krizi" olayı tetiklenir ve şu ağır cezalar uygulanır:
+• Tarikat ve Dini Örgütlerin Tepkisi: Ülkedeki cemaat ve muhafazakar örgütlerin sadakati anında -50 düşer; eğer ilişki bir akraba ile yaşanmışsa bu örgütler doğrudan İç Savaş / Darbe süreci başlatır.
+• Eş ve Meşru Çocukların İhaneti: Liderin resmi eşinin ilişkisi -100 olur (boşanma davası açabilir, muhalefet partisine geçebilir veya lidere suikast düzenleyebilir). Meşru varislerin sadakati dibe vurur.
+• Seçim ve Meşruiyet Çöküşü: Halk Refahı ve Meşruiyet puanı anında -25 ile -40 arası düşer; yaklaşan seçimi kazanmak neredeyse imkânsız hale gelir.
+• Gizli Çocuğun Durumu: Çocuk artık "Gayrimeşru" etiketiyle soy ağacında görünür olur; ileride büyüdüğünde hak iddia edip taht/koltuk kavgası çıkarabilir.
+
+5. Oyuncunun Savunma Hamleleri (Kriz Yönetimi)
+
+Sır öğrenildiğinde veya şantaj yediğinde oyuncu çaresiz kalmamalı, şu 3 hamleden birini yapabilmelidir:
+• Medya Sansürü (Karartma): Ülkedeki Medya Kontrolü %80'in üzerindeyse, hazineden yüklü para harcayarak haberin yayılmasını engelleyebilirsin (ancak tarikatlar ve ordu içindeki fısıltıları tamamen durduramazsın).
+• Şantajcıyı Susturma: Kurnazlık puanın yüksekse sırrı öğrenen kişiye yargı yoluyla sahte suçlama yöneltip hapse attırabilir veya "kaza" süsüyle ortadan kaldırabilirsin.
+• Çocuğu Meşrulaştırma: Çok riskli bir hamle olarak çocuğu resmen kendi nüfusuna geçirip meşru ilan edebilirsin; bu hamle tek seferlik ağır bir meşruiyet kaybı yaşatır ama şantajcıların elindeki kozu sonsuza dek yok eder.
+
+
+1. İlhak, Asimilasyon ve Din Dönüştürme Mekaniği
+
+Barış masasında ele geçirip ilhak ettiğin eyaletler, doğrudan ana vatan toprağı sayılmaz; başlangıçta "Yeni İlhak Edilmiş Bölge" statüsünde yer alır. Bu topraklardan tam verim almak ve isyanları önlemek için iki paralel süreç yürütülür:
+• Kültürel Asimilasyon:
+	• Eyalet menüsünden "Asimilasyon Başlat" seçeneği aktif edildiğinde hazineden aylık düzenli bütçe kesilir.
+	• Süreç hızı; liderin İdare puanına, kurulan altyapıya ve seçilen işgal politikasına bağlıdır.
+	• Asimilasyon %100 olduğunda eyalet kalıcı olarak senin Ana Vatan (core) toprağın haline gelir; vergi ve asker üretimi tam kapasiteye çıkar.
+• Din Dönüştürme:
+	• Ülke heyetindeki Din Adamı danışmanının yeteneğine bağlı olarak eyalete din görevlileri atanır.
+	• Dönüştürme işlemi devam ederken eyaletteki Sadakat puanı geçici olarak düşer ve yerel dini örgütlerin isyan çıkarma ihtimali artar.
+	• İşlem tamamlandığında eyaletin dini ülkenin resmi diniyle birleşir, huzursuzluk kalıcı olarak azalır ve ülkendeki cemaat/tarikatların sana olan desteği yükselir.
+
+2. Savaş Sonrası İşgal Politikası (Karar Penceresi)
+
+Savaş kazanılıp topraklar ilhak edildiği an ekrana "Fethedilen Toprakların Kaderi" penceresi gelir. Oyuncu, stratejisine göre şu 4 politikadan birini seçer:
+
+Seçenek	Artıları (Kazançlar)	Eksileri (Risk ve Bedeller)
+1. İnsani Yardım ve Yeniden İnşa	• Eyalet sadakati hızla yükselir, isyan riski düşer.
+• Asimilasyon süresi %30 kısalır.
+• Uluslararası diplomasi puanı ve itibar artar.	• Devlet hazinesinden yüklü miktarda para ve Yiyecek stoğu harcanır.
+• Ülkendeki aşırı milliyetçi örgütler bu karara tepki gösterir.
+2. Sadece Toparlanmaya İzin Ver	• Hazineye veya kaynaklara hiçbir ek maliyet yüklemez.
+• Bölge zamanla kendi ekonomik dengesini bulur.
+• Dış dünyadan diplomatik tepki çekmez.	• Asimilasyon ve din dönüştürme normal hızında (yavaş) ilerler.
+• İlk yıllarda bölgeden alınan vergi ve hammadde geliri düşüktür.
+3. Savaş Ganimeti ve Yağma (Halkı Soy)	• Devlet hazinesine ve liderin Gizli Kasasına anında yüksek miktarda altın/nakit aktarılır.
+• Ordunun morali kısa süreliğine yükselir.	• Bölgedeki fabrikalar ve altyapı hasar görür, nüfus azalır.
+• Eyalet sadakati %0'a iner; yakın zamanda büyük bir isyan patlar.
+• Diğer ülkelerle ilişkiler bozulur ve yaptırım riski doğar.
+4. Ağır İşgal ve Zorunlu Çalışma	• Bölgedeki maden, petrol ve tarım üretimi geçici olarak %40 artar.
+• Kendi ülkendeki otoriter/militarist grupların desteği yükselir.	• Bölge halkı hızla göç eder (nüfus kaybı) ve yeraltı direniş örgütleri kurulur.
+• Büyük güçler ülkene Ticaret Ambargosu uygular.
+• Din ve kültür entegrasyonu neredeyse imkânsız hale gelir.
+
+
+3. Oyun İçi Sistemlerle Bağlantı
+
+• Örgüt Etkisi: Eğer Yağma veya Ağır İşgal seçeneklerini kullanırsan, o bölgede otomatik olarak "Yeraltı Direniş Cephesi" adında ayrılıkçı bir örgüt doğar ve düşman ülkeler bu örgütü gizlice silahlandırabilir.
+• Yönetim Şekli Uyumu: Cumhuriyet ile yönetilen bir ülkede 3. veya 4. seçenek seçilirse kendi ülkendeki halk refahı düşer ve yaklaşan seçimde oy kaybedersin; Askeri Diktatörlük veya Mutlak Monarşi rejimlerinde ise iç siyasi tepki çok daha düşük olur.
+
+1. Görsel Tasarım Yapısı
+
+• Üst Damga (Başlık Şeridi): Sonuca göre renk ve mühür değişir.
+	• Başarılıysa: Koyu yeşil/altın çerçeve ve "GİZLİ OPERASYON BAŞARILI" damgası.
+	• Başarısız / İfşa Olduysa: Koyu kırmızı çerçeve, titreme animasyonu ve "SKANDAL İFŞA OLDU" damgası.
+• Çift Portre Alanı: Sol tarafta senin liderinin portresi, sağ tarafta hedef kişinin (veya sırrı sızdıran muhbirin) portresi yan yana görünür. Ortalarında sonuca göre yeşil kilit/kalp veya kırık kalp/alarm ikonu yer alır.
+• Olay Hikâyesi (Dinamik Metin): Olayın nasıl geliştiğini anlatan kısa bir istihbarat raporu (Örn: "Ajanlarımız görüşmeyi gizli tutmayı başardı" veya "Rakip istihbarat şefi gizli buluşmayı fotoğraflayıp basına sızdırdı").
+• Etki Rozetleri (Sayısal Sonuçlar): Oyuncunun ne kazandığını veya ne kaybettiğini tek bakışta gösteren renkli kutucuklar (İlişki: +45, Gizlilik: %100, Meşruiyet: -30, Eş İlişkisi: -100).
+
+2. VS Code İçin Hazır Modül (js/eventModal.js)
+
+Doğrudan projene ekleyip hem başarılı hem başarısız durumlarda çağırabileceğin kod yapısı:
+javascript
+import { PortraitGenerator } from './portrait.js';
+
+export class IntrigueNotification {
+    static show({
+        isSuccess,       // true (Başarılı) veya false (Başarısız / Skandal)
+        title,           // Örn: "Gizli İttifak Kuruldu" veya "Hanedan Skandalı Patladı!"
+        description,     // Olayın hikayesi
+        leaderChar,      // Senin lider nesnen (dna, age, name)
+        targetChar,      // Hedef veya ifşa eden karakter nesnesi
+        effects = []     // Örn: [{ label: "İlişki", value: "+45", positive: true }]
+    }) {
+        // Varsa eski bildirimi temizle
+        const existing = document.getElementById('intrigueResultModal');
+        if (existing) existing.remove();
+
+        const themeColor = isSuccess ? '#10b981' : '#ef4444';
+        const stampText = isSuccess ? 'GİZLİLİK KORUNDU' : 'İFŞA OLDU / KRİZ';
+        const centerIcon = isSuccess ? '🔒' : '🚨';
+
+        const effectsHTML = effects.map(eff => `
+            <span style="
+                background: ${eff.positive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)'};
+                border: 1px solid ${eff.positive ? '#10b981' : '#ef4444'};
+                color: ${eff.positive ? '#6ee7b7' : '#fca5a5'};
+                padding: 4px 10px; border-radius: 4px; font-size: 13px; font-weight: bold;">
+                ${eff.label}: ${eff.value}
+            </span>
+        `).join('');
+
+        const modalHTML = `
+        <div id="intrigueResultModal" style="
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78);
+            display: flex; align-items: center; justify-content: center; z-index: 9999;
+            font-family: 'Segoe UI', sans-serif;">
+            
+            <div style="
+                width: 480px; background: #0f172a; border: 2px solid ${themeColor};
+                border-radius: 10px; box-shadow: 0 0 35px ${isSuccess ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.4)'};
+                overflow: hidden; color: #f8fafc; animation: popIn 0.25s ease-out;">
+                
+                <!-- Üst Durum Şeridi -->
+                <div style="background: ${themeColor}; color: #0f172a; padding: 8px 16px; 
+                            font-weight: 800; font-size: 12px; letter-spacing: 1.5px; display: flex; justify-content: space-between;">
+                    <span>İSTİHBARAT & HANEDAN RAPORU</span>
+                    <span>[ ${stampText} ]</span>
+                </div>
+
+                <!-- Başlık -->
+                <div style="padding: 18px 20px 10px; text-align: center;">
+                    <h2 style="margin: 0; font-size: 20px; color: #ffffff;">${title}</h2>
+                </div>
+
+                <!-- Çift Portre Alanı -->
+                <div style="display: flex; align-items: center; justify-content: center; gap: 20px; padding: 10px 20px;">
+                    <div style="text-align: center;">
+                        <div style="width: 90px; height: 100px; border: 2px solid #334155; border-radius: 6px;">
+                            ${PortraitGenerator.renderSVG(leaderChar.dna, leaderChar.age)}
+                        </div>
+                        <div style="font-size: 12px; margin-top: 5px; color: #cbd5e1;">${leaderChar.name}</div>
+                    </div>
+
+                    <div style="font-size: 28px; background: #1e293b; width: 48px; height: 48px; 
+                                display: flex; align-items: center; justify-content: center; border-radius: 50%;
+                                border: 1px solid ${themeColor};">
+                        ${centerIcon}
+                    </div>
+
+                    <div style="text-align: center;">
+                        <div style="width: 90px; height: 100px; border: 2px solid ${themeColor}; border-radius: 6px;">
+                            ${PortraitGenerator.renderSVG(targetChar.dna, targetChar.age)}
+                        </div>
+                        <div style="font-size: 12px; margin-top: 5px; color: #cbd5e1;">${targetChar.name}</div>
+                    </div>
+                </div>
+
+                <!-- Açıklama Metni -->
+                <div style="padding: 12px 24px; text-align: center; font-size: 14px; line-height: 1.5; color: #94a3b8;">
+                    ${description}
+                </div>
+
+                <!-- Etki Rozetleri -->
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 8px 20px 18px;">
+                    ${effectsHTML}
+                </div>
+
+                <!-- Kapatma Butonu -->
+                <div style="padding: 12px 20px; background: #1e293b; text-align: center;">
+                    <button id="closeIntrigueModal" style="
+                        background: ${themeColor}; color: #0f172a; border: none; padding: 8px 28px;
+                        font-weight: bold; font-size: 14px; border-radius: 5px; cursor: pointer;">
+                        Anlaşıldı
+                    </button>
+                </div>
+            </div>
+        </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+        document.getElementById('closeIntrigueModal').onclick = () => {
+            document.getElementById('intrigueResultModal').remove();
+        };
+    }
+}
+Kodu dikkatli kullanın.
+
+3. Oyun İçinde Kullanım Örneği
+
+Entrika sonucun hesaplandığı yerde tek bir fonksiyon çağrısıyla ekrana basabilirsin:
+javascript
+// ÖRNEK 1: Başarılı Gizli Yakınlaşma
+IntrigueNotification.show({
+    isSuccess: true,
+    title: "Gizli Bağ Kuruldu",
+    description: "Görüşme tamamen gizli tutuldu. Aranızdaki bağ güçlendi ve sırrınız şimdilik güvende.",
+    leaderChar: currentLeader,
+    targetChar: selectedCharacter,
+    effects: [
+        { label: "Kişisel İlişki", value: "+50", positive: true },
+        { label: "Sır Gizliliği", value: "%100", positive: true },
+        { label: "Gizli Kasa", value: "-5.000", positive: false }
+    ]
+});
+
+// ÖRNEK 2: Başarısız / İfşa Olma (Skandal)
+IntrigueNotification.show({
+    isSuccess: false,
+    title: "Gizli İlişki İfşa Oldu!",
+    description: "İstihbarat açığı nedeniyle gizli görüşmeniz muhalif basına ve tarikat liderlerine sızdırıldı!",
+    leaderChar: currentLeader,
+    targetChar: selectedCharacter,
+    effects: [
+        { label: "Halk Refahı", value: "-25%", positive: false },
+        { label: "Tarikat Sadakati", value: "-50", positive: false },
+        { label: "Eş İlişkisi", value: "-100", positive: false }
+    ]
+});
+Kodu dikkatli kullanın.
+
+Küçük Bir İpucu: Zamanı Otomatik Durdurma
+
+Bu pencere açıldığı anda arka planda game.isPaused = true komutunu tetiklersen, oyuncu haberi okurken oyunda günler akmaya devam etmez ve krize anında müdahale etme şansı bulur.
+
+
+1. Veri Mimarisi: data/historical_characters.json
+
+Her senaryo için o dönemde yaşamış liderleri ve generalleri tek bir JSON dosyasında tanımla. Karakterlerin dış görünüşünü (saç, bıyık, üniforma) kod tabanlı dna parametreleriyle eşleştirirsen dışarıdan resim dosyasına bile ihtiyaç duymazsın:
+json
+{
+  "1920": {
+    "TUR": {
+      "leader": {
+        "id": "HIST_MUSTAFA_KEMAL",
+        "name": "Mustafa Kemal Paşa",
+        "age": 39,
+        "role": "leader",
+        "ideology": "republic",
+        "traits": ["military_genius", "charismatic_orator"],
+        "stats": { "admin": 42, "military": 48, "diplomacy": 40, "intrigue": 36 },
+        "dna": { "gender": "male", "skinTone": "#eeb99f", "hairStyle": "slickBack", "hairColor": "#a16207", "facialHair": "none", "outfit": "military" }
+      },
+      "generals": [
+        {
+          "id": "HIST_ISMET_INONU",
+          "name": "İsmet Paşa",
+          "age": 36,
+          "role": "general",
+          "specialty": "defense",
+          "stats": { "military": 42, "diplomacy": 44 },
+          "dna": { "gender": "male", "skinTone": "#d99b78", "hairStyle": "short", "hairColor": "#1c1917", "facialHair": "mustache", "outfit": "military" }
+        },
+        {
+          "id": "HIST_FEVZI_CAKMAK",
+          "name": "Fevzi Paşa",
+          "age": 44,
+          "role": "marshal",
+          "specialty": "logistics",
+          "stats": { "military": 45, "admin": 38 },
+          "dna": { "gender": "male", "skinTone": "#eeb99f", "hairStyle": "short", "hairColor": "#3f2e21", "facialHair": "mustache", "outfit": "military" }
+        }
+      ]
+    }
+  },
+  "1939": {
+    "DEU": {
+      "leader": {
+        "id": "HIST_ADOLF_HITLER",
+        "name": "Adolf Hitler",
+        "age": 50,
+        "role": "leader",
+        "ideology": "dictatorship",
+        "traits": ["aggressive_expansionist", "ruthless"],
+        "stats": { "admin": 32, "military": 35, "diplomacy": 22, "intrigue": 40 },
+        "dna": { "gender": "male", "skinTone": "#f8d5c2", "hairStyle": "sidePart", "hairColor": "#3f2e21", "facialHair": "toothbrush", "outfit": "military" }
+      },
+      "generals": [
+        {
+          "id": "HIST_ERWIN_ROMMEL",
+          "name": "Erwin Rommel",
+          "age": 47,
+          "role": "general",
+          "specialty": "blitzkrieg",
+          "stats": { "military": 46, "intrigue": 28 },
+          "dna": { "gender": "male", "skinTone": "#eeb99f", "hairStyle": "short", "hairColor": "#3f2e21", "facialHair": "none", "outfit": "military" }
+        },
+        {
+          "id": "HIST_HEINZ_GUDERIAN",
+          "name": "Heinz Guderian",
+          "age": 51,
+          "role": "general",
+          "specialty": "armor",
+          "stats": { "military": 45, "admin": 34 },
+          "dna": { "gender": "male", "skinTone": "#eeb99f", "hairStyle": "sidePart", "hairColor": "#6b4423", "facialHair": "mustache", "outfit": "military" }
+        }
+      ]
+    },
+    "GBR": {
+      "leader": {
+        "id": "HIST_WINSTON_CHURCHILL",
+        "name": "Winston Churchill",
+        "age": 64,
+        "role": "leader",
+        "ideology": "republic",
+        "traits": ["bulldog_spirit", "master_diplomat"],
+        "stats": { "admin": 38, "military": 36, "diplomacy": 45, "intrigue": 39 },
+        "dna": { "gender": "male", "skinTone": "#f8d5c2", "hairStyle": "bald", "hairColor": "#d4d4d8", "facialHair": "none", "outfit": "suit" }
+      }
+    }
+  }
+}
+Kodu dikkatli kullanın.
+
+2. Kurulum Ekranında Oyuncuya 2 Seçenek Sunma
+
+Oyun kurulum ekranında oyuncu bir ülke seçtiğinde karşısına şu iki seçenek çıkmalıdır:
+1. Tarihi Liderle Oyna: O tarihte ülkenin başında kim varsa (örneğin 1939 Almanya'da Adolf Hitler, 1920 Türkiye'de Mustafa Kemal) onun özellikleri, generalleri ve mevcut diplomatik ilişkileriyle oyuna başlarsın.
+2. Kendi Liderini Yarat (Alternatif Tarih): Tarihi lider yerine kendi tasarladığın özel karakteri başa geçirirsin. Bu durumda tarihi lider ya muhalefet partisi lideri olur ya da genelkurmayda general olarak emrinde kalır.
+
+3. Tarihi Generallerin Oyuna Etkisi (Uzmanlık Sistemi)
+
+Generaller sadece isim olarak durmamalı; ordulara atandıklarında kendi tarihsel uzmanlıklarına göre savaş mekaniklerine doğrudan etki etmelidir:
+• Yıldırım Savaşı / Tank Uzmanı (Örn: Rommel, Guderian): Zırhlı ve motorize birliklerin hareket hızını +%25, saldırı gücünü +%15 artırır ama petrol tüketimini yükseltir.
+• Savunma ve Siper Uzmanı (Örn: İsmet Paşa, Pétain): Dağlık ve nehir arkası savunmalarda birliklerin kaybını -%30 azaltır, ikmal dayanıklılığını artırır.
+• Lojistik ve Kurmay Uzmanı (Örn: Fevzi Çakmak, George Marshall): Orduların ikmal hattı kopmadan ilerleme mesafesini uzatır ve tümen eğitim süresini kısaltır.
+• Donanma / Hava Uzmanı (Örn: Yamamoto, Dönitz): Deniz ablukası ve uçak gemisi/denizaltı saldırılarında kritik hasar şansı verir.
+
+4. Tarihi Olaylar ve Yıllara Göre Ortaya Çıkma (Spawn Sistemi)
+
+Oyun ilerledikçe yıllara göre yeni tarihi komutanlar ve siyasetçiler sahneye çıkmalıdır:
+• Örneğin 1914 senaryosunda başlayan bir oyunda, takvim 1915'e geldiğinde Çanakkale cephesiyle birlikte yeni genç subaylar general havuzuna eklenir; 1939 senaryosunda 1941 yılına gelindiğinde yeni komutanlar aktif olur.
+• İlişki ve Darbe Dinamiği: Tarihi generallerin kendi ideolojileri vardır. Örneğin 1939 Almanya'sında savaş kötü giderse ve liderle generallerin kişisel ilişkisi -40 altına düşerse, Valkyrie Operasyonu benzeri tarihi darbe ve suikast girişimleri otomatik tetiklenir.
+
+örnek vs code iskeleti:
+
+the-war-of-nations/
+index.html
+# Ana giriş, üst bar, yan paneller ve harita tuvali
+css/
+# Tüm arayüz ve tema stilleri
+main.css
+# Genel düzen, renk değişkenleri, yazı tipleri
+hud.css
+# Üst bar, sol/sağ paneller ve harita modu butonları
+modals.css
+# Ülke bilgileri, kurulum, soy ağacı ve karar pencereleri
+notifications.css
+# Başarılı/başarısız entrika ve haber bildirimleri
+js/
+# Oyun motoru ve çekirdek sistemler (Logic)
+main.js
+# Ana oyun döngüsü (Game Loop), zaman hızı (1x-3x) ve başlatıcı
+state.js
+# Merkezi oyun durumu (Tüm ülkeler, iller, karakterler tek hafızada)
+map.js
+# Canvas/d3-geo harita çizimi, Zoom/Pan ve 0.01ms il seçimi
+systems/
+# Oynanış mekanikleri (Birbirinden bağımsız modüller)
+economy.js
+# Çift kasa (Hazine/Gizli Kasa), vergi, enflasyon, kaynak ve ticaret
+politics.js
+# 5 yıllık seçimler, 4 örgüt/tarikat, medya kontrolü, kabine ve darbe
+civilWar.js
+# İç savaş tetikleyicileri, ihanet mekanizması ve sürgün hükümeti
+occupation.js
+# İlhak, asimilasyon, din dönüştürme ve savaş sonrası 4 karar
+military.js
+# Tümenler, ikmal hatları, cephe emirleri, arazi/mevsim ve savaş
+diplomacy.js
+# İttifaklar, ültimatomlar, boğaz geçişleri ve dış darbeler
+research.js
+# Bilim merkezleri ve 6 dallı araştırma ağacı
+dynasty.js
+# Yaşlanma, evlilik, çocuk yetiştirme, naip krizi ve soy ağacı
+relations.js
+# Tüm karakterler arası -100/+100 ilişki ve anı sistemi
+intrigue.js
+# Gizli ilişkiler, gizli çocuk, şantaj, suikast ve karşı istihbarat
+visuals/
+# Kod tabanlı görsel ve ses üreticiler
+portrait.js
+# Dışarıdan resimsiz, genetik ve yaşlanmalı SVG portre motoru
+audio.js
+# Arka plan müzikleri ve arayüz/savaş ses efektleri
+ui/
+# Arayüz yöneticileri (Sadece HTML güncelleyen dosyalar)
+uiManager.js
+# Üst bar ve yan panelleri güncelleyen ana arayüz köprüsü
+countryModal.js
+# Ülke bilgileri, 3'lü aile portresi ve 6 yetenek kutusu ekranı
+setupModal.js
+# Oyun kurulumu (Medeniyet, din, parti ve lider özelleştirme)
+dynastyModal.js
+# Nesiller boyu gezilebilen görsel soy ağacı ekranı
+eventModal.js
+# Entrika sonuç bildirimi, ültimatom ve karar pencereleri
+network/
+# Kayıt ve çok oyunculu altyapı
+saveSystem.js
+# Çevrimdışı yerel kayıt (IndexedDB) ve bulut senkronizasyonu
+multiplayer.js
+# Firebase / LAN oda kodu üretme ve oyuncu senkronizasyonu
+data/
+# Oyun veritabanı (Kod yazmadan düzenlenebilir JSON'lar)
+countries.json
+# 195 ülke başlangıç verileri, para birimleri ve kurlar
+provinces.topojson
+# Mapshaper ile sıkıştırılmış gerçek il sınırları
+provinces_data.json
+# İllerin nüfusu, kaynağı, komşuluk ağı ve sadakat değerleri
+historical_characters.json
+# 1914, 1920, 1939 ve 2026 tarihi liderler ve generaller
+factions_religions.json
+# Medeniyetler, dinler, yönetim şekilleri ve tarikat/örgüt şablonları
+research_tree.json
+# 6 dallı teknoloji ağacı ve bina maliyetleri
+tools/
+# Sadece geliştirme aşamasında kullanılan yardımcı araçlar
+buildData.js
+# Ham harita ve şehir verilerini birleştiren Node.js scripti
+
+Veri
+Ülke istatistikleri (nüfus, GSYH, bütçe, ordu, ≈2024)
+Dünya Bankası Açık Veri, CC BY 4.0
+
+Ülke sınırları ve kıyılar
+Natural Earth, world-atlas paketiyle, Kamu malı; paket ISC
+
+İl sınırları (ülke ülke kaynak ve lisans listesi: sinir-kaynaklari.txt)
+geoBoundaries (Runfola ve diğerleri, 2020) ve ülkelerin resmî kaynakları; bazı ülkelerde © OpenStreetMap katkıcıları, Ülkeye göre CC BY, ODbL, CC BY-SA, 
+kamu malı; türetilen il verisi aynı lisanslarla
+
+Şehirler ve il merkezleri
+GeoNames, CC BY 4.0
+
+Dağ kabartması
+Natural Earth (SR_50M gölgeli kabartma), Kamu malı
+
+Kar için yükseklikler
+GeoNames (yerleşimlerin yükseklik verisi), CC BY 4.0
+
+Bayraklar
+flag-icons (Lipis), MIT
+
+Ülke adları
+i18n-iso-countries, MIT
+
+Yazı tipleri
+Metin yazı tipi: Alegreya Sans
+Juan Pablo del Peral, Huerta Tipográfica, SIL Open Font License 1.1
+Başlık yazı tipi: Reem Kufi
+Khaled Hosny, Santiago Orozco, SIL Open Font License 1.1
+
+Yazılım
+
+Arayüz
+React, zustand, MIT
+
+Harita hesapları
+d3-geo, d3-delaunay, topojson-client, ISC
+
+Harita üretimi (il sınırlarının birleştirilmesi)
+mapshaper, MPL 2.0
+
+Derleme
+Vite, TypeScript, MIT, Apache 2.0
+
+Görsel
+Minyatür görseller ve birlik, tesis kartları
+Yapay zekâ yardımıyla üretildi, oyun için düzenlendi.
+
+Ses
+Ses efektleri ve ortam kayıtları
+Sonniss GameAudioGDC paketleri: Airborne Sound, Coll Anderson, Pole Position Production, SoundBits, Touchdown Audio, The Soundcatcher, Hzandbits, Shapeforms, Baxter Audio, Game Audio Factory, Collected Transients, Chupapsound, justsoundeffects, Sound Villain, Soundopolis, George Karagioules, 3maze, SpillAudio, Double Trouble Audio, Gamemaster Audio, Colin Lechner, Bluezone, Sonniss telifsiz lisansı
+Arayüz sesleri (fiş, kitap, para)
+Kenney, CC0
+
+Müzik
+Tabuk, Desert City, Mystery Bazaar, Hidden Wonders, Eastern Thought, Teller of the Tales, Lord of the Land, Return of the Mummy, Ibn Al-Noor, Oppressive Gloom, Crusade, Achilles, Curse of the Scarab, Old Road, Five Armies, Hiding Your Reality, At Launch, Clash Defiant, Volatile Reaction, Strength of the Titans, Heroic Age, First Call, Discovery Hit, Greta Sting, Light Sting, Hero Theme, Morocco Sting, Danse Macabre
+Kevin MacLeod (incompetech.com), Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0)
+Kapat
+
+
+Önemli Not: Oyunu yaparken her dosyanın kendine olması uzun vadede işimize gelir örnek olarak: index.html - map.js - game.js gibi tüm önemli şeylerin dosyası olmalı ki ileride bir şey yaparken bütün kodu bozmayalım. 
+
+
+
+
+
+
+
+
+
+
+

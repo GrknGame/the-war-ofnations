@@ -1,0 +1,883 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  GameSettings,
+  GameSpeed,
+  GameState,
+  MapMode,
+  PeaceOfferTerms,
+  ScenarioId,
+  UserProfile,
+  WarJustificationId,
+} from './types/game';
+import { GameSetupOptions, WorldMapRaw, createInitialGameState, loadWorldMapData } from './engine/state';
+import { advanceGameDay } from './engine/simulation';
+import { applyOccupationPolicy, applyPeaceTreaty, orderArmyMove } from './engine/military';
+import { declareWar, resolveForeignCoupRegime, respondUltimatum } from './engine/diplomacy';
+import { resolveExileChoice, resolveRegencyChoice } from './engine/politics';
+import {
+  loadGameSettings,
+  loadLastSave,
+  loadSaveById,
+  loadUserProfile,
+  saveGameOfflineAndCloud,
+  saveGameSettings,
+  saveUserProfile,
+} from './network/saveSystem';
+import { ChatMessage, RoomLobbyState, mpClient } from './network/multiplayer';
+import { gameAudio } from './visuals/audio';
+import { MainMenu } from './components/MainMenu';
+import { SetupModal } from './components/SetupModal';
+import { WorldMapCanvas, EditLabelTarget } from './components/WorldMapCanvas';
+import { GameHUD, HudTab } from './components/GameHUD';
+import { GameModals } from './components/Modals';
+import { ScenarioEditorModal } from './components/ScenarioEditorModal';
+import { LabelCoord, resetAllMapLabelsInDatabase, saveMapLabelsToDatabase } from './network/mapLabelsApi';
+
+const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions'];
+const SPEED_MS: Record<GameSpeed, number> = {
+  0: 0,
+  1: 10000, // 10s/day
+  2: 5000,  // 5s/day
+  3: 1000,  // 1s/day
+};
+
+export default function App() {
+  const [mapData, setMapData] = useState<WorldMapRaw | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile>(() => loadUserProfile());
+  const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
+
+  const [view, setView] = useState<'menu' | 'setup' | 'game'>('menu');
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const stateRef = useRef<GameState | null>(null);
+  stateRef.current = gameState;
+
+  // UI state inside game
+  const [activeTab, setActiveTab] = useState<HudTab>(null);
+  const [mapMode, setMapMode] = useState<MapMode>('political');
+  const [selectedProvinceId, setSelectedProvinceId] = useState<number | null>(null);
+  const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
+  const [selectedArmyIds, setSelectedArmyIds] = useState<string[]>([]);
+  const [armyMoveTargetMode, setArmyMoveTargetMode] = useState(false);
+  const [armyInspectorOpen, setArmyInspectorOpen] = useState(false);
+  const [hudToast, setHudToast] = useState<{ msg: string; seq: number } | null>(null);
+  const [focusProvinceRequest, setFocusProvinceRequest] = useState<{ id: number; seq: number } | null>(null);
+  const [focusCountryRequest, setFocusCountryRequest] = useState<{ iso3: string; seq: number } | null>(null);
+
+  // Modals & Editors
+  const [peaceWarId, setPeaceWarId] = useState<string | null>(null);
+  const [pendingWarTargetId, setPendingWarTargetId] = useState<string | null>(null);
+  const [warScreenId, setWarScreenId] = useState<string | null>(null);
+  const [activeClashBattleId, setActiveClashBattleId] = useState<string | null>(null);
+  const seenPlayerBattleIdsRef = useRef<Set<string>>(new Set());
+  const [showFamilyTree, setShowFamilyTree] = useState(false);
+  const [showChronicle, setShowChronicle] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
+
+  // Map Label Editor state
+  const [labelEditorOpen, setLabelEditorOpen] = useState(false);
+  const [labelEditorFilter, setLabelEditorFilter] = useState<'both' | 'countries' | 'provinces'>('both');
+  const [countryLabelOverrides, setCountryLabelOverrides] = useState<Record<string, LabelCoord>>({});
+  const [provinceLabelOverrides, setProvinceLabelOverrides] = useState<Record<number, LabelCoord>>({});
+  const [selectedEditLabel, setSelectedEditLabel] = useState<EditLabelTarget>(null);
+  const [labelEditorDirty, setLabelEditorDirty] = useState(false);
+  const [labelEditorSaving, setLabelEditorSaving] = useState(false);
+  const [labelEditorStatus, setLabelEditorStatus] = useState<string | null>(null);
+
+  // Multiplayer state
+  const [lobby, setLobby] = useState<RoomLobbyState | null>(null);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const lobbyRef = useRef<RoomLobbyState | null>(null);
+  lobbyRef.current = lobby;
+
+  useEffect(() => {
+    gameAudio.volume = settings.volume / 100;
+    gameAudio.muted = settings.muted;
+  }, [settings]);
+
+  useEffect(() => {
+    loadWorldMapData()
+      .then((raw) => {
+        setMapData(raw);
+        const cOv: Record<string, LabelCoord> = {};
+        for (const c of raw.countries) {
+          if (c.labelX !== undefined && c.labelY !== undefined) {
+            cOv[c.iso3] = { x: c.labelX, y: c.labelY };
+          }
+        }
+        const pOv: Record<number, LabelCoord> = {};
+        for (const p of raw.provinces) {
+          if (p.labelX !== undefined && p.labelY !== undefined) {
+            pOv[p.id] = { x: p.labelX, y: p.labelY };
+          }
+        }
+        setCountryLabelOverrides(cOv);
+        setProvinceLabelOverrides(pOv);
+      })
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Harita yüklenemedi.'));
+  }, []);
+
+  // Configure Multiplayer WebSocket callbacks
+  useEffect(() => {
+    mpClient.setHandlers({
+      onRoomLobby: (r) => {
+        setMpError(null);
+        setLobby(r);
+      },
+      onGameStarted: (r, snapshot) => {
+        setLobby(r);
+        const myPlayer = r.players.find((p) => p.playerId === profile.playerId);
+        const myCountry = myPlayer?.countryId || snapshot.playerCountryId;
+        const localized: GameState = {
+          ...snapshot,
+          playerCountryId: myCountry,
+          isMultiplayer: true,
+          roomCode: r.code,
+          speed: r.speed,
+        };
+        seenPlayerBattleIdsRef.current.clear();
+        setActiveClashBattleId(null);
+        setGameState(localized);
+        setView('game');
+      },
+      onStateSync: (snapshot) => {
+        setGameState((prev) => ({
+          ...snapshot,
+          playerCountryId: prev?.playerCountryId || snapshot.playerCountryId,
+          isMultiplayer: true,
+        }));
+      },
+      onSpeedSync: (speed) => {
+        setGameState((prev) => (prev ? { ...prev, speed } : prev));
+      },
+      onPlayerAction: (_fromPid, fromCountryId, action) => {
+        // Host executes remote player's authoritative action
+        const cur = stateRef.current;
+        if (!cur) return;
+        const next = structuredClone(cur);
+        if (action.type === 'MOVE_ARMY') {
+          orderArmyMove(
+            next,
+            fromCountryId,
+            String(action.payload.armyId),
+            Number(action.payload.targetProvinceId)
+          );
+        } else if (action.type === 'REPLACE_STATE' && action.payload.state) {
+          // Merge country-scoped changes from guest if needed
+        }
+        setGameState(next);
+        mpClient.broadcastStateSync(next);
+      },
+      onChat: (msg) => {
+        setChatMessages((prev) => [...prev.slice(-40), msg]);
+      },
+      onError: (err) => setMpError(err),
+    });
+  }, [profile.playerId]);
+
+  const isMpHost = !gameState?.isMultiplayer || lobby?.hostId === profile.playerId;
+
+  // Simulation Day Tick Timer (3 speeds: 10s / 5s / 1s)
+  useEffect(() => {
+    if (view !== 'game' || !gameState || gameState.speed === 0) return;
+    if (gameState.isMultiplayer && !isMpHost) return; // Host runs authoritative simulation
+
+    const intervalMs = SPEED_MS[gameState.speed];
+    const timer = window.setInterval(() => {
+      setGameState((prev) => {
+        if (!prev || prev.speed === 0) return prev;
+        const next = advanceGameDay(prev);
+        if (next.isMultiplayer) {
+          mpClient.broadcastStateSync(next);
+        }
+        // Auto-save every 30 days
+        if (settings.autoSaveEnabled && next.day > 0 && next.day % 30 === 0) {
+          const assignments: Record<string, string> = {};
+          lobbyRef.current?.players.forEach((p) => {
+            assignments[p.playerId] = p.countryId;
+          });
+          saveGameOfflineAndCloud(
+            next,
+            profile.playerId,
+            undefined,
+            Object.keys(assignments).length > 0 ? assignments : undefined,
+            `autosave_${next.scenarioId}_${next.playerCountryId}`
+          ).catch(() => {});
+        }
+        return next;
+      });
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, profile.playerId]);
+
+  // Auto-surface Clash Mode when a battle involving the player first starts
+  useEffect(() => {
+    if (view !== 'game' || !gameState || labelEditorOpen) return;
+    const battles = Object.values(gameState.battles || {});
+    const playerCid = gameState.playerCountryId;
+    const playerBattles = battles.filter(
+      (b) => b.attackerCountryId === playerCid || b.defenderCountryId === playerCid
+    );
+
+    const newBattle = playerBattles.find((b) => !seenPlayerBattleIdsRef.current.has(b.id));
+    for (const b of playerBattles) {
+      seenPlayerBattleIdsRef.current.add(b.id);
+    }
+
+    if (newBattle) {
+      const provName = gameState.provinces[newBattle.provinceId]?.name || 'Cephe';
+      setActiveClashBattleId((prev) => prev || newBattle.id);
+      setHudToast({ msg: `⚔ ${provName} bölgesinde muharebe başladı!`, seq: Date.now() });
+    }
+  }, [view, gameState?.battles, gameState?.playerCountryId, gameState?.provinces, labelEditorOpen]);
+
+  useEffect(() => {
+    if (selectedArmyIds.length === 0) {
+      setArmyInspectorOpen(false);
+    }
+  }, [selectedArmyIds.length]);
+
+  const handleSetSpeed = useCallback(
+    (s: GameSpeed) => {
+      gameAudio.click();
+      if (gameState?.isMultiplayer) {
+        mpClient.setSpeed(s);
+      }
+      setGameState((prev) => (prev ? { ...prev, speed: s } : prev));
+    },
+    [gameState?.isMultiplayer]
+  );
+
+  const handleUpdateState = useCallback(
+    (next: GameState) => {
+      setGameState(next);
+      if (next.isMultiplayer && isMpHost) {
+        mpClient.broadcastStateSync(next);
+      }
+    },
+    [isMpHost]
+  );
+
+  const handleMoveEditLabel = useCallback((target: NonNullable<EditLabelTarget>, x: number, y: number) => {
+    const rx = Math.round(Math.max(0, Math.min(2200, x)) * 10) / 10;
+    const ry = Math.round(Math.max(0, Math.min(1100, y)) * 10) / 10;
+    if (target.kind === 'country') {
+      setCountryLabelOverrides((prev) => ({ ...prev, [target.id]: { x: rx, y: ry } }));
+    } else {
+      setProvinceLabelOverrides((prev) => ({ ...prev, [target.id]: { x: rx, y: ry } }));
+    }
+    setLabelEditorDirty(true);
+    setLabelEditorStatus(null);
+  }, []);
+
+  const handleResetEditLabel = useCallback(
+    (target: NonNullable<EditLabelTarget>) => {
+      if (target.kind === 'country') {
+        setCountryLabelOverrides((prev) => {
+          const next = { ...prev };
+          delete next[target.id];
+          return next;
+        });
+        if (mapData) {
+          const c = mapData.countries.find((mc) => mc.iso3 === target.id);
+          if (c) {
+            delete c.labelX;
+            delete c.labelY;
+          }
+        }
+      } else {
+        setProvinceLabelOverrides((prev) => {
+          const next = { ...prev };
+          delete next[target.id];
+          return next;
+        });
+        if (mapData) {
+          const mp = mapData.provinces.find((p) => p.id === target.id);
+          if (mp) {
+            delete mp.labelX;
+            delete mp.labelY;
+          }
+        }
+        setGameState((prev) => {
+          if (!prev || !prev.provinces[target.id]) return prev;
+          const nextProvs = { ...prev.provinces };
+          const copy = { ...nextProvs[target.id] };
+          delete copy.labelX;
+          delete copy.labelY;
+          nextProvs[target.id] = copy;
+          return { ...prev, provinces: nextProvs };
+        });
+      }
+      setLabelEditorDirty(true);
+      setLabelEditorStatus(null);
+    },
+    [mapData]
+  );
+
+  const handleSaveLabelsDatabase = useCallback(async () => {
+    setLabelEditorSaving(true);
+    const res = await saveMapLabelsToDatabase(countryLabelOverrides, provinceLabelOverrides);
+    if (mapData) {
+      for (const c of mapData.countries) {
+        const ov = countryLabelOverrides[c.iso3];
+        if (ov) {
+          c.labelX = ov.x;
+          c.labelY = ov.y;
+        } else {
+          delete c.labelX;
+          delete c.labelY;
+        }
+      }
+      for (const p of mapData.provinces) {
+        const ov = provinceLabelOverrides[p.id];
+        if (ov) {
+          p.labelX = ov.x;
+          p.labelY = ov.y;
+        } else {
+          delete p.labelX;
+          delete p.labelY;
+        }
+      }
+    }
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const nextProvs = { ...prev.provinces };
+      for (const [idStr, p] of Object.entries(nextProvs)) {
+        const ov = provinceLabelOverrides[Number(idStr)];
+        if (ov) {
+          nextProvs[Number(idStr)] = { ...p, labelX: ov.x, labelY: ov.y };
+        } else if (p.labelX !== undefined || p.labelY !== undefined) {
+          const copy = { ...p };
+          delete copy.labelX;
+          delete copy.labelY;
+          nextProvs[Number(idStr)] = copy;
+        }
+      }
+      return { ...prev, provinces: nextProvs };
+    });
+    gameAudio.coin();
+    setLabelEditorSaving(false);
+    setLabelEditorDirty(false);
+    setLabelEditorStatus(
+      res.savedServer
+        ? `Veritabanına kaydedildi (${res.countCountries} ülke, ${res.countProvinces} il).`
+        : `Yerel önbelleğe kaydedildi (${res.countCountries} ülke, ${res.countProvinces} il).`
+    );
+  }, [countryLabelOverrides, provinceLabelOverrides, mapData]);
+
+  const handleResetAllLabels = useCallback(async () => {
+    await resetAllMapLabelsInDatabase();
+    setCountryLabelOverrides({});
+    setProvinceLabelOverrides({});
+    if (mapData) {
+      for (const c of mapData.countries) {
+        delete c.labelX;
+        delete c.labelY;
+      }
+      for (const p of mapData.provinces) {
+        delete p.labelX;
+        delete p.labelY;
+      }
+    }
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const nextProvs: GameState['provinces'] = {};
+      for (const [idStr, p] of Object.entries(prev.provinces)) {
+        if (p.labelX !== undefined || p.labelY !== undefined) {
+          const copy = { ...p };
+          delete copy.labelX;
+          delete copy.labelY;
+          nextProvs[Number(idStr)] = copy;
+        } else {
+          nextProvs[Number(idStr)] = p;
+        }
+      }
+      return { ...prev, provinces: nextProvs };
+    });
+    setLabelEditorDirty(false);
+    setLabelEditorStatus('Tüm özel etiket konumları varsayılana sıfırlandı.');
+  }, [mapData]);
+
+  // Global Keyboard Shortcuts
+  useEffect(() => {
+    if (view !== 'game') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      const k = e.key.toLowerCase();
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        handleSetSpeed(stateRef.current?.speed === 0 ? 1 : 0);
+      } else if (e.key === '1' && !e.shiftKey) handleSetSpeed(1);
+      else if (e.key === '2' && !e.shiftKey) handleSetSpeed(2);
+      else if (e.key === '3' && !e.shiftKey) handleSetSpeed(3);
+      else if (e.shiftKey && Number(e.key) >= 1 && Number(e.key) <= 8) {
+        setMapMode(MAP_MODES[Number(e.key) - 1]);
+      } else if (k === 'm') {
+        setMapMode((prev) => MAP_MODES[(MAP_MODES.indexOf(prev) + 1) % MAP_MODES.length]);
+      } else if (k === 'e') setActiveTab((p) => (p === 'economy' ? null : 'economy'));
+      else if (k === 'h') setActiveTab((p) => (p === 'politics' ? null : 'politics'));
+      else if (k === 'q') setActiveTab((p) => (p === 'military' ? null : 'military'));
+      else if (k === 'd') setActiveTab((p) => (p === 'diplomacy' ? null : 'diplomacy'));
+      else if (k === 's') setActiveTab((p) => (p === 'construction' ? null : 'construction'));
+      else if (k === 'r') setActiveTab((p) => (p === 'research' ? null : 'research'));
+      else if (e.key === '?') setShowGuide((p) => !p);
+      else if (e.key === 'Escape') {
+        setActiveTab(null);
+        setArmyMoveTargetMode(false);
+        setArmyInspectorOpen(false);
+        setPendingWarTargetId(null);
+        setWarScreenId(null);
+        setActiveClashBattleId(null);
+        setShowGuide(false);
+        setShowChronicle(false);
+        setShowFamilyTree(false);
+        setShowEditor(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, handleSetSpeed]);
+
+  const handleStartSinglePlayer = (opts: GameSetupOptions) => {
+    if (!mapData) return;
+    gameAudio.warHorn();
+    seenPlayerBattleIdsRef.current.clear();
+    setActiveClashBattleId(null);
+    const fresh = createInitialGameState(opts, mapData);
+    setGameState(fresh);
+    setView('game');
+  };
+
+  const handleContinueLastSave = async () => {
+    const rec = await loadLastSave();
+    if (!rec) return;
+    seenPlayerBattleIdsRef.current = new Set(
+      Object.values(rec.state.battles || {})
+        .filter((b) => b.attackerCountryId === rec.state.playerCountryId || b.defenderCountryId === rec.state.playerCountryId)
+        .map((b) => b.id)
+    );
+    setActiveClashBattleId(null);
+    setGameState(rec.state);
+    setView('game');
+  };
+
+  const handleLoadSave = async (id: string) => {
+    const rec = await loadSaveById(id);
+    if (!rec) return;
+    seenPlayerBattleIdsRef.current = new Set(
+      Object.values(rec.state.battles || {})
+        .filter((b) => b.attackerCountryId === rec.state.playerCountryId || b.defenderCountryId === rec.state.playerCountryId)
+        .map((b) => b.id)
+    );
+    setActiveClashBattleId(null);
+    setGameState(rec.state);
+    setView('game');
+  };
+
+  const handleCreateMpRoom = async (countryId: string, scenarioId: ScenarioId, savedSaveId?: string) => {
+    let savedSnapshot: GameState | undefined;
+    let savedAssignments: Record<string, string> | undefined;
+    if (savedSaveId) {
+      const rec = await loadSaveById(savedSaveId);
+      if (rec) {
+        savedSnapshot = rec.state;
+        savedAssignments = rec.playerAssignments;
+      }
+    }
+    await mpClient.createRoom({
+      playerId: profile.playerId,
+      username: profile.username,
+      avatarDataUrl: profile.avatarDataUrl,
+      countryId,
+      scenarioId,
+      savedAssignments,
+      savedSnapshot,
+    });
+  };
+
+  const handleStartMpGame = () => {
+    if (!mapData || !lobby) return;
+    const hostPlayer = lobby.players.find((p) => p.isHost) || lobby.players[0];
+    const extras = lobby.players
+      .filter((p) => p.playerId !== hostPlayer.playerId)
+      .map((p) => ({ countryId: p.countryId }));
+
+    const meta = mapData.countries.find((c) => c.iso3 === hostPlayer.countryId) || mapData.countries[0];
+    const snapshot = createInitialGameState(
+      {
+        scenarioId: lobby.scenarioId as ScenarioId,
+        countryId: hostPlayer.countryId,
+        useHistoricalLeader: true,
+        civilizationId: meta.civ,
+        religionId: meta.rel,
+        government: meta.gov,
+        traits: ['charismatic_orator'],
+        dna: profile.customDna,
+        isMultiplayer: true,
+        roomCode: lobby.code,
+        extraPlayerCountries: extras,
+      },
+      mapData
+    );
+    mpClient.startGame(snapshot, 1);
+  };
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-[#090e17] text-rose-400 flex items-center justify-center p-6 text-sm">
+        Harita yüklenemedi: {loadError}
+      </div>
+    );
+  }
+
+  if (!mapData) {
+    return (
+      <div className="min-h-screen bg-[#090e17] text-amber-400 flex flex-col items-center justify-center gap-3">
+        <div className="font-display text-xl tracking-widest">THE WAR OF NATIONS</div>
+        <div className="text-xs text-slate-400">195 Ülke & 3.556 Eyalet harita verisi hazırlanıyor...</div>
+      </div>
+    );
+  }
+
+  if (view === 'setup') {
+    return (
+      <SetupModal
+        mapData={mapData}
+        lang={settings.language}
+        onCancel={() => setView('menu')}
+        onStart={handleStartSinglePlayer}
+      />
+    );
+  }
+
+  if (view === 'game' && gameState) {
+    const activePeaceWar = peaceWarId ? gameState.wars[peaceWarId] || null : null;
+
+    return (
+      <div className="relative w-screen h-screen overflow-hidden bg-[#07111f] text-slate-100">
+        <WorldMapCanvas
+          state={gameState}
+          mapData={mapData}
+          mapMode={mapMode}
+          selectedProvinceId={selectedProvinceId}
+          selectedCountryId={selectedCountryId}
+          selectedArmyIds={selectedArmyIds}
+          armyMoveTargetMode={armyMoveTargetMode}
+          armyInspectorOpen={armyInspectorOpen}
+          sensitivity={settings.sensitivity}
+          lowSpecMode={settings.lowSpecMode}
+          focusProvinceRequest={focusProvinceRequest}
+          focusCountryRequest={focusCountryRequest}
+          labelEditorActive={labelEditorOpen}
+          labelEditorFilter={labelEditorFilter}
+          countryLabelOverrides={countryLabelOverrides}
+          provinceLabelOverrides={provinceLabelOverrides}
+          selectedEditLabel={selectedEditLabel}
+          onSelectEditLabel={setSelectedEditLabel}
+          onMoveEditLabel={handleMoveEditLabel}
+          onSelectProvince={(pid) => {
+            if (pid !== null) {
+              gameAudio.click();
+              setSelectedCountryId(null);
+            }
+            setSelectedProvinceId(pid);
+          }}
+          onSelectCountry={(cId) => {
+            if (cId !== null) {
+              gameAudio.click();
+              setSelectedProvinceId(null);
+            }
+            setSelectedCountryId(cId);
+          }}
+          onSelectArmies={(ids, armMoveMode = false) => {
+            setSelectedArmyIds(ids);
+            setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
+            if (ids.length === 0) setArmyInspectorOpen(false);
+          }}
+          onToggleArmyInspector={() => {
+            gameAudio.click();
+            setArmyInspectorOpen((prev) => !prev);
+          }}
+          onMoveArmyOrder={(armyId, targetProvinceId) => {
+            const latest = stateRef.current;
+            if (!latest) return;
+            if (latest.isMultiplayer && !isMpHost) {
+              mpClient.sendAction({ type: 'MOVE_ARMY', payload: { armyId, targetProvinceId } });
+              return;
+            }
+            const next = structuredClone(latest);
+            const res = orderArmyMove(next, next.playerCountryId, armyId, targetProvinceId);
+            if (res.ok) {
+              stateRef.current = next;
+              handleUpdateState(next);
+            }
+            setHudToast({ msg: res.msg, seq: Date.now() });
+            setArmyMoveTargetMode(false);
+          }}
+          onCancelArmyMoveTargetMode={() => setArmyMoveTargetMode(false)}
+          onOpenClashBattle={(batId) => {
+            gameAudio.click();
+            setActiveClashBattleId(batId);
+          }}
+        />
+
+        <GameHUD
+          state={gameState}
+          lang={settings.language}
+          activeTab={activeTab}
+          mapMode={mapMode}
+          selectedProvinceId={selectedProvinceId}
+          selectedCountryId={selectedCountryId}
+          selectedArmyIds={selectedArmyIds}
+          armyMoveTargetMode={armyMoveTargetMode}
+          armyInspectorOpen={armyInspectorOpen}
+          externalToast={hudToast}
+          chatMessages={chatMessages}
+          onSetTab={setActiveTab}
+          onSetMapMode={setMapMode}
+          onSetSpeed={handleSetSpeed}
+          onSelectProvince={(pid) => {
+            if (pid !== null) setSelectedCountryId(null);
+            setSelectedProvinceId(pid);
+          }}
+          onSelectCountry={(cId) => {
+            if (cId !== null) setSelectedProvinceId(null);
+            setSelectedCountryId(cId);
+          }}
+          onSelectArmies={(ids, armMoveMode = false) => {
+            setSelectedArmyIds(ids);
+            setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
+            if (ids.length === 0) setArmyInspectorOpen(false);
+          }}
+          onToggleArmyMoveTargetMode={() => setArmyMoveTargetMode((p) => !p)}
+          onToggleArmyInspector={() => {
+            gameAudio.click();
+            setArmyInspectorOpen((prev) => !prev);
+          }}
+          onCloseArmyInspector={() => setArmyInspectorOpen(false)}
+          onFocusProvince={(pid) => setFocusProvinceRequest((prev) => ({ id: pid, seq: (prev?.seq || 0) + 1 }))}
+          onFocusCountry={(iso3) => setFocusCountryRequest((prev) => ({ iso3, seq: (prev?.seq || 0) + 1 }))}
+          onUpdateState={handleUpdateState}
+          onSaveGame={async () => {
+            const assignments: Record<string, string> = {};
+            lobby?.players.forEach((p) => {
+              assignments[p.playerId] = p.countryId;
+            });
+            await saveGameOfflineAndCloud(
+              gameState,
+              profile.playerId,
+              undefined,
+              Object.keys(assignments).length > 0 ? assignments : undefined
+            );
+            gameAudio.coin();
+          }}
+          onRequestDeclareWar={(targetId) => setPendingWarTargetId(targetId)}
+          onOpenWarScreen={(wId) => setWarScreenId(wId)}
+          onOpenPeace={(wId) => setPeaceWarId(wId)}
+          activeClashBattleId={activeClashBattleId}
+          onOpenClashBattle={(batId) => setActiveClashBattleId(batId)}
+          onCloseClashBattle={() => setActiveClashBattleId(null)}
+          onOpenFamilyTree={() => setShowFamilyTree(true)}
+          onOpenChronicle={() => setShowChronicle(true)}
+          onOpenGuide={() => setShowGuide(true)}
+          onOpenEditor={() => setShowEditor(true)}
+          onSendChat={(text) => mpClient.sendChat(text)}
+          onExitToMenu={() => {
+            mpClient.disconnect();
+            setLobby(null);
+            setLabelEditorOpen(false);
+            setArmyInspectorOpen(false);
+            setSelectedArmyIds([]);
+            seenPlayerBattleIdsRef.current.clear();
+            setActiveClashBattleId(null);
+            setView('menu');
+          }}
+          labelEditorOpen={labelEditorOpen}
+          labelEditorFilter={labelEditorFilter}
+          countryLabelOverrides={countryLabelOverrides}
+          provinceLabelOverrides={provinceLabelOverrides}
+          selectedEditLabel={selectedEditLabel}
+          labelEditorDirty={labelEditorDirty}
+          labelEditorSaving={labelEditorSaving}
+          labelEditorStatus={labelEditorStatus}
+          onToggleLabelEditor={() => {
+            gameAudio.click();
+            setLabelEditorOpen((prev) => !prev);
+          }}
+          onChangeLabelEditorFilter={setLabelEditorFilter}
+          onSelectEditLabel={setSelectedEditLabel}
+          onUpdateEditLabelCoord={handleMoveEditLabel}
+          onResetEditLabel={handleResetEditLabel}
+          onSaveLabelsDatabase={handleSaveLabelsDatabase}
+          onResetAllLabels={handleResetAllLabels}
+        />
+
+        <GameModals
+          state={gameState}
+          lang={settings.language}
+          onUpdateState={handleUpdateState}
+          onPeaceSign={(warId, terms: PeaceOfferTerms) => {
+            const next = structuredClone(gameState);
+            const res = applyPeaceTreaty(next, warId, next.playerCountryId, terms);
+            if (res.ok) {
+              gameAudio.peace();
+              setPeaceWarId(null);
+            }
+            handleUpdateState(next);
+            setHudToast({ msg: res.msg, seq: Date.now() });
+          }}
+          onConfirmDeclareWar={(targetId, justification) => {
+            const next = structuredClone(gameState);
+            const res = declareWar(next, next.playerCountryId, targetId, justification);
+            if (res.ok) gameAudio.warHorn();
+            handleUpdateState(next);
+            setPendingWarTargetId(null);
+            setHudToast({ msg: res.msg, seq: Date.now() });
+          }}
+          pendingWarTargetId={pendingWarTargetId}
+          onCancelDeclareWar={() => setPendingWarTargetId(null)}
+          activeWarScreen={warScreenId ? gameState.wars[warScreenId] || null : null}
+          onCloseWarScreen={() => setWarScreenId(null)}
+          onOpenPeace={(wId) => setPeaceWarId(wId)}
+          onOpenClashBattle={(batId) => {
+            setWarScreenId(null);
+            setActiveClashBattleId(batId);
+            const bat = gameState.battles?.[batId];
+            if (bat) setFocusProvinceRequest((prev) => ({ id: bat.provinceId, seq: (prev?.seq || 0) + 1 }));
+          }}
+          onResolveRegency={(regent, praetorian) => {
+            const next = structuredClone(gameState);
+            resolveRegencyChoice(next, next.playerCountryId, regent, praetorian);
+            handleUpdateState(next);
+          }}
+          onResolveForeignCoup={(mode, cfg) => {
+            const targetId = gameState.pendingModals.foreignCoupSuccess?.targetCountryId;
+            if (!targetId) return;
+            const next = structuredClone(gameState);
+            const newsItem = resolveForeignCoupRegime(next, next.playerCountryId, targetId, mode, cfg);
+            next.news.unshift(newsItem);
+            handleUpdateState(next);
+          }}
+          onResolveOccupation={(policy) => {
+            const occ = gameState.pendingModals.occupationChoice;
+            if (!occ) return;
+            const next = structuredClone(gameState);
+            applyOccupationPolicy(next, occ.countryId, occ.provinceIds, policy);
+            handleUpdateState(next);
+          }}
+          onResolveExile={(hostId) => {
+            const next = structuredClone(gameState);
+            resolveExileChoice(next, next.playerCountryId, hostId);
+            handleUpdateState(next);
+          }}
+          onRespondUltimatum={(ultId, resp, gId) => {
+            const next = structuredClone(gameState);
+            respondUltimatum(next, ultId, resp, gId);
+            handleUpdateState(next);
+          }}
+          activePeaceWar={activePeaceWar}
+          onClosePeace={() => setPeaceWarId(null)}
+          showFamilyTree={showFamilyTree}
+          onCloseFamilyTree={() => setShowFamilyTree(false)}
+          showChronicle={showChronicle}
+          onCloseChronicle={() => setShowChronicle(false)}
+          showGuide={showGuide}
+          onCloseGuide={() => setShowGuide(false)}
+        />
+
+        {showEditor && (
+          <ScenarioEditorModal
+            state={gameState}
+            onClose={() => setShowEditor(false)}
+            onUpdateState={handleUpdateState}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <MainMenu
+        profile={profile}
+        settings={settings}
+        mapData={mapData}
+        lobby={lobby}
+        mpError={mpError}
+        onUpdateProfile={(p) => {
+          setProfile(p);
+          saveUserProfile(p);
+        }}
+        onUpdateSettings={(s) => {
+          setSettings(s);
+          saveGameSettings(s);
+        }}
+        onOpenSetup={() => setView('setup')}
+        onContinueLastSave={handleContinueLastSave}
+        onLoadSave={handleLoadSave}
+        onCreateMpRoom={handleCreateMpRoom}
+        onJoinMpRoom={(code) =>
+          mpClient.joinRoom({
+            code,
+            playerId: profile.playerId,
+            username: profile.username,
+            avatarDataUrl: profile.avatarDataUrl,
+          })
+        }
+        onUpdateMpCountry={(cId) => mpClient.updatePlayer(cId, true)}
+        onStartMpGame={handleStartMpGame}
+        onLeaveMpLobby={() => {
+          mpClient.disconnect();
+          setLobby(null);
+        }}
+        onOpenEditor={() => {
+          if (!mapData) return;
+          const base = createInitialGameState(
+            {
+              scenarioId: '2026',
+              countryId: 'TUR',
+              useHistoricalLeader: true,
+              civilizationId: 'ottoman',
+              religionId: 'islam',
+              government: 'republic',
+              traits: ['charismatic_orator'],
+              dna: profile.customDna,
+            },
+            mapData
+          );
+          seenPlayerBattleIdsRef.current.clear();
+          setActiveClashBattleId(null);
+          setGameState(base);
+          setView('game');
+          setShowEditor(true);
+        }}
+        onOpenLabelEditor={() => {
+          if (!mapData) return;
+          const base = createInitialGameState(
+            {
+              scenarioId: '2026',
+              countryId: 'TUR',
+              useHistoricalLeader: true,
+              civilizationId: 'ottoman',
+              religionId: 'islam',
+              government: 'republic',
+              traits: ['charismatic_orator'],
+              dna: profile.customDna,
+            },
+            mapData
+          );
+          base.speed = 0;
+          seenPlayerBattleIdsRef.current.clear();
+          setActiveClashBattleId(null);
+          setGameState(base);
+          setLabelEditorOpen(true);
+          setView('game');
+        }}
+      />
+    </>
+  );
+}

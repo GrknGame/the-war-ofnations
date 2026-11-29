@@ -1,0 +1,549 @@
+import { BUILDINGS, RESEARCH_TREE } from '../data/factionsAndLore';
+import {
+  BuildingType,
+  Country,
+  GameState,
+  Language,
+  NewsItem,
+  ResourceType,
+  TradeContract,
+} from '../types/game';
+import { formatGameDate } from './dynasty';
+import { getCountryModifiers } from './state';
+
+export type TradableResource = Exclude<ResourceType, 'industry'>;
+
+export interface AdvisorRecommendation {
+  id: string;
+  label: string;
+  impact: string;
+  apply: (state: GameState) => void;
+}
+
+export interface AdvisorReport {
+  statusColor: 'emerald' | 'amber' | 'rose';
+  headline: string;
+  recommendations: AdvisorRecommendation[];
+}
+
+export function getCountryProvinces(state: GameState, countryId: string) {
+  return Object.values(state.provinces).filter((p) => p.owner === countryId);
+}
+
+export function computeMonthlyBudget(state: GameState, country: Country) {
+  const mods = getCountryModifiers(state, country);
+  const owned = getCountryProvinces(state, country.id);
+  const occupiedByMe = Object.values(state.provinces).filter(
+    (p) => p.occupiedBy === country.id && p.owner !== country.id
+  );
+  const atWar = Object.values(state.wars).some(
+    (w) => w.attackers.includes(country.id) || w.defenders.includes(country.id)
+  );
+  const inRecovery = Boolean(country.postWarRecoveryUntilDay && country.postWarRecoveryUntilDay > state.day);
+
+  const leader = state.characters[country.leaderId];
+  const leaderFinance = leader ? leader.stats.finance : 25;
+  const economistBonus = 1 + (country.cabinet.economistSkill || 20) * 0.004;
+
+  // Base tax from provinces * taxRate * leader/civ/tech modifiers
+  let baseTax = 0;
+  let buildingRev = 0;
+  let straitBonus = 0;
+  const resProd: Record<TradableResource, number> = {
+    oil: 0,
+    gold: 0,
+    silver: 0,
+    food: 0,
+    iron: 0,
+    coal: 0,
+    timber: 0,
+    uranium: 0,
+    lithium: 0,
+  };
+
+  for (const p of owned) {
+    // Enemy-occupied provinces yield no taxes or resources to the defeated owner
+    if (p.occupiedBy) continue;
+
+    const loyaltyFactor = 0.4 + (p.loyalty / 100) * 0.6;
+    const unrestPenalty = p.unrest ? Math.max(0.25, 1 - p.unrest / 140) : 1;
+    baseTax += p.taxIncome * (country.economy.taxRate / 22) * loyaltyFactor * unrestPenalty;
+
+    // Raw province resource output
+    if (p.resource !== 'industry') {
+      resProd[p.resource] += p.isCapital ? 12 : 6;
+    } else {
+      buildingRev += 45;
+    }
+
+    // Strait tolls
+    if (p.strait) {
+      straitBonus += 280 * (country.straitsTollMultiplier || 1);
+    }
+
+    // Buildings
+    for (const [bKey, count] of Object.entries(p.buildings || {})) {
+      if (!count || count <= 0) continue;
+      const bDef = BUILDINGS.find((b) => b.id === bKey);
+      if (!bDef) continue;
+      if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count;
+      if (bDef.monthlyResource) {
+        resProd[bDef.monthlyResource.type] += bDef.monthlyResource.amount * count;
+      }
+    }
+  }
+
+  // Wartime resource & tax extraction from enemy provinces currently occupied by this country
+  for (const op of occupiedByMe) {
+    baseTax += op.taxIncome * 0.35;
+    if (op.resource !== 'industry') {
+      resProd[op.resource] += 3;
+    }
+  }
+
+  const totalResMult = mods.resourceMult * (1 + leaderFinance * 0.003);
+  for (const k of Object.keys(resProd) as TradableResource[]) {
+    resProd[k] = Math.round(resProd[k] * totalResMult);
+  }
+
+  const warEconomyDrag = atWar ? Math.max(0.74, 0.94 - (country.warExhaustion || 0) * 0.002) : inRecovery ? 1.04 : 1.0;
+  const taxIncome =
+    (baseTax * mods.taxMult * economistBonus * (1 + leaderFinance * 0.005) + buildingRev + straitBonus) *
+    warEconomyDrag *
+    (country.sanctionedBy.length > 0 ? Math.max(0.5, 1 - country.sanctionedBy.length * 0.08) : 1);
+
+  // Expenses
+  const armies = Object.values(state.armies).filter((a) => a.ownerId === country.id);
+  const armyCount = armies.length;
+  const mobilizationMult =
+    country.mobilization === 'general' ? 1.8 : country.mobilization === 'partial' ? 1.35 : 1.0;
+  const warMaintMult = atWar ? 1.25 : 1.0;
+
+  const milCost =
+    (armyCount * 165 + (country.economy.spending.military / 100) * Math.max(300, owned.length * 40)) *
+    mobilizationMult *
+    warMaintMult;
+  const welfareCost = (country.economy.spending.welfare / 100) * Math.max(250, owned.length * 36);
+  const researchCost = (country.economy.spending.research / 100) * Math.max(200, owned.length * 28);
+  const intelCost = (country.economy.spending.intel / 100) * Math.max(150, owned.length * 20);
+  const mediaCostMult = leader?.traits.includes('charismatic_orator') ? 0.7 : 1.0;
+  const mediaCost = (country.mediaControl / 100) * Math.max(120, owned.length * 18) * mediaCostMult;
+  const interestPayment = (country.economy.debt * (country.economy.interestRate / 100)) / 12;
+
+  const totalExpense = milCost + welfareCost + researchCost + intelCost + mediaCost + interestPayment;
+
+  return {
+    income: Math.round(taxIncome),
+    expense: Math.round(totalExpense),
+    net: Math.round(taxIncome - totalExpense),
+    resProd,
+    oilNeed: Math.round(
+      armies.reduce(
+        (acc, a) =>
+          acc + (a.unitType === 'armor' || a.unitType === 'air' || a.unitType === 'navy' ? 8 : 2),
+        0
+      ) * (atWar ? 1.45 : 1.0)
+    ),
+    foodNeed: Math.max(10, Math.round(owned.length * 3.8 + armies.length * (atWar ? 4.2 : 3))),
+  };
+}
+
+export function processEconomyMonthly(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  const dateStr = formatGameDate(state);
+
+  // Active trade contracts transfer
+  const activeContracts: TradeContract[] = [];
+  for (const c of state.contracts) {
+    if (c.expiresDay <= state.day) continue;
+    const seller = state.countries[c.fromCountryId];
+    const buyer = state.countries[c.toCountryId];
+    if (!seller || !buyer) continue;
+
+    // Embargo blocks non-black-market trade
+    if (!c.isBlackMarket && (seller.relations[buyer.id]?.embargo || buyer.relations[seller.id]?.embargo)) {
+      continue;
+    }
+
+    const avail = seller.economy.resources[c.resource] || 0;
+    const delivered = Math.min(avail, c.amountPerMonth);
+    if (delivered > 0) {
+      seller.economy.resources[c.resource] -= delivered;
+      buyer.economy.resources[c.resource] = (buyer.economy.resources[c.resource] || 0) + delivered;
+      if (c.barterResource && c.barterAmount) {
+        const bAvail = buyer.economy.resources[c.barterResource] || 0;
+        const bPaid = Math.min(bAvail, c.barterAmount);
+        buyer.economy.resources[c.barterResource] -= bPaid;
+        seller.economy.resources[c.barterResource] = (seller.economy.resources[c.barterResource] || 0) + bPaid;
+      } else {
+        const usdTotal = delivered * c.pricePerUnitUsd * (c.isBlackMarket ? 1.45 : 1);
+        const buyerCost = usdTotal * buyer.usdRate * 0.25;
+        const sellerGain = usdTotal * seller.usdRate * 0.25;
+        buyer.economy.treasury -= Math.round(buyerCost);
+        seller.economy.treasury += Math.round(sellerGain);
+      }
+    }
+    activeContracts.push(c);
+  }
+  state.contracts = activeContracts;
+
+  // Update each country's monthly economy
+  for (const country of Object.values(state.countries)) {
+    if (country.isExileMode) {
+      // Exile monthly stipend from host country
+      country.economy.secretTreasury += 650;
+      continue;
+    }
+
+    const owned = getCountryProvinces(state, country.id);
+    if (owned.length === 0) continue;
+
+    const mods = getCountryModifiers(state, country);
+    const budget = computeMonthlyBudget(state, country);
+
+    country.economy.monthlyIncome = budget.income;
+    country.economy.monthlyExpense = budget.expense;
+    country.economy.treasury += budget.net;
+
+    // Auto-borrow if negative treasury
+    if (country.economy.treasury < 0) {
+      const deficit = Math.abs(country.economy.treasury);
+      country.economy.debt += deficit;
+      country.economy.treasury = 0;
+      country.economy.interestRate = Math.min(45, +(country.economy.interestRate + 0.35).toFixed(2));
+    }
+
+    // Resource production & consumption
+    for (const k of Object.keys(budget.resProd) as TradableResource[]) {
+      country.economy.resources[k] = Math.max(0, (country.economy.resources[k] || 0) + budget.resProd[k]);
+    }
+    country.economy.resources.oil = Math.max(0, country.economy.resources.oil - budget.oilNeed);
+    country.economy.resources.food = Math.max(0, country.economy.resources.food - budget.foodNeed);
+
+    // Water Wars downstream famine effect
+    const upstreamDamCuts = Object.values(state.countries).filter((other) => {
+      if (!other.damCutoffActive || other.id === country.id) return false;
+      return other.relations[country.id]?.score < 10 || other.relations[country.id]?.atWar;
+    });
+    const hasDownstreamRiver = owned.some((p) => p.riverRole?.endsWith('_downstream'));
+    if (hasDownstreamRiver && upstreamDamCuts.length > 0) {
+      country.economy.resources.food = Math.max(0, country.economy.resources.food - Math.round(budget.foodNeed * 0.65));
+      country.stability = Math.max(0, country.stability - 2.5);
+    }
+
+    // Inflation & Exchange Rate dynamics
+    const baseInflDelta =
+      mods.inflationDelta / 12 +
+      (country.economy.printedMoneyThisYear > 0 ? 1.1 : -0.15) -
+      (country.economy.interestRate > 18 ? 0.35 : 0) +
+      (country.economy.taxRate < 15 ? 0.15 : 0);
+
+    country.economy.inflation = Math.max(1, Math.min(400, +(country.economy.inflation + baseInflDelta).toFixed(2)));
+    // Dynamic USD rate responds to inflation & debt
+    const ratePressure = 1 + Math.max(-0.02, (country.economy.inflation - 8) * 0.0025);
+    country.usdRate = Math.max(
+      country.baseUsdRate * 0.5,
+      +(country.usdRate * ratePressure).toFixed(country.baseUsdRate < 5 ? 2 : 1)
+    );
+
+    // Research progress
+    const scienceCenters = owned.reduce((acc, p) => acc + (p.buildings.science_center || 0), 0);
+    const leader = state.characters[country.leaderId];
+    const rPts =
+      (4 + (country.economy.spending.research / 100) * 14 + scienceCenters * 14 + (leader?.stats.admin || 20) * 0.15) *
+      mods.researchMult;
+    country.researchPoints += Math.round(rPts);
+
+    if (country.activeTechId) {
+      const tech = RESEARCH_TREE.find((t) => t.id === country.activeTechId);
+      if (tech) {
+        country.techProgress += Math.round(rPts);
+        if (country.techProgress >= tech.cost) {
+          country.completedTechs.push(tech.id);
+          country.techProgress = 0;
+          country.activeTechId = null;
+          if (leader && tech.statBoost) {
+            for (const [sk, sv] of Object.entries(tech.statBoost)) {
+              const key = sk as keyof typeof leader.stats;
+              leader.stats[key] = Math.min(100, (leader.stats[key] || 25) + (sv || 0));
+            }
+          }
+          if (country.isPlayer) {
+            news.push({
+              id: `n_tech_${state.day}_${tech.id}`,
+              day: state.day,
+              dateStr,
+              category: 'economy',
+              title: `Teknoloji Tamamlandı: ${tech.nameTR}`,
+              body: `${tech.descTR} — Lider ve devlet kapasitesi kalıcı olarak yükseldi.`,
+              countryId: country.id,
+            });
+          }
+        }
+      }
+    }
+
+    // Public welfare & Yalancı Bahar (False Spring) check!
+    const foodShortage = country.economy.resources.food <= 0;
+    const welfareEffect = (country.economy.spending.welfare - 45) * 0.08;
+    const taxHappinessPenalty = (country.economy.taxRate - 25) * 0.14;
+    const inflPenalty = (country.economy.inflation - 18) * 0.09;
+
+    const realHappinessDelta = welfareEffect - taxHappinessPenalty - inflPenalty - (foodShortage ? 8 : 0);
+    if (country.mediaControl >= 75 && !foodShortage && country.economy.inflation < 150) {
+      // Censorship masks discontent ("Yalancı Bahar")
+      country.stability = Math.max(30, Math.min(100, country.stability + realHappinessDelta * 0.2 + 0.4));
+    } else {
+      country.stability = Math.max(0, Math.min(100, country.stability + realHappinessDelta));
+    }
+
+    // False Spring Explosion!
+    if (country.mediaControl >= 65 && (foodShortage || country.economy.inflation >= 150)) {
+      country.mediaControl = Math.max(10, country.mediaControl - 55);
+      country.stability = Math.max(5, country.stability - 35);
+      country.unrest = Math.min(100, country.unrest + 45);
+      country.legitimacy = Math.max(10, country.legitimacy - 22);
+      if (country.isPlayer) {
+        news.push({
+          id: `n_false_spring_${state.day}_${country.id}`,
+          day: state.day,
+          dateStr,
+          category: 'crisis',
+          title: `YALANCI BAHAR ÇÖKTÜ: Sansür Yıkıldı!`,
+          body: foodShortage
+            ? `Gıda stokları sıfırlandı! Medya sansürü patladı ve halk sokaklara döküldü.`
+            : `Enflasyon %150'yi aştı! Yapay refah illüzyonu dağıldı, büyük isyan dalgası başladı.`,
+          countryId: country.id,
+        });
+      }
+    }
+
+    // Legitimacy drift
+    const legTarget = 40 + country.stability * 0.55 - country.unrest * 0.35;
+    country.legitimacy = Math.max(0, Math.min(100, country.legitimacy + (legTarget - country.legitimacy) * 0.15));
+
+    // Reset annual trackers every 12 months (on day % 360)
+    if (state.day > 0 && state.day % 360 < 30) {
+      country.economy.annualDiverted = 0;
+      country.economy.printedMoneyThisYear = 0;
+    }
+  }
+
+  return news;
+}
+
+export function divertToSecretTreasury(
+  state: GameState,
+  countryId: string,
+  amount: number
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c || c.isOppositionMode || c.isExileMode) return { ok: false, msg: 'İktidar yetkisi gerekiyor.' };
+  const annualRevenue = Math.max(5000, (c.economy.monthlyIncome || 1500) * 12);
+  const annualCap = Math.round(annualRevenue * 0.2);
+  const remaining = Math.max(0, annualCap - c.economy.annualDiverted);
+  const actual = Math.min(amount, remaining, Math.max(0, c.economy.treasury));
+  if (actual <= 0) {
+    return { ok: false, msg: `Yıllık %20 gizli kasa aktarım sınırına ulaşıldı (${annualCap.toLocaleString()}).` };
+  }
+  c.economy.treasury -= actual;
+  c.economy.secretTreasury += actual;
+  c.economy.annualDiverted += actual;
+  c.legitimacy = Math.max(0, c.legitimacy - 1.5);
+  return { ok: true, msg: `${actual.toLocaleString()} ${c.currencyCode} gizli kasaya aktarıldı.` };
+}
+
+export function printUnbackedMoney(state: GameState, countryId: string, amount: number): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c || c.isOppositionMode) return { ok: false, msg: 'İktidarda değilsiniz.' };
+  c.economy.treasury += amount;
+  c.economy.printedMoneyThisYear += amount;
+  const ratio = amount / Math.max(10000, c.economy.monthlyIncome * 4);
+  const inflJump = Math.max(2.5, Math.min(28, ratio * 12));
+  c.economy.inflation = Math.min(400, +(c.economy.inflation + inflJump).toFixed(1));
+  c.usdRate = +(c.usdRate * (1 + inflJump * 0.012)).toFixed(2);
+  return {
+    ok: true,
+    msg: `${amount.toLocaleString()} ${c.currencyCode} basıldı. Enflasyon +%${inflJump.toFixed(1)} arttı!`,
+  };
+}
+
+export function takeLoan(state: GameState, countryId: string, amount: number) {
+  const c = state.countries[countryId];
+  if (!c || c.isOppositionMode) return;
+  c.economy.treasury += amount;
+  c.economy.debt += amount;
+  c.economy.interestRate = Math.min(40, +(c.economy.interestRate + 1.2).toFixed(1));
+}
+
+export function repayDebt(state: GameState, countryId: string, amount: number) {
+  const c = state.countries[countryId];
+  if (!c) return;
+  const pay = Math.min(amount, c.economy.debt, c.economy.treasury);
+  if (pay <= 0) return;
+  c.economy.treasury -= pay;
+  c.economy.debt -= pay;
+  c.economy.interestRate = Math.max(4, +(c.economy.interestRate - 0.8).toFixed(1));
+}
+
+export function constructBuilding(
+  state: GameState,
+  countryId: string,
+  provinceId: number,
+  buildingType: BuildingType
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const p = state.provinces[provinceId];
+  const bDef = BUILDINGS.find((b) => b.id === buildingType);
+  if (!c || !p || !bDef || p.owner !== countryId) return { ok: false, msg: 'Geçersiz şehir veya bina.' };
+  if (c.isOppositionMode) return { ok: false, msg: 'Muhalefette inşaat yapılamaz.' };
+  if (bDef.dictatorOnly && !['military_dict', 'absolute_monarchy', 'one_party'].includes(c.government)) {
+    return { ok: false, msg: 'Bu yapı sadece diktatörlük veya mutlak monarşide inşa edilebilir.' };
+  }
+  const cost = Math.round(bDef.costTreasury * (c.economy.inflation > 40 ? 1 + (c.economy.inflation - 40) * 0.005 : 1));
+  if (c.economy.treasury < cost) {
+    return { ok: false, msg: `Yetersiz hazine (Gerekli: ${cost.toLocaleString()} ${c.currencyCode}).` };
+  }
+  c.economy.treasury -= cost;
+  p.buildings[buildingType] = (p.buildings[buildingType] || 0) + 1;
+  if (buildingType === 'fortress') p.fortLevel = (p.fortLevel || 0) + 1;
+  if (bDef.loyaltyBonus) p.loyalty = Math.min(100, p.loyalty + bDef.loyaltyBonus);
+  return { ok: true, msg: `${p.name} şehrine ${bDef.nameTR} kuruldu.` };
+}
+
+export function createTradeContract(
+  state: GameState,
+  fromId: string,
+  toId: string,
+  resource: TradableResource,
+  amountPerMonth: number,
+  years: number,
+  isBarter = false,
+  barterResource?: TradableResource,
+  barterAmount?: number,
+  isBlackMarket = false
+): { ok: boolean; msg: string } {
+  const seller = state.countries[fromId];
+  const buyer = state.countries[toId];
+  if (!seller || !buyer) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (!isBlackMarket && (seller.relations[toId]?.atWar || seller.relations[toId]?.embargo)) {
+    return { ok: false, msg: 'Savaşta veya ambargoda normal ticaret yapılamaz (Kaçakçılık kullanın).' };
+  }
+  if (isBlackMarket) {
+    const hasSmuggleHub = Object.values(state.provinces).some(
+      (p) => p.owner === buyer.id && p.smugglingAllowed
+    );
+    if (!hasSmuggleHub && buyer.isPlayer) {
+      // Auto-mark a border province as smuggling port if player initiates black market
+      const borderProv = Object.values(state.provinces).find((p) => p.owner === buyer.id);
+      if (borderProv) borderProv.smugglingAllowed = true;
+    }
+  }
+  const baseUsd =
+    resource === 'oil'
+      ? state.globalOilPrice
+      : resource === 'gold'
+      ? 145
+      : resource === 'uranium'
+      ? 180
+      : resource === 'food'
+      ? state.globalFoodPrice
+      : 42;
+  state.contracts.push({
+    id: `tr_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    fromCountryId: fromId,
+    toCountryId: toId,
+    resource,
+    amountPerMonth,
+    pricePerUnitUsd: baseUsd,
+    barterResource: isBarter ? barterResource : undefined,
+    barterAmount: isBarter ? barterAmount : undefined,
+    expiresDay: state.day + years * 365,
+    isBlackMarket,
+  });
+  return {
+    ok: true,
+    msg: isBlackMarket
+      ? `Karaborsa kaçakçılık hattı kuruldu (${years} yıl).`
+      : `${years} yıllık ticaret anlaşması imzalandı.`,
+  };
+}
+
+export function generateAdvisorReport(state: GameState, countryId: string, lang: Language): AdvisorReport {
+  const c = state.countries[countryId];
+  if (!c) {
+    return { statusColor: 'emerald', headline: '', recommendations: [] };
+  }
+  const budget = computeMonthlyBudget(state, c);
+  const recs: AdvisorRecommendation[] = [];
+
+  let statusColor: 'emerald' | 'amber' | 'rose' = 'emerald';
+  let headline =
+    lang === 'tr'
+      ? `Bütçe Dengeli (+${budget.net.toLocaleString()} ${c.currencyCode}/ay). Enflasyon %${c.economy.inflation.toFixed(1)}.`
+      : `Budget Healthy (+${budget.net.toLocaleString()} ${c.currencyCode}/mo). Inflation ${c.economy.inflation.toFixed(1)}%.`;
+
+  if (budget.net < 0 || c.economy.inflation > 35 || c.economy.resources.food < 20) {
+    statusColor = budget.net < -1500 || c.economy.inflation > 80 || c.economy.resources.food <= 0 ? 'rose' : 'amber';
+    headline =
+      lang === 'tr'
+        ? `Mali Uyarı: Aylık fark ${budget.net.toLocaleString()} ${c.currencyCode}, Enflasyon %${c.economy.inflation.toFixed(1)}, Gıda ${c.economy.resources.food}.`
+        : `Fiscal Warning: Net ${budget.net.toLocaleString()} ${c.currencyCode}/mo, Inflation ${c.economy.inflation.toFixed(1)}%.`;
+  }
+
+  if (budget.net < 0 && c.economy.taxRate < 38) {
+    recs.push({
+      id: 'adv_tax',
+      label: lang === 'tr' ? 'Vergiyi %32 seviyesine çıkar' : 'Raise tax rate to 32%',
+      impact: lang === 'tr' ? 'Aylık geliri yaklaşık +%30 artırır' : '+30% monthly tax income',
+      apply: (st) => {
+        const tc = st.countries[countryId];
+        if (tc) tc.economy.taxRate = 32;
+      },
+    });
+  }
+
+  if (c.economy.inflation > 25 && c.economy.interestRate < 22) {
+    recs.push({
+      id: 'adv_rate',
+      label: lang === 'tr' ? 'Politika faizini %22 yap' : 'Raise interest rate to 22%',
+      impact: lang === 'tr' ? 'Enflasyon ateşini ve kur sıçramasını frenler' : 'Cools inflation & currency drop',
+      apply: (st) => {
+        const tc = st.countries[countryId];
+        if (tc) tc.economy.interestRate = 22;
+      },
+    });
+  }
+
+  if (c.economy.resources.food < 40) {
+    recs.push({
+      id: 'adv_farm',
+      label: lang === 'tr' ? 'Başkente Tarım Kompleksi kur' : 'Build Agro-Complex in Capital',
+      impact: lang === 'tr' ? 'Aylık +45 Yiyecek üretir (kıtlığı önler)' : '+45 Food/mo',
+      apply: (st) => {
+        const cap = Object.values(st.provinces).find((p) => p.owner === countryId && p.isCapital) ||
+          Object.values(st.provinces).find((p) => p.owner === countryId);
+        if (cap) constructBuilding(st, countryId, cap.id, 'farm');
+      },
+    });
+  }
+
+  if (recs.length < 3 && budget.net > 1200) {
+    recs.push({
+      id: 'adv_bank',
+      label: lang === 'tr' ? 'Ekonomik büyüme için Ulusal Banka inşa et' : 'Build National Bank',
+      impact: lang === 'tr' ? 'Aylık +650 kalıcı gelir' : '+650/mo permanent revenue',
+      apply: (st) => {
+        const cap = Object.values(st.provinces).find((p) => p.owner === countryId && p.isCapital) ||
+          Object.values(st.provinces).find((p) => p.owner === countryId);
+        if (cap) constructBuilding(st, countryId, cap.id, 'bank');
+      },
+    });
+  }
+
+  return {
+    statusColor,
+    headline,
+    recommendations: recs.slice(0, 3),
+  };
+}

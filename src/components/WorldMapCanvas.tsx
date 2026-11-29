@@ -1,0 +1,2387 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActiveBattle, ArmyUnit, GameState, MapMode, Province, UnitType } from '../types/game';
+import { WorldMapRaw } from '../engine/state';
+import { getProvinceController, isHostileController } from '../engine/military';
+
+export type EditLabelTarget =
+  | { kind: 'country'; id: string }
+  | { kind: 'province'; id: number }
+  | null;
+
+interface Props {
+  state: GameState;
+  mapData: WorldMapRaw;
+  mapMode: MapMode;
+  selectedProvinceId: number | null;
+  selectedCountryId: string | null;
+  selectedArmyIds: string[];
+  armyMoveTargetMode?: boolean;
+  armyInspectorOpen?: boolean;
+  sensitivity: number;
+  lowSpecMode: boolean;
+  focusProvinceRequest?: { id: number; seq: number } | null;
+  focusCountryRequest?: { iso3: string; seq: number } | null;
+  labelEditorActive?: boolean;
+  labelEditorFilter?: 'both' | 'countries' | 'provinces';
+  countryLabelOverrides?: Record<string, { x: number; y: number }>;
+  provinceLabelOverrides?: Record<number, { x: number; y: number }>;
+  selectedEditLabel?: EditLabelTarget;
+  onSelectProvince: (provinceId: number | null) => void;
+  onSelectCountry: (countryId: string | null) => void;
+  onSelectArmies: (armyIds: string[], armMoveMode?: boolean) => void;
+  onMoveArmyOrder: (armyId: string, targetProvinceId: number) => void;
+  onCancelArmyMoveTargetMode?: () => void;
+  onToggleArmyInspector?: () => void;
+  onOpenClashBattle?: (battleId: string) => void;
+  onSelectEditLabel?: (target: EditLabelTarget) => void;
+  onMoveEditLabel?: (target: NonNullable<EditLabelTarget>, x: number, y: number) => void;
+}
+
+// Provinces & terrain reliefs appear only when zoomed closely in
+const PROVINCE_DETAIL_ZOOM = 7.0;
+const MAX_MAP_ZOOM = 16;
+
+const RESOURCE_COLORS: Record<string, string> = {
+  oil: '#18181b',
+  gold: '#eab308',
+  silver: '#cbd5e1',
+  food: '#22c55e',
+  iron: '#64748b',
+  coal: '#334155',
+  timber: '#15803d',
+  uranium: '#84cc16',
+  lithium: '#06b6d4',
+  industry: '#3b82f6',
+};
+
+const TERRAIN_COLORS: Record<string, string> = {
+  plains: '#4d7c0f',
+  coastal: '#0284c7',
+  mountain: '#6b635b',
+  urban: '#6366f1',
+  forest: '#166534',
+  desert: '#d97706',
+};
+
+const RELIGION_COLORS: Record<string, string> = {
+  islam: '#10b981',
+  christianity: '#3b82f6',
+  hinduism: '#f97316',
+  buddhism: '#eab308',
+  judaism: '#06b6d4',
+  sikhism: '#f59e0b',
+  chinese_trad: '#ef4444',
+  shinto: '#ec4899',
+  african_trad: '#84cc16',
+  ethnic: '#a855f7',
+};
+
+type BBox = [number, number, number, number];
+
+function computeRingsBBox(rings: number[][][]): BBox {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return [minX, minY, maxX, maxY];
+}
+
+function computePolyBBox(poly: number[][]): BBox {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of poly) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return [minX, minY, maxX, maxY];
+}
+
+function pointInRing(px: number, py: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    const intersect =
+      yi > py !== yj > py &&
+      px < ((xj - xi) * (py - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInRings(px: number, py: number, rings: number[][][] | undefined): boolean {
+  if (!rings) return false;
+  for (const ring of rings) {
+    if (pointInRing(px, py, ring)) return true;
+  }
+  return false;
+}
+
+function splitAntimeridianRing(ring: number[][]): number[][][] {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const [x] of ring) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  }
+  if (maxX - minX <= 700) return [ring];
+  const east = ring.filter(([x]) => x >= 900);
+  const west = ring.filter(([x]) => x < 900);
+  const out: number[][][] = [];
+  if (east.length >= 3) out.push(east);
+  if (west.length >= 3) out.push(west);
+  return out.length > 0 ? out : [ring];
+}
+
+function computeRingArea(ring: number[][]): number {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return Math.abs(a * 0.5);
+}
+
+function distToRingEdges(px: number, py: number, ring: number[][]): number {
+  let minD2 = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[j];
+    const [bx, by] = ring[i];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+    if (d2 < minD2) minD2 = d2;
+  }
+  return Math.sqrt(minD2);
+}
+
+const occupationPatternCache = new Map<string, CanvasPattern | null>();
+
+function getOccupationPattern(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | null {
+  if (occupationPatternCache.has(color)) return occupationPatternCache.get(color) || null;
+  const off = document.createElement('canvas');
+  off.width = 10;
+  off.height = 10;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  octx.strokeStyle = color;
+  octx.globalAlpha = 0.65;
+  octx.lineWidth = 2.4;
+  octx.beginPath();
+  octx.moveTo(-2, 10);
+  octx.lineTo(10, -2);
+  octx.moveTo(0, 12);
+  octx.lineTo(12, 0);
+  octx.stroke();
+  const pat = ctx.createPattern(off, 'repeat');
+  occupationPatternCache.set(color, pat);
+  return pat;
+}
+
+function drawUnitTypeGlyph(
+  ctx: CanvasRenderingContext2D,
+  unitType: UnitType,
+  cx: number,
+  cy: number,
+  s: number
+) {
+  ctx.strokeStyle = '#f8fafc';
+  ctx.fillStyle = '#f8fafc';
+  ctx.lineWidth = Math.max(0.5, s * 0.2);
+
+  if (unitType === 'infantry') {
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy - s * 0.65);
+    ctx.lineTo(cx + s, cy + s * 0.65);
+    ctx.moveTo(cx + s, cy - s * 0.65);
+    ctx.lineTo(cx - s, cy + s * 0.65);
+    ctx.stroke();
+  } else if (unitType === 'armor') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, s * 1.05, s * 0.52, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (unitType === 'artillery') {
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (unitType === 'navy') {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - s * 0.75);
+    ctx.lineTo(cx, cy + s * 0.65);
+    ctx.moveTo(cx - s * 0.7, cy + s * 0.25);
+    ctx.quadraticCurveTo(cx, cy + s * 0.9, cx + s * 0.7, cy + s * 0.25);
+    ctx.stroke();
+  } else if (unitType === 'air' || unitType === 'paratrooper') {
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy - s * 0.3);
+    ctx.lineTo(cx, cy + s * 0.35);
+    ctx.lineTo(cx + s, cy - s * 0.3);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - s * 0.7);
+    ctx.lineTo(cx + s * 0.7, cy);
+    ctx.lineTo(cx, cy + s * 0.7);
+    ctx.lineTo(cx - s * 0.7, cy);
+    ctx.closePath();
+    ctx.stroke();
+  }
+}
+
+function drawRouteArrowhead(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  size: number,
+  color: string
+) {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - size * Math.cos(ang - 0.5), y2 - size * Math.sin(ang - 0.5));
+  ctx.lineTo(x2 - size * Math.cos(ang + 0.5), y2 - size * Math.sin(ang + 0.5));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function computeCountryLabelAnchor(
+  rings: number[][][],
+  provs: { cx: number; cy: number }[]
+): { center: [number, number]; labelW: number; labelR: number } {
+  let bestRing = rings[0];
+  let bestBBox: BBox = computePolyBBox(bestRing);
+  let bestScore = -1;
+
+  for (const r of rings) {
+    const bb = computePolyBBox(r);
+    const area = computeRingArea(r);
+    let provHits = 0;
+    for (const p of provs) {
+      if (p.cx >= bb[0] && p.cx <= bb[2] && p.cy >= bb[1] && p.cy <= bb[3] && pointInRing(p.cx, p.cy, r)) {
+        provHits++;
+      }
+    }
+    const score = (provHits > 0 ? 1e9 : 0) + area * (1 + provHits * 0.15);
+    if (score > bestScore) {
+      bestScore = score;
+      bestRing = r;
+      bestBBox = bb;
+    }
+  }
+
+  const [minX, minY, maxX, maxY] = bestBBox;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const stride = Math.max(1, Math.floor(bestRing.length / 180));
+  const simRing = stride > 1 ? bestRing.filter((_, idx) => idx % stride === 0) : bestRing;
+
+  let bestX = (minX + maxX) / 2;
+  let bestY = (minY + maxY) / 2;
+  let bestD = -1;
+  const N = 9;
+
+  for (let ix = 0; ix < N; ix++) {
+    for (let iy = 0; iy < N; iy++) {
+      const px = minX + (w * (ix + 0.5)) / N;
+      const py = minY + (h * (iy + 0.5)) / N;
+      if (!pointInRing(px, py, simRing)) continue;
+      const d = distToRingEdges(px, py, simRing);
+      if (d > bestD) {
+        bestD = d;
+        bestX = px;
+        bestY = py;
+      }
+    }
+  }
+
+  let stepX = w / N;
+  let stepY = h / N;
+  for (let iter = 0; iter < 2 && bestD >= 0; iter++) {
+    stepX *= 0.45;
+    stepY *= 0.45;
+    const cx = bestX;
+    const cy = bestY;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const px = cx + dx * stepX;
+        const py = cy + dy * stepY;
+        if (!pointInRing(px, py, simRing)) continue;
+        const d = distToRingEdges(px, py, simRing);
+        if (d > bestD) {
+          bestD = d;
+          bestX = px;
+          bestY = py;
+        }
+      }
+    }
+  }
+
+  if (bestD < 0) {
+    for (const p of provs) {
+      if (p.cx >= minX && p.cx <= maxX && p.cy >= minY && p.cy <= maxY && pointInRing(p.cx, p.cy, bestRing)) {
+        bestX = p.cx;
+        bestY = p.cy;
+        bestD = Math.min(w, h) * 0.25;
+        break;
+      }
+    }
+  }
+
+  return {
+    center: [bestX, bestY],
+    labelW: w,
+    labelR: Math.max(bestD, Math.min(w, h) * 0.18),
+  };
+}
+
+function drawMountainGlyph(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  showSnow: boolean
+) {
+  ctx.fillStyle = 'rgba(28, 25, 23, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size);
+  ctx.lineTo(cx - size * 1.15, cy + size * 0.55);
+  ctx.lineTo(cx, cy + size * 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(168, 162, 158, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size);
+  ctx.lineTo(cx + size * 1.15, cy + size * 0.55);
+  ctx.lineTo(cx, cy + size * 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+  ctx.lineWidth = size * 0.14;
+  ctx.beginPath();
+  ctx.moveTo(cx - size * 1.15, cy + size * 0.55);
+  ctx.lineTo(cx, cy - size);
+  ctx.lineTo(cx + size * 1.15, cy + size * 0.55);
+  ctx.stroke();
+
+  if (showSnow) {
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - size);
+    ctx.lineTo(cx - size * 0.42, cy - size * 0.35);
+    ctx.lineTo(cx, cy - size * 0.22);
+    ctx.lineTo(cx + size * 0.42, cy - size * 0.35);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+export const WorldMapCanvas: React.FC<Props> = ({
+  state,
+  mapData,
+  mapMode,
+  selectedProvinceId,
+  selectedCountryId,
+  selectedArmyIds,
+  armyMoveTargetMode = false,
+  armyInspectorOpen = false,
+  sensitivity,
+  lowSpecMode,
+  focusProvinceRequest,
+  focusCountryRequest,
+  labelEditorActive = false,
+  labelEditorFilter = 'both',
+  countryLabelOverrides,
+  provinceLabelOverrides,
+  selectedEditLabel,
+  onSelectProvince,
+  onSelectCountry,
+  onSelectArmies,
+  onMoveArmyOrder,
+  onCancelArmyMoveTargetMode,
+  onToggleArmyInspector,
+  onOpenClashBattle,
+  onSelectEditLabel,
+  onMoveEditLabel,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+
+  const [hoveredProv, setHoveredProv] = useState<Province | null>(null);
+  const hoveredProvRef = useRef<Province | null>(null);
+  const [boxSelect, setBoxSelect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [zoomLabel, setZoomLabel] = useState<{ zoom: number; detailOn: boolean }>({ zoom: 3.0, detailOn: false });
+  const [isDraggingLabel, setIsDraggingLabel] = useState(false);
+
+  const camRef = useRef({ x: 1100, y: 500, zoom: 3.0 });
+  const rafRef = useRef<number | null>(null);
+
+  const dragLabelRef = useRef<{
+    kind: 'country' | 'province';
+    id: string | number;
+    offsetX: number;
+    offsetY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const visibleLabelBoxesRef = useRef<
+    Array<
+      | { kind: 'country'; id: string; x: number; y: number; hw: number; hh: number }
+      | { kind: 'province'; id: number; x: number; y: number; hw: number; hh: number }
+    >
+  >([]);
+
+  const visibleArmyBoxesRef = useRef<
+    Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
+  >([]);
+
+  const visibleArmyDetailBoxesRef = useRef<
+    Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
+  >([]);
+
+  const visibleBattleBoxesRef = useRef<
+    Array<{ battleId: string; provId: number; x: number; y: number; hw: number; hh: number }>
+  >([]);
+
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    camX: number;
+    camY: number;
+    shift: boolean;
+  }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    camX: 0,
+    camY: 0,
+    shift: false,
+  });
+  const pinchDistRef = useRef<number | null>(null);
+
+  // Build Path2D, BBox & Pole-of-Inaccessibility label anchors ONCE per map load (never rebuilt on game day ticks!)
+  const vectorCache = useMemo(() => {
+    const provGeo: Record<number, { path: Path2D; bbox: BBox }> = {};
+    const provIdsByCore: Record<string, number[]> = {};
+    const provPtsByCore: Record<string, { cx: number; cy: number }[]> = {};
+    const capitalIds: number[] = [];
+    const straitIds: number[] = [];
+    const damIds: number[] = [];
+
+    for (const p of mapData.provinces) {
+      if (!provIdsByCore[p.core]) {
+        provIdsByCore[p.core] = [];
+        provPtsByCore[p.core] = [];
+      }
+      provIdsByCore[p.core].push(p.id);
+      provPtsByCore[p.core].push({ cx: p.cx, cy: p.cy });
+      if (p.isCapital) capitalIds.push(p.id);
+      if (p.strait) straitIds.push(p.id);
+      if (p.riverRole) damIds.push(p.id);
+
+      const provRings = p.polys && p.polys.length > 0 ? p.polys : [p.poly];
+      const path = new Path2D();
+      for (const ring of provRings) {
+        ring.forEach(([x, y], idx) => {
+          if (idx === 0) path.moveTo(x, y);
+          else path.lineTo(x, y);
+        });
+        path.closePath();
+      }
+      provGeo[p.id] = { path, bbox: computeRingsBBox(provRings) };
+    }
+
+    const r2 = (n: number) => Math.round(n * 100);
+    const provMeshByCore: Record<string, Path2D> = {};
+    for (const [iso3, pids] of Object.entries(provIdsByCore)) {
+      const edgeMap = new Map<string, { ax: number; ay: number; bx: number; by: number; count: number }>();
+      for (const pid of pids) {
+        const p = mapData.provinces.find((pr) => pr.id === pid);
+        if (!p) continue;
+        const provRings = p.polys && p.polys.length > 0 ? p.polys : [p.poly];
+        for (const ring of provRings) {
+          for (let i = 0; i < ring.length; i++) {
+            const a = ring[i];
+            const b = ring[(i + 1) % ring.length];
+            const ka = `${r2(a[0])},${r2(a[1])}`;
+            const kb = `${r2(b[0])},${r2(b[1])}`;
+            if (ka === kb) continue;
+            const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+            const existing = edgeMap.get(key);
+            if (existing) {
+              existing.count += 1;
+            } else {
+              edgeMap.set(key, { ax: a[0], ay: a[1], bx: b[0], by: b[1], count: 1 });
+            }
+          }
+        }
+      }
+      const meshPath = new Path2D();
+      for (const e of edgeMap.values()) {
+        if (e.count >= 2) {
+          meshPath.moveTo(e.ax, e.ay);
+          meshPath.lineTo(e.bx, e.by);
+        }
+      }
+      provMeshByCore[iso3] = meshPath;
+    }
+
+    const countryEntries: {
+      iso3: string;
+      path: Path2D;
+      provMeshPath: Path2D;
+      bbox: BBox;
+      center: [number, number];
+      autoCenter: [number, number];
+      labelW: number;
+      labelR: number;
+      rings: number[][][];
+    }[] = [];
+    const countryGeo: Record<
+      string,
+      {
+        path: Path2D;
+        provMeshPath: Path2D;
+        bbox: BBox;
+        center: [number, number];
+        autoCenter: [number, number];
+        labelW: number;
+        labelR: number;
+        rings: number[][][];
+      }
+    > = {};
+
+    for (const [iso3, rawRings] of Object.entries(mapData.countryPolygons)) {
+      const rings: number[][][] = [];
+      for (const rr of rawRings) {
+        for (const sr of splitAntimeridianRing(rr)) {
+          rings.push(sr);
+        }
+      }
+      const path = new Path2D();
+      for (const ring of rings) {
+        ring.forEach(([x, y], idx) => {
+          if (idx === 0) path.moveTo(x, y);
+          else path.lineTo(x, y);
+        });
+        path.closePath();
+      }
+      const bbox = computeRingsBBox(rings);
+      const anchor = computeCountryLabelAnchor(rings, provPtsByCore[iso3] || []);
+      const meta = mapData.countries.find((mc) => mc.iso3 === iso3);
+      const entry = {
+        iso3,
+        path,
+        provMeshPath: provMeshByCore[iso3] || new Path2D(),
+        bbox,
+        center: [meta?.labelX ?? anchor.center[0], meta?.labelY ?? anchor.center[1]] as [number, number],
+        autoCenter: anchor.center,
+        labelW: anchor.labelW,
+        labelR: anchor.labelR,
+        rings,
+      };
+      countryGeo[iso3] = entry;
+      countryEntries.push(entry);
+    }
+
+    return { countryGeo, countryEntries, provGeo, provIdsByCore, capitalIds, straitIds, damIds };
+  }, [mapData]);
+
+  // Precompute per-country overview fill & occupied provinces for zero-lag zoomed-out view
+  const countryRenderSummary = useMemo(() => {
+    const occupiedByCore: Record<string, Province[]> = {};
+    const dominantFillByCore: Record<string, string> = {};
+    const playerC = state.countries[state.playerCountryId];
+
+    for (const [iso3, pids] of Object.entries(vectorCache.provIdsByCore)) {
+      const occ: Province[] = [];
+      let sumLoyalty = 0;
+      let count = 0;
+      const c = state.countries[iso3];
+
+      for (const pid of pids) {
+        const p = state.provinces[pid];
+        if (!p) continue;
+        count++;
+        sumLoyalty += p.loyalty;
+        if (p.owner !== iso3 || Boolean(p.occupiedBy)) occ.push(p);
+      }
+      if (occ.length > 0) occupiedByCore[iso3] = occ;
+
+      // Fast country fill when zoomed out (< PROVINCE_DETAIL_ZOOM)
+      if (mapMode === 'political') {
+        dominantFillByCore[iso3] = c?.color || '#475569';
+      } else if (mapMode === 'war') {
+        if (iso3 === state.playerCountryId) dominantFillByCore[iso3] = '#2563eb';
+        else {
+          const rel = playerC?.relations[iso3];
+          dominantFillByCore[iso3] = rel?.atWar
+            ? '#dc2626'
+            : (rel?.allianceUntilDay || 0) > state.day
+            ? '#10b981'
+            : '#334155';
+        }
+      } else if (mapMode === 'alliances') {
+        if (iso3 === state.playerCountryId) dominantFillByCore[iso3] = '#f59e0b';
+        else {
+          const rel = playerC?.relations[iso3];
+          dominantFillByCore[iso3] =
+            (rel?.allianceUntilDay || 0) > state.day
+              ? '#22c55e'
+              : (rel?.nonAggressionUntilDay || 0) > state.day
+              ? '#06b6d4'
+              : rel && rel.score < -30
+              ? '#ef4444'
+              : '#334155';
+        }
+      } else if (mapMode === 'loyalty') {
+        const avg = count > 0 ? sumLoyalty / count : 70;
+        dominantFillByCore[iso3] = avg >= 75 ? '#16a34a' : avg >= 50 ? '#ca8a04' : avg >= 30 ? '#ea580c' : '#dc2626';
+      } else if (mapMode === 'religion') {
+        dominantFillByCore[iso3] = RELIGION_COLORS[c?.religionId || 'islam'] || '#64748b';
+      } else if (mapMode === 'factions') {
+        dominantFillByCore[iso3] = '#1e293b';
+      } else if (mapMode === 'resources' || mapMode === 'terrain') {
+        const counts: Record<string, number> = {};
+        let bestKey = '';
+        let bestCount = -1;
+        for (const pid of pids) {
+          const p = state.provinces[pid];
+          if (!p) continue;
+          const k = mapMode === 'resources' ? p.resource : p.terrain;
+          counts[k] = (counts[k] || 0) + 1;
+          if (counts[k] > bestCount) {
+            bestCount = counts[k];
+            bestKey = k;
+          }
+        }
+        dominantFillByCore[iso3] =
+          mapMode === 'resources'
+            ? RESOURCE_COLORS[bestKey] || '#64748b'
+            : TERRAIN_COLORS[bestKey] || '#64748b';
+      } else {
+        dominantFillByCore[iso3] = c?.color || '#475569';
+      }
+    }
+
+    return { occupiedByCore, dominantFillByCore };
+  }, [vectorCache, state.provinces, state.countries, state.playerCountryId, state.day, mapMode]);
+
+  const getProvinceFill = useCallback(
+    (p: Province): string => {
+      const ownerC = state.countries[p.owner];
+      const playerC = state.countries[state.playerCountryId];
+
+      if (mapMode === 'political') return ownerC?.color || '#475569';
+      if (mapMode === 'war') {
+        if (p.owner === state.playerCountryId) return '#2563eb';
+        const rel = playerC?.relations[p.owner];
+        if (rel?.atWar) return '#dc2626';
+        if ((rel?.allianceUntilDay || 0) > state.day) return '#10b981';
+        if (p.owner.startsWith('REB_')) return '#f97316';
+        return '#334155';
+      }
+      if (mapMode === 'resources') return RESOURCE_COLORS[p.resource] || '#64748b';
+      if (mapMode === 'loyalty') {
+        if (p.loyalty >= 75) return '#16a34a';
+        if (p.loyalty >= 50) return '#ca8a04';
+        if (p.loyalty >= 30) return '#ea580c';
+        return '#dc2626';
+      }
+      if (mapMode === 'alliances') {
+        if (p.owner === state.playerCountryId) return '#f59e0b';
+        const rel = playerC?.relations[p.owner];
+        if ((rel?.allianceUntilDay || 0) > state.day) return '#22c55e';
+        if ((rel?.nonAggressionUntilDay || 0) > state.day) return '#06b6d4';
+        if (rel && rel.score < -30) return '#ef4444';
+        return '#334155';
+      }
+      if (mapMode === 'terrain') return TERRAIN_COLORS[p.terrain] || '#64748b';
+      if (mapMode === 'religion') return RELIGION_COLORS[p.religionId || ownerC?.religionId || 'islam'] || '#64748b';
+      if (mapMode === 'factions') {
+        const fac = ownerC?.factions.find((f) => f.strongholdProvinces.includes(p.id));
+        if (fac) {
+          return fac.archetype === 'religious'
+            ? '#10b981'
+            : fac.archetype === 'bureaucracy'
+            ? '#3b82f6'
+            : fac.archetype === 'union'
+            ? '#f59e0b'
+            : '#ef4444';
+        }
+        return '#1e293b';
+      }
+      return ownerC?.color || '#475569';
+    },
+    [mapMode, state.countries, state.day, state.playerCountryId]
+  );
+
+  // Latest render snapshot ref so rAF never triggers React re-renders during drag/zoom
+  const renderRef = useRef({
+    state,
+    mapData,
+    mapMode,
+    selectedProvinceId,
+    selectedCountryId,
+    selectedArmyIds,
+    armyInspectorOpen,
+    lowSpecMode,
+    boxSelect,
+    vectorCache,
+    countryRenderSummary,
+    getProvinceFill,
+    labelEditorActive,
+    labelEditorFilter,
+    countryLabelOverrides,
+    provinceLabelOverrides,
+    selectedEditLabel,
+  });
+  renderRef.current = {
+    state,
+    mapData,
+    mapMode,
+    selectedProvinceId,
+    selectedCountryId,
+    selectedArmyIds,
+    armyInspectorOpen,
+    lowSpecMode,
+    boxSelect,
+    vectorCache,
+    countryRenderSummary,
+    getProvinceFill,
+    labelEditorActive,
+    labelEditorFilter,
+    countryLabelOverrides,
+    provinceLabelOverrides,
+    selectedEditLabel,
+  };
+
+  const drawNow = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const {
+      state: curState,
+      mapData: curMap,
+      mapMode: curMode,
+      selectedProvinceId: selId,
+      selectedCountryId: selCountryId,
+      selectedArmyIds: selArmies,
+      armyInspectorOpen: inspectorOpen,
+      lowSpecMode: lowSpec,
+      boxSelect: curBox,
+      vectorCache: vc,
+      countryRenderSummary: summary,
+      getProvinceFill: provFill,
+      labelEditorActive: edActive,
+      labelEditorFilter: edFilter,
+      countryLabelOverrides: edCountryOv,
+      provinceLabelOverrides: edProvOv,
+      selectedEditLabel: edSelected,
+    } = renderRef.current;
+
+    const dpr = lowSpec ? 1 : Math.min(window.devicePixelRatio || 1, 2.25);
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(300, Math.floor(rect.width * dpr));
+    const ch = Math.max(200, Math.floor(rect.height * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+
+    ctx.fillStyle = '#071324';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const { x: camX, y: camY, zoom } = camRef.current;
+    const scale = zoom * (cw / 1600);
+    const showProvinces = zoom >= PROVINCE_DETAIL_ZOOM;
+    const showProvinceBorders = zoom >= PROVINCE_DETAIL_ZOOM;
+
+    const halfW = cw / 2 / scale;
+    const halfH = ch / 2 / scale;
+    const vMinX = camX - halfW - 15;
+    const vMaxX = camX + halfW + 15;
+    const vMinY = camY - halfH - 15;
+    const vMaxY = camY + halfH + 15;
+
+    ctx.save();
+    ctx.translate(cw / 2, ch / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-camX, -camY);
+
+    // Subtle cartographic grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.lineWidth = 0.8 / scale;
+    for (let x = 0; x <= curMap.width; x += 140) {
+      if (x < vMinX || x > vMaxX) continue;
+      ctx.beginPath();
+      ctx.moveTo(x, Math.max(0, vMinY));
+      ctx.lineTo(x, Math.min(curMap.height, vMaxY));
+      ctx.stroke();
+    }
+    for (let y = 0; y <= curMap.height; y += 110) {
+      if (y < vMinY || y > vMaxY) continue;
+      ctx.beginPath();
+      ctx.moveTo(Math.max(0, vMinX), y);
+      ctx.lineTo(Math.min(curMap.width, vMaxX), y);
+      ctx.stroke();
+    }
+
+    const px = (cssPx: number) => (cssPx * dpr) / scale;
+    const provBorderWidth = px(0.42);
+    const coastBorderWidth = px(0.65);
+    const hov = hoveredProvRef.current;
+
+    const warringCountries = new Set<string>();
+    const playerEnemies = new Set<string>();
+    for (const w of Object.values(curState.wars)) {
+      for (const id of [...w.attackers, ...w.defenders]) warringCountries.add(id);
+      if (w.attackers.includes(curState.playerCountryId)) {
+        for (const dId of w.defenders) playerEnemies.add(dId);
+      } else if (w.defenders.includes(curState.playerCountryId)) {
+        for (const aId of w.attackers) playerEnemies.add(aId);
+      }
+    }
+
+    const drawOccupiedVisual = (p: Province, pPath: Path2D) => {
+      if (!p.occupiedBy || p.occupiedBy === p.owner) return;
+      const occColor = curState.countries[p.occupiedBy]?.color || '#ef4444';
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = occColor;
+      ctx.fill(pPath);
+      ctx.restore();
+
+      const pat = getOccupationPattern(ctx, occColor);
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fill(pPath);
+      }
+
+      // Crisp dashed outer border in occupier's color to mark temporary military occupation
+      ctx.save();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.lineWidth = px(0.95);
+      ctx.stroke(pPath);
+
+      ctx.strokeStyle = occColor;
+      ctx.lineWidth = px(0.75);
+      ctx.setLineDash([px(3.5), px(2.2)]);
+      ctx.stroke(pPath);
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+
+    if (!showProvinces) {
+      // FAST WORLD OVERVIEW MODE (< 7.0x): Render 195 country polygons directly
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+
+        ctx.fillStyle = summary.dominantFillByCore[cGeo.iso3] || '#475569';
+        ctx.fill(cGeo.path);
+
+        // Draw permanently annexed or currently occupied provinces cleanly
+        const occ = summary.occupiedByCore[cGeo.iso3];
+        if (occ && occ.length > 0) {
+          ctx.save();
+          ctx.clip(cGeo.path);
+          for (const p of occ) {
+            const pGeo = vc.provGeo[p.id];
+            if (!pGeo) continue;
+            ctx.fillStyle = provFill(p);
+            ctx.fill(pGeo.path);
+            drawOccupiedVisual(p, pGeo.path);
+          }
+          ctx.restore();
+        }
+
+        const isAtWar = warringCountries.has(cGeo.iso3);
+        const isMyEnemy = playerEnemies.has(cGeo.iso3);
+        ctx.strokeStyle = isMyEnemy
+          ? '#ef4444'
+          : isAtWar
+          ? 'rgba(239, 68, 68, 0.82)'
+          : 'rgba(241, 245, 249, 0.42)';
+        ctx.lineWidth = isAtWar ? px(1.05) : coastBorderWidth;
+        ctx.stroke(cGeo.path);
+      }
+
+      // Highlight selected country when viewing country borders (< 7.0x)
+      if (selCountryId) {
+        const cGeoSel = vc.countryGeo[selCountryId];
+        if (cGeoSel) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+          ctx.fill(cGeoSel.path);
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = px(1.15);
+          ctx.stroke(cGeoSel.path);
+        }
+      }
+
+      // Highlight hovered country border subtly when zoomed out
+      if (hov && hov.owner !== selCountryId) {
+        const cGeoHov = vc.countryGeo[hov.owner];
+        if (cGeoHov) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+          ctx.lineWidth = px(0.85);
+          ctx.stroke(cGeoHov.path);
+        }
+      }
+
+      // Highlight selected province if one was already picked before zooming out
+      if (selId !== null && curState.provinces[selId]) {
+        const sp = curState.provinces[selId];
+        const cGeo = vc.countryGeo[sp.core];
+        const pGeo = vc.provGeo[selId];
+        if (cGeo && pGeo) {
+          ctx.save();
+          ctx.clip(cGeo.path);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
+          ctx.fill(pGeo.path);
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = px(0.95);
+          ctx.stroke(pGeo.path);
+          ctx.restore();
+        }
+      }
+    } else {
+      // CLOSE-UP DETAIL MODE (zoom >= 7.0x): Render visible provinces + deduplicated hairline borders
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+
+        const pids = vc.provIdsByCore[cGeo.iso3] || [];
+
+        ctx.save();
+        ctx.clip(cGeo.path);
+
+        for (const pid of pids) {
+          const p = curState.provinces[pid];
+          const pGeo = vc.provGeo[pid];
+          if (!p || !pGeo) continue;
+          const [px1, py1, px2, py2] = pGeo.bbox;
+          if (px2 < vMinX || px1 > vMaxX || py2 < vMinY || py1 > vMaxY) continue;
+
+          ctx.fillStyle = provFill(p);
+          ctx.fill(pGeo.path);
+
+          drawOccupiedVisual(p, pGeo.path);
+
+          if (hov?.id === p.id) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+            ctx.fill(pGeo.path);
+          }
+
+          if (selId === p.id) {
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.3)';
+            ctx.fill(pGeo.path);
+          }
+
+          // Topographic Mountain Peaks & Ridges (when zoomed closely or terrain mode)
+          if (p.terrain === 'mountain' && (zoom >= PROVINCE_DETAIL_ZOOM || curMode === 'terrain')) {
+            const glyphSize = Math.max(1.4, Math.min(4.2, 7.5 / Math.max(1.2, Math.sqrt(zoom))));
+            drawMountainGlyph(ctx, p.cx, p.cy, glyphSize, true);
+            if (zoom >= PROVINCE_DETAIL_ZOOM) {
+              drawMountainGlyph(ctx, p.cx - glyphSize * 1.1, p.cy + glyphSize * 0.45, glyphSize * 0.72, false);
+              drawMountainGlyph(ctx, p.cx + glyphSize * 1.15, p.cy + glyphSize * 0.35, glyphSize * 0.75, false);
+            }
+          } else if (curMode === 'terrain' && p.terrain === 'forest' && zoom >= PROVINCE_DETAIL_ZOOM) {
+            const ts = Math.max(1.1, 4.2 / Math.sqrt(zoom));
+            ctx.fillStyle = 'rgba(20, 83, 45, 0.7)';
+            ctx.beginPath();
+            ctx.moveTo(p.cx, p.cy - ts);
+            ctx.lineTo(p.cx - ts * 0.7, p.cy + ts * 0.6);
+            ctx.lineTo(p.cx + ts * 0.7, p.cy + ts * 0.6);
+            ctx.closePath();
+            ctx.fill();
+          } else if (curMode === 'terrain' && p.terrain === 'desert' && zoom >= PROVINCE_DETAIL_ZOOM) {
+            ctx.strokeStyle = 'rgba(120, 53, 15, 0.45)';
+            ctx.lineWidth = 0.7 / Math.sqrt(zoom);
+            ctx.beginPath();
+            ctx.moveTo(p.cx - 3, p.cy);
+            ctx.quadraticCurveTo(p.cx, p.cy - 1.5, p.cx + 3, p.cy);
+            ctx.stroke();
+          }
+        }
+
+        // Draw deduplicated interior province hairline borders ONCE (zero double-stroke!)
+        if (showProvinceBorders) {
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+          ctx.lineWidth = provBorderWidth;
+          ctx.stroke(cGeo.provMeshPath);
+
+          if (hov && hov.core === cGeo.iso3) {
+            const hGeo = vc.provGeo[hov.id];
+            if (hGeo) {
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+              ctx.lineWidth = px(0.75);
+              ctx.stroke(hGeo.path);
+            }
+          }
+        }
+
+        if (selId !== null && curState.provinces[selId]?.core === cGeo.iso3) {
+          const sGeo = vc.provGeo[selId];
+          if (sGeo) {
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = px(1.0);
+            ctx.stroke(sGeo.path);
+          }
+        }
+
+        ctx.restore();
+
+        const isAtWar = warringCountries.has(cGeo.iso3);
+        const isMyEnemy = playerEnemies.has(cGeo.iso3);
+        ctx.strokeStyle = isMyEnemy
+          ? '#ef4444'
+          : isAtWar
+          ? 'rgba(239, 68, 68, 0.82)'
+          : 'rgba(241, 245, 249, 0.45)';
+        ctx.lineWidth = isAtWar ? px(1.05) : coastBorderWidth;
+        ctx.stroke(cGeo.path);
+      }
+    }
+
+    // 1b. Highlight provinces containing selected armies (clipped strictly inside owner core path)
+    const selArmyProvIds = new Set<number>();
+    for (const aId of selArmies) {
+      const a = curState.armies[aId];
+      if (a) selArmyProvIds.add(a.provinceId);
+    }
+    for (const pid of selArmyProvIds) {
+      const p = curState.provinces[pid];
+      const pGeo = vc.provGeo[pid];
+      const cGeo = p ? vc.countryGeo[p.core] : undefined;
+      if (!pGeo) continue;
+      ctx.save();
+      if (cGeo) ctx.clip(cGeo.path);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.fill(pGeo.path);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = px(1.0);
+      ctx.stroke(pGeo.path);
+      ctx.restore();
+    }
+
+    // 1c. Active War Frontline Frontier Markers
+    if (warringCountries.size > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = px(0.95);
+      ctx.setLineDash([px(3.2), px(2.0)]);
+      for (const p of Object.values(curState.provinces)) {
+        if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+        const cA = getProvinceController(p);
+        if (!warringCountries.has(cA)) continue;
+        for (const nId of p.neighbors) {
+          if (nId <= p.id) continue;
+          const np = curState.provinces[nId];
+          if (!np) continue;
+          const cB = getProvinceController(np);
+          if (!isHostileController(curState, cA, cB)) continue;
+          const mx = (p.cx + np.cx) / 2;
+          const my = (p.cy + np.cy) / 2;
+          const dx = np.cx - p.cx;
+          const dy = np.cy - p.cy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const perpX = (-dy / len) * Math.min(7, len * 0.42);
+          const perpY = (dx / len) * Math.min(7, len * 0.42);
+          ctx.beginPath();
+          ctx.moveTo(mx - perpX, my - perpY);
+          ctx.lineTo(mx + perpX, my + perpY);
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. Country Names (Always clear) + Pressed/Hovered/Editor Province Labels
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const nextEditBoxes: Array<
+      | { kind: 'country'; id: string; x: number; y: number; hw: number; hh: number }
+      | { kind: 'province'; id: number; x: number; y: number; hw: number; hh: number }
+    > = [];
+
+    if (zoom >= 0.85) {
+      const countryAlpha = edActive
+        ? edFilter === 'provinces'
+          ? 0.25
+          : 0.94
+        : zoom >= PROVINCE_DETAIL_ZOOM
+        ? 0.34
+        : 0.88;
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        const ov = edCountryOv?.[cGeo.iso3];
+        const lx = ov ? ov.x : cGeo.center[0];
+        const ly = ov ? ov.y : cGeo.center[1];
+        const inView =
+          (bx2 >= vMinX && bx1 <= vMaxX && by2 >= vMinY && by1 <= vMaxY) ||
+          (lx >= vMinX && lx <= vMaxX && ly >= vMinY && ly <= vMaxY);
+        if (!inView) continue;
+        if (cGeo.labelW * scale < 28 && !ov) continue;
+        const c = curState.countries[cGeo.iso3];
+        if (!c) continue;
+
+        const rawLabel = (c.customName || c.nameTR).toUpperCase();
+        const baseSize = Math.max(2.6, Math.min(11, cGeo.labelW * 0.13));
+        const maxWidthAllowed = Math.max(cGeo.labelW * 0.86, cGeo.labelR * 3.0);
+        ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
+        const measured = ctx.measureText(rawLabel).width;
+        const fontSize =
+          measured > maxWidthAllowed && measured > 0
+            ? Math.max(2.1, baseSize * (maxWidthAllowed / measured))
+            : baseSize;
+        if (fontSize * scale < 5.2 && !edActive) continue;
+
+        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+        const textW = ctx.measureText(rawLabel).width;
+
+        if (edActive && edFilter !== 'provinces') {
+          const isEdSel = edSelected?.kind === 'country' && edSelected.id === cGeo.iso3;
+          const hasCustom = Boolean(ov || Math.hypot(lx - cGeo.autoCenter[0], ly - cGeo.autoCenter[1]) > 0.5);
+          if (hasCustom) {
+            ctx.save();
+            ctx.strokeStyle = isEdSel ? 'rgba(251, 191, 36, 0.7)' : 'rgba(56, 189, 248, 0.55)';
+            ctx.lineWidth = 0.8 / scale;
+            ctx.setLineDash([3 / scale, 2.5 / scale]);
+            ctx.beginPath();
+            ctx.moveTo(cGeo.autoCenter[0], cGeo.autoCenter[1]);
+            ctx.lineTo(lx, ly);
+            ctx.stroke();
+            ctx.restore();
+          }
+          const padX = Math.max(2.2 / scale, fontSize * 0.35);
+          const padY = Math.max(1.8 / scale, fontSize * 0.35);
+          const boxW = textW + padX * 2;
+          const boxH = fontSize + padY * 2;
+          ctx.fillStyle = isEdSel ? 'rgba(245, 158, 11, 0.25)' : 'rgba(15, 23, 42, 0.55)';
+          ctx.strokeStyle = isEdSel ? '#fbbf24' : hasCustom ? '#38bdf8' : 'rgba(248, 250, 252, 0.45)';
+          ctx.lineWidth = (isEdSel ? 1.8 : 1) / scale;
+          ctx.beginPath();
+          ctx.roundRect(lx - boxW / 2, ly - boxH / 2, boxW, boxH, 2 / scale);
+          ctx.fill();
+          ctx.stroke();
+          nextEditBoxes.push({ kind: 'country', id: cGeo.iso3, x: lx, y: ly, hw: boxW / 2, hh: boxH / 2 });
+        }
+
+        ctx.fillStyle = `rgba(15, 23, 42, ${countryAlpha * 0.88})`;
+        ctx.fillText(rawLabel, lx + 0.4 / scale, ly + 0.4 / scale);
+        ctx.fillStyle =
+          edActive && edSelected?.kind === 'country' && edSelected.id === cGeo.iso3
+            ? '#fde047'
+            : `rgba(248, 250, 252, ${countryAlpha})`;
+        ctx.fillText(rawLabel, lx, ly);
+      }
+    }
+
+    if (edActive && edFilter !== 'countries' && zoom >= 2.6) {
+      // Show all visible province labels in viewport for drag-and-drop editing
+      let renderedCount = 0;
+      for (const p of Object.values(curState.provinces)) {
+        const ov = edProvOv?.[p.id];
+        const lx = ov ? ov.x : p.labelX ?? p.cx;
+        const ly = ov ? ov.y : p.labelY ?? p.cy;
+        if (lx < vMinX || lx > vMaxX || ly < vMinY || ly > vMaxY) continue;
+        if (renderedCount++ > 220) break;
+
+        const isEdSel = edSelected?.kind === 'province' && edSelected.id === p.id;
+        const hasCustom = Boolean(ov || (p.labelX !== undefined && Math.hypot(lx - p.cx, ly - p.cy) > 0.5));
+        const tagFont = Math.max(2.2, Math.min(6.8, 10.5 / scale));
+        ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
+        const label = `${p.isCapital ? '★ ' : ''}${p.name}`;
+        const textW = ctx.measureText(label).width;
+        const padX = tagFont * 0.45;
+        const boxW = textW + padX * 2;
+        const boxH = tagFont * 1.5;
+
+        if (hasCustom) {
+          ctx.save();
+          ctx.strokeStyle = isEdSel ? 'rgba(251, 191, 36, 0.85)' : 'rgba(56, 189, 248, 0.7)';
+          ctx.lineWidth = 0.8 / scale;
+          ctx.setLineDash([2.5 / scale, 2 / scale]);
+          ctx.beginPath();
+          ctx.moveTo(p.cx, p.cy);
+          ctx.lineTo(lx, ly);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = isEdSel ? 'rgba(30, 27, 15, 0.96)' : 'rgba(15, 23, 42, 0.88)';
+        ctx.strokeStyle = isEdSel ? '#fbbf24' : hasCustom ? '#38bdf8' : 'rgba(148, 163, 184, 0.75)';
+        ctx.lineWidth = (isEdSel ? 1.6 : 0.9) / scale;
+        ctx.beginPath();
+        ctx.roundRect(lx - boxW / 2, ly - boxH / 2, boxW, boxH, tagFont * 0.3);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isEdSel ? '#fde047' : hasCustom ? '#7dd3fc' : '#f1f5f9';
+        ctx.fillText(label, lx, ly);
+
+        nextEditBoxes.push({ kind: 'province', id: p.id, x: lx, y: ly, hw: boxW / 2, hh: boxH / 2 });
+      }
+    } else {
+      const taggedProvs: { prov: Province; isSelected: boolean }[] = [];
+      if (selId !== null && curState.provinces[selId]) {
+        taggedProvs.push({ prov: curState.provinces[selId], isSelected: true });
+      }
+      if (hov && hov.id !== selId && zoom >= PROVINCE_DETAIL_ZOOM) {
+        taggedProvs.push({ prov: hov, isSelected: false });
+      }
+
+      for (const { prov, isSelected } of taggedProvs) {
+        const tagFont = Math.max(2.6, Math.min(8, 12.5 / scale));
+        ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
+        const label = `${prov.isCapital ? '★ ' : ''}${prov.name}`;
+        const textW = ctx.measureText(label).width;
+        const padX = tagFont * 0.55;
+        const boxW = textW + padX * 2;
+        const boxH = tagFont * 1.65;
+        const ov = edProvOv?.[prov.id];
+        const hasCustomPos = Boolean(ov || (prov.labelX !== undefined && prov.labelY !== undefined));
+        const tx = ov ? ov.x : prov.labelX ?? prov.cx;
+        const ty = hasCustomPos ? (ov ? ov.y : prov.labelY!) : prov.cy - tagFont * 1.45;
+        const rx = tx - boxW / 2;
+        const ry = ty - boxH / 2;
+
+        ctx.fillStyle = isSelected ? 'rgba(15, 23, 42, 0.94)' : 'rgba(15, 23, 42, 0.86)';
+        ctx.strokeStyle = isSelected ? '#fbbf24' : 'rgba(226, 232, 240, 0.85)';
+        ctx.lineWidth = (isSelected ? 1.5 : 1) / scale;
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, boxW, boxH, tagFont * 0.35);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isSelected ? '#fde047' : '#f8fafc';
+        ctx.fillText(label, tx, ty);
+      }
+    }
+    visibleLabelBoxesRef.current = nextEditBoxes;
+
+    // 3. Cached Capital Palaces, Straits & River Dams (fast — ~200 items max!)
+    if (zoom >= 1.15) {
+      for (const pid of vc.capitalIds) {
+        const p = curState.provinces[pid];
+        if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+        const isPlayerCap = p.owner === curState.playerCountryId;
+        const isOccupied = Boolean(p.occupiedBy);
+        const ownerCountry = curState.countries[p.owner];
+        const sz = zoom >= PROVINCE_DETAIL_ZOOM ? 1.18 : zoom >= 2.5 ? 0.96 : 0.76;
+        const u = sz / scale;
+        const px = p.cx;
+        const py = p.cy;
+
+        ctx.save();
+        // Ground shadow
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + 3.2 * u, 8.2 * u, 2.2 * u, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const wallFill = isPlayerCap ? '#fef3c7' : '#f1f5f9';
+        const wingFill = isPlayerCap ? '#fde68a' : '#cbd5e1';
+        const domeFill = isOccupied ? '#ef4444' : isPlayerCap ? '#f59e0b' : '#fbbf24';
+        const outline = '#0f172a';
+        ctx.lineWidth = Math.max(0.75 / scale, 0.7 * u);
+        ctx.strokeStyle = outline;
+
+        // Stepped marble plinth
+        ctx.fillStyle = wingFill;
+        ctx.fillRect(px - 7.2 * u, py + 0.8 * u, 14.4 * u, 2.1 * u);
+        ctx.strokeRect(px - 7.2 * u, py + 0.8 * u, 14.4 * u, 2.1 * u);
+
+        // Left & right palace colonnade wings
+        ctx.fillStyle = wingFill;
+        ctx.fillRect(px - 6.4 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
+        ctx.strokeRect(px - 6.4 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
+        ctx.fillRect(px + 2.8 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
+        ctx.strokeRect(px + 2.8 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
+
+        // Wing windows
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(px - 5.4 * u, py - 1.6 * u, 1.1 * u, 1.5 * u);
+        ctx.fillRect(px + 4.3 * u, py - 1.6 * u, 1.1 * u, 1.5 * u);
+
+        // Grand central hall & pediment
+        ctx.fillStyle = wallFill;
+        ctx.fillRect(px - 3.2 * u, py - 4.4 * u, 6.4 * u, 5.2 * u);
+        ctx.strokeRect(px - 3.2 * u, py - 4.4 * u, 6.4 * u, 5.2 * u);
+
+        // Central columns & palace gate
+        ctx.fillStyle = isPlayerCap ? '#b45309' : '#475569';
+        ctx.fillRect(px - 2.2 * u, py - 3.6 * u, 0.7 * u, 4.0 * u);
+        ctx.fillRect(px + 1.5 * u, py - 3.6 * u, 0.7 * u, 4.0 * u);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(px - 0.8 * u, py - 1.2 * u, 1.6 * u, 2.0 * u);
+
+        // Capitol Dome & Spire
+        ctx.fillStyle = domeFill;
+        ctx.beginPath();
+        ctx.arc(px, py - 4.4 * u, 3.1 * u, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Dome finial spire
+        ctx.beginPath();
+        ctx.moveTo(px, py - 7.5 * u);
+        ctx.lineTo(px, py - 10.2 * u);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(px, py - 10.4 * u, 0.85 * u, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Real capital city label beneath the palace when zoomed in (or for player's capital from 2.1x+)
+        if (!edActive && (zoom >= 3.1 || (isPlayerCap && zoom >= 2.0))) {
+          const capLabel = ownerCountry?.capital || p.name;
+          const capFont = Math.max(2.2, Math.min(5.8, 9.2 / scale));
+          ctx.font = `700 ${capFont}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+          ctx.fillText(capLabel, px + 0.35 / scale, py + 4.4 * u + 0.35 / scale);
+          ctx.fillStyle = isPlayerCap ? '#fde047' : '#f8fafc';
+          ctx.fillText(capLabel, px, py + 4.4 * u);
+        }
+        ctx.restore();
+      }
+      if (zoom >= PROVINCE_DETAIL_ZOOM) {
+        for (const pid of vc.straitIds) {
+          const p = curState.provinces[pid];
+          if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+          const s = 4 / scale;
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(p.cx - s / 2, p.cy - s / 2, s, s);
+        }
+        for (const pid of vc.damIds) {
+          const p = curState.provinces[pid];
+          if (!p || !p.riverRole?.endsWith('_upstream')) continue;
+          if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+          ctx.fillStyle = curState.countries[p.owner]?.damCutoffActive ? '#ef4444' : '#22d3ee';
+          ctx.beginPath();
+          ctx.arc(p.cx + 5 / scale, p.cy - 3 / scale, 2.5 / scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges, Siege Bars & Active Battle Clashes
+    const armiesByProv = new Map<number, ArmyUnit[]>();
+    for (const a of Object.values(curState.armies)) {
+      if (!armiesByProv.has(a.provinceId)) armiesByProv.set(a.provinceId, []);
+      armiesByProv.get(a.provinceId)!.push(a);
+
+      // Draw full route queue [provinceId, targetProvinceId, ...routeQueue]
+      if (a.targetProvinceId !== null && curState.provinces[a.targetProvinceId]) {
+        const isOwn = a.ownerId === curState.playerCountryId;
+        const isEnemy = curState.countries[curState.playerCountryId]?.relations[a.ownerId]?.atWar;
+        if (!isOwn && !isEnemy && zoom < PROVINCE_DETAIL_ZOOM) continue;
+
+        const hops = [a.provinceId, a.targetProvinceId, ...(a.routeQueue || [])];
+        for (let i = 0; i < hops.length - 1; i++) {
+          const fromP = curState.provinces[hops[i]];
+          const toP = curState.provinces[hops[i + 1]];
+          if (!fromP || !toP) continue;
+          const isSeaLeg =
+            !fromP.neighbors.includes(toP.id) &&
+            a.unitType !== 'air' &&
+            a.unitType !== 'paratrooper';
+          const color = isSeaLeg ? '#38bdf8' : isOwn ? '#fbbf24' : '#ef4444';
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = (i === 0 ? 2.4 : 1.7) / scale;
+          ctx.setLineDash(isSeaLeg ? [4 / scale, 3 / scale] : [6 / scale, 3.5 / scale]);
+          ctx.beginPath();
+          ctx.moveTo(fromP.cx, fromP.cy);
+          ctx.lineTo(toP.cx, toP.cy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          drawRouteArrowhead(ctx, fromP.cx, fromP.cy, toP.cx, toP.cy, 5 / scale, color);
+        }
+      }
+    }
+
+    const activeBattleByProv = new Map<number, ActiveBattle>();
+    for (const bat of Object.values(curState.battles || {})) {
+      activeBattleByProv.set(bat.provinceId, bat);
+    }
+
+    const drawArmyBadge = (
+      unitList: ArmyUnit[],
+      cx: number,
+      cy: number,
+      pid: number,
+      nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>,
+      nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
+    ) => {
+      if (unitList.length === 0) return;
+      const first = unitList[0];
+      const isPlayerUnit = first.ownerId === curState.playerCountryId;
+      const isWarEnemy =
+        curState.countries[curState.playerCountryId]?.relations[first.ownerId]?.atWar ||
+        first.ownerId.startsWith('REB_');
+      if (!isPlayerUnit && !isWarEnemy && zoom < PROVINCE_DETAIL_ZOOM) return;
+
+      const isSelected = unitList.some((a) => selArmies.includes(a.id));
+      const bw = 34 / scale;
+      const bh = 14 / scale;
+      const bx = cx - bw / 2;
+      const by = cy - bh / 2;
+
+      ctx.fillStyle = isPlayerUnit ? '#1d4ed8' : isWarEnemy ? '#b91c1c' : '#334155';
+      ctx.strokeStyle = isSelected ? '#facc15' : '#f8fafc';
+      ctx.lineWidth = (isSelected ? 2.2 : 1.0) / scale;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 2 / scale);
+      ctx.fill();
+      ctx.stroke();
+
+      drawUnitTypeGlyph(ctx, first.unitType, bx + 6.5 / scale, cy, 3.4 / scale);
+
+      const sumMan = unitList.reduce((s, x) => s + x.manpower, 0);
+      const totalK = (sumMan / 1000).toFixed(sumMan >= 10000 ? 0 : 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${8.5 / scale}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${totalK}K`, cx + 4.5 / scale, cy);
+
+      if (isPlayerUnit) {
+        nextArmyBoxes.push({ provId: pid, x: cx, y: cy, hw: bw / 2 + 2 / scale, hh: bh / 2 + 2 / scale });
+        if (isSelected) {
+          const btnLabel = inspectorOpen ? 'Detayları Gizle' : 'Detayları Göster';
+          ctx.font = `600 ${7.4 / scale}px "Plus Jakarta Sans", system-ui, sans-serif`;
+          const textW = ctx.measureText(btnLabel).width;
+          const btnW = Math.max(54 / scale, textW + 9 / scale);
+          const btnH = bh;
+          const btnX = bx + bw + 3 / scale;
+          const btnY = by;
+
+          ctx.fillStyle = inspectorOpen ? '#f59e0b' : 'rgba(15, 23, 42, 0.94)';
+          ctx.strokeStyle = inspectorOpen ? '#fef08a' : '#f59e0b';
+          ctx.lineWidth = 1.05 / scale;
+          ctx.beginPath();
+          ctx.roundRect(btnX, btnY, btnW, btnH, 2.5 / scale);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = inspectorOpen ? '#0f172a' : '#fde68a';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(btnLabel, btnX + btnW / 2, btnY + btnH / 2 + 0.3 / scale);
+
+          nextDetailBoxes.push({
+            provId: pid,
+            x: btnX + btnW / 2,
+            y: btnY + btnH / 2,
+            hw: btnW / 2 + 2.5 / scale,
+            hh: btnH / 2 + 2.5 / scale,
+          });
+        }
+      }
+    };
+
+    const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
+    const nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
+    for (const [pid, list] of armiesByProv.entries()) {
+      const p = curState.provinces[pid];
+      if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+      const bat = activeBattleByProv.get(pid);
+      if (bat) {
+        const atkUnits = list.filter(
+          (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
+        );
+        const defUnits = list.filter(
+          (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
+        );
+        const offset = 21 / scale;
+
+        // Visual clash spark lines between opposing armies facing each other
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.4 / scale;
+        ctx.beginPath();
+        ctx.moveTo(p.cx - 4 / scale, p.cy - 4 / scale);
+        ctx.lineTo(p.cx + 4 / scale, p.cy + 4 / scale);
+        ctx.moveTo(p.cx + 4 / scale, p.cy - 4 / scale);
+        ctx.lineTo(p.cx - 4 / scale, p.cy + 4 / scale);
+        ctx.stroke();
+        ctx.restore();
+
+        drawArmyBadge(atkUnits, p.cx - offset, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
+        drawArmyBadge(defUnits, p.cx + offset, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
+      } else {
+        drawArmyBadge(list, p.cx, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
+      }
+    }
+    visibleArmyBoxesRef.current = nextArmyBoxes;
+    visibleArmyDetailBoxesRef.current = nextDetailBoxes;
+
+    // 4b. Province Siege Occupation Progress Bars
+    for (const p of Object.values(curState.provinces)) {
+      if (!p.occupationProgress || p.occupationProgress <= 0) continue;
+      if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+      const barW = 28 / scale;
+      const barH = 3.5 / scale;
+      const barX = p.cx - barW / 2;
+      const barY = p.cy + 10 / scale;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(barX, barY, barW * (Math.min(100, p.occupationProgress) / 100), barH);
+    }
+
+    // 4c. Live Active Battle Clashes (Clickable Clash Mode cards with progress bar + casualties + remaining)
+    const nextBattleBoxes: Array<{ battleId: string; provId: number; x: number; y: number; hw: number; hh: number }> = [];
+    for (const bat of Object.values(curState.battles || {})) {
+      const p = curState.provinces[bat.provinceId];
+      if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+
+      const atkRemaining = Object.values(curState.armies)
+        .filter((a) => a.provinceId === bat.provinceId && (a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)))
+        .reduce((s, a) => s + a.manpower, 0);
+      const defRemaining = Object.values(curState.armies)
+        .filter((a) => a.provinceId === bat.provinceId && (a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)))
+        .reduce((s, a) => s + a.manpower, 0);
+
+      const boxW = 78 / scale;
+      const boxH = 26 / scale;
+      const cx = p.cx;
+      const cy = p.cy - 22 / scale;
+      const progPct = Math.max(5, Math.min(100, bat.progress ?? 12));
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.4 / scale;
+      ctx.beginPath();
+      ctx.roundRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH, 3 / scale);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = `bold ${6.8 / scale}px "JetBrains Mono", monospace`;
+      ctx.fillText(
+        `⚔ ${(atkRemaining / 1000).toFixed(1)}K vs ${(defRemaining / 1000).toFixed(1)}K`,
+        cx,
+        cy - 6.5 / scale
+      );
+
+      // Battle progress bar inside map badge
+      const pbW = boxW - 10 / scale;
+      const pbH = 2.6 / scale;
+      const pbX = cx - pbW / 2;
+      const pbY = cy - 0.5 / scale;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(pbX, pbY, pbW, pbH);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(pbX, pbY, pbW * (progPct / 100), pbH);
+
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = `${6.1 / scale}px "JetBrains Mono", monospace`;
+      ctx.fillText(
+        `Ölü -${bat.attackerCasualties}/-${bat.defenderCasualties} · %${progPct}`,
+        cx,
+        cy + 7.2 / scale
+      );
+
+      nextBattleBoxes.push({
+        battleId: bat.id,
+        provId: bat.provinceId,
+        x: cx,
+        y: cy,
+        hw: boxW / 2 + 2 / scale,
+        hh: boxH / 2 + 2 / scale,
+      });
+    }
+    visibleBattleBoxesRef.current = nextBattleBoxes;
+
+    ctx.restore();
+
+    if (curBox) {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.5;
+      const rx = Math.min(curBox.x1, curBox.x2);
+      const ry = Math.min(curBox.y1, curBox.y2);
+      const rw = Math.abs(curBox.x2 - curBox.x1);
+      const rh = Math.abs(curBox.y2 - curBox.y1);
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    }
+  }, []);
+
+  const scheduleDraw = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      drawNow();
+    });
+  }, [drawNow]);
+
+  const syncZoomBadge = useCallback(() => {
+    const z = camRef.current.zoom;
+    const detailOn = z >= PROVINCE_DETAIL_ZOOM;
+    setZoomLabel((prev) => {
+      const rounded = Math.round(z * 10) / 10;
+      if (prev.zoom === rounded && prev.detailOn === detailOn) return prev;
+      return { zoom: rounded, detailOn };
+    });
+  }, []);
+
+  // Re-draw when game state, selection, mapMode, labelEditor, or boxSelect changes
+  useEffect(() => {
+    scheduleDraw();
+  }, [
+    state,
+    mapMode,
+    selectedProvinceId,
+    selectedCountryId,
+    selectedArmyIds,
+    armyInspectorOpen,
+    lowSpecMode,
+    boxSelect,
+    hoveredProv,
+    labelEditorActive,
+    labelEditorFilter,
+    countryLabelOverrides,
+    provinceLabelOverrides,
+    selectedEditLabel,
+    scheduleDraw,
+  ]);
+
+  useEffect(() => {
+    const onResize = () => scheduleDraw();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [scheduleDraw]);
+
+  const centerOnCapital = useCallback(() => {
+    const cap =
+      Object.values(state.provinces).find((p) => p.owner === state.playerCountryId && p.isCapital) ||
+      Object.values(state.provinces).find((p) => p.owner === state.playerCountryId);
+    if (cap) {
+      camRef.current = { x: cap.cx, y: cap.cy, zoom: 3.0 };
+      syncZoomBadge();
+      scheduleDraw();
+    }
+  }, [state.playerCountryId, state.provinces, scheduleDraw, syncZoomBadge]);
+
+  useEffect(() => {
+    centerOnCapital();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!focusProvinceRequest) return;
+    const p = state.provinces[focusProvinceRequest.id];
+    if (p) {
+      camRef.current = {
+        x: p.cx,
+        y: p.cy,
+        zoom: Math.max(camRef.current.zoom, 7.6),
+      };
+      syncZoomBadge();
+      scheduleDraw();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusProvinceRequest]);
+
+  useEffect(() => {
+    if (!focusCountryRequest) return;
+    const cap =
+      Object.values(state.provinces).find((p) => p.owner === focusCountryRequest.iso3 && p.isCapital) ||
+      Object.values(state.provinces).find((p) => p.owner === focusCountryRequest.iso3);
+    if (cap) {
+      camRef.current = {
+        x: cap.cx,
+        y: cap.cy,
+        zoom: 5.2,
+      };
+      syncZoomBadge();
+      scheduleDraw();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusCountryRequest]);
+
+  const getScale = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return 1;
+    const dpr = lowSpecMode ? 1 : Math.min(window.devicePixelRatio || 1, 2.25);
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(300, Math.floor(rect.width * dpr));
+    return camRef.current.zoom * (cw / 1600);
+  }, [lowSpecMode]);
+
+  const screenToWorld = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { wx: 0, wy: 0, sx: 0, sy: 0 };
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const dpr = lowSpecMode ? 1 : Math.min(window.devicePixelRatio || 1, 2.25);
+      const cw = Math.max(300, Math.floor(rect.width * dpr));
+      const ch = Math.max(200, Math.floor(rect.height * dpr));
+      const { x: camX, y: camY, zoom } = camRef.current;
+      const scale = zoom * (cw / 1600);
+      const wx = (sx * dpr - cw / 2) / scale + camX;
+      const wy = (sy * dpr - ch / 2) / scale + camY;
+      return { wx, wy, sx, sy };
+    },
+    [lowSpecMode]
+  );
+
+  const pickProvinceAtWorld = useCallback(
+    (wx: number, wy: number): Province | null => {
+      for (const cGeo of vectorCache.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (wx < bx1 || wx > bx2 || wy < by1 || wy > by2) continue;
+        if (!pointInRings(wx, wy, cGeo.rings)) continue;
+
+        const pids = vectorCache.provIdsByCore[cGeo.iso3] || [];
+        for (const pid of pids) {
+          const p = state.provinces[pid];
+          const pGeo = vectorCache.provGeo[pid];
+          if (!p || !pGeo) continue;
+          const [px1, py1, px2, py2] = pGeo.bbox;
+          if (wx < px1 || wx > px2 || wy < py1 || wy > py2) continue;
+          if (pointInRings(wx, wy, p.polys && p.polys.length > 0 ? p.polys : [p.poly])) {
+            return p;
+          }
+        }
+
+        let bestInCountry: Province | null = null;
+        let bestDist = Infinity;
+        for (const pid of pids) {
+          const p = state.provinces[pid];
+          if (!p) continue;
+          const d = Math.hypot(p.cx - wx, p.cy - wy);
+          if (d < bestDist) {
+            bestDist = d;
+            bestInCountry = p;
+          }
+        }
+        if (bestInCountry) return bestInCountry;
+      }
+
+      const scale = getScale();
+      const maxWorldRadius = Math.min(18, 16 / Math.max(0.5, scale));
+      let nearest: Province | null = null;
+      let nearestD = maxWorldRadius;
+      for (const p of Object.values(state.provinces)) {
+        const d = Math.hypot(p.cx - wx, p.cy - wy);
+        if (d < nearestD) {
+          nearestD = d;
+          nearest = p;
+        }
+      }
+      return nearest;
+    },
+    [vectorCache, getScale, state.provinces]
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
+      if (e.key === 'Home' || e.key.toLowerCase() === 'k') {
+        centerOnCapital();
+      } else if (e.key === '+' || e.key === '=') {
+        camRef.current.zoom = Math.min(MAX_MAP_ZOOM, camRef.current.zoom * 1.25);
+        syncZoomBadge();
+        scheduleDraw();
+      } else if (e.key === '-' || e.key === '_') {
+        camRef.current.zoom = Math.max(0.75, camRef.current.zoom / 1.25);
+        syncZoomBadge();
+        scheduleDraw();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [centerOnCapital, scheduleDraw, syncZoomBadge]);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.18 : 0.85;
+    camRef.current.zoom = Math.max(0.75, Math.min(MAX_MAP_ZOOM, camRef.current.zoom * factor));
+    syncZoomBadge();
+    scheduleDraw();
+  };
+
+  const pickEditLabelAtWorld = (wx: number, wy: number) => {
+    if (!labelEditorActive) return null;
+    const scale = getScale();
+    const minPadX = 8 / Math.max(0.5, scale);
+    const minPadY = 7 / Math.max(0.5, scale);
+    const boxes = visibleLabelBoxesRef.current;
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (Math.abs(wx - b.x) <= Math.max(b.hw, minPadX) && Math.abs(wy - b.y) <= Math.max(b.hh, minPadY)) {
+        return b;
+      }
+    }
+    return null;
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 2) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (labelEditorActive && e.button === 0 && !e.shiftKey) {
+      const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+      const hitLabel = pickEditLabelAtWorld(wx, wy);
+      if (hitLabel) {
+        dragLabelRef.current = {
+          kind: hitLabel.kind,
+          id: hitLabel.id,
+          offsetX: hitLabel.x - wx,
+          offsetY: hitLabel.y - wy,
+          moved: false,
+        };
+        setIsDraggingLabel(true);
+        onSelectEditLabel?.(
+          hitLabel.kind === 'country'
+            ? { kind: 'country', id: hitLabel.id }
+            : { kind: 'province', id: hitLabel.id }
+        );
+        return;
+      }
+    }
+
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      camX: camRef.current.x,
+      camY: camRef.current.y,
+      shift: e.shiftKey,
+    };
+    if (e.shiftKey) {
+      setBoxSelect({ x1: sx, y1: sy, x2: sx, y2: sy });
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const { wx, wy, sx, sy } = screenToWorld(e.clientX, e.clientY);
+
+    if (tooltipRef.current) {
+      tooltipRef.current.style.left = `${Math.min(window.innerWidth - 230, sx + 14)}px`;
+      tooltipRef.current.style.top = `${Math.min(window.innerHeight - 120, sy + 14)}px`;
+    }
+
+    if (dragLabelRef.current) {
+      const nx = Math.round(Math.max(10, Math.min(mapData.width - 10, wx + dragLabelRef.current.offsetX)) * 10) / 10;
+      const ny = Math.round(Math.max(10, Math.min(mapData.height - 10, wy + dragLabelRef.current.offsetY)) * 10) / 10;
+      dragLabelRef.current.moved = true;
+      const target =
+        dragLabelRef.current.kind === 'country'
+          ? ({ kind: 'country', id: String(dragLabelRef.current.id) } as const)
+          : ({ kind: 'province', id: Number(dragLabelRef.current.id) } as const);
+      onMoveEditLabel?.(target, nx, ny);
+      return;
+    }
+
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
+
+      if (dragRef.current.shift) {
+        setBoxSelect((prev) => (prev ? { ...prev, x2: sx, y2: sy } : null));
+      } else {
+        const canvas = canvasRef.current;
+        const factor =
+          ((1600 / Math.max(300, canvas?.clientWidth || 1600)) * sensitivity) /
+          camRef.current.zoom;
+        camRef.current.x = Math.max(30, Math.min(mapData.width - 30, dragRef.current.camX - dx * factor));
+        camRef.current.y = Math.max(30, Math.min(mapData.height - 30, dragRef.current.camY - dy * factor));
+        scheduleDraw();
+      }
+      return;
+    }
+
+    const p = pickProvinceAtWorld(wx, wy);
+    if (hoveredProvRef.current?.id !== p?.id) {
+      hoveredProvRef.current = p;
+      setHoveredProv(p);
+      scheduleDraw();
+    }
+  };
+
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (dragLabelRef.current) {
+      dragLabelRef.current = null;
+      setIsDraggingLabel(false);
+      return;
+    }
+
+    const wasMoved = dragRef.current.moved;
+    const wasShift = dragRef.current.shift;
+    dragRef.current.active = false;
+
+    if (wasShift && boxSelect) {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const { wx: wx1, wy: wy1 } = screenToWorld(
+        (rect?.left || 0) + boxSelect.x1,
+        (rect?.top || 0) + boxSelect.y1
+      );
+      const { wx: wx2, wy: wy2 } = screenToWorld(
+        (rect?.left || 0) + boxSelect.x2,
+        (rect?.top || 0) + boxSelect.y2
+      );
+      const minX = Math.min(wx1, wx2);
+      const maxX = Math.max(wx1, wx2);
+      const minY = Math.min(wy1, wy2);
+      const maxY = Math.max(wy1, wy2);
+      const inside = Object.values(state.armies)
+        .filter((a) => {
+          if (a.ownerId !== state.playerCountryId) return false;
+          const p = state.provinces[a.provinceId];
+          return p && p.cx >= minX && p.cx <= maxX && p.cy >= minY && p.cy <= maxY;
+        })
+        .map((a) => a.id);
+      if (inside.length > 0) onSelectArmies(inside, true);
+      setBoxSelect(null);
+      return;
+    }
+    setBoxSelect(null);
+
+    if (!wasMoved && e.button === 0) {
+      if (labelEditorActive) {
+        onSelectEditLabel?.(null);
+        return;
+      }
+      const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+      const p = pickProvinceAtWorld(wx, wy);
+
+      // Clicking the on-map 'Detayları Göster / Gizle' button toggles the army inspector without moving troops
+      const hitDetailBox = visibleArmyDetailBoxesRef.current.find(
+        (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+      );
+      if (hitDetailBox) {
+        onToggleArmyInspector?.();
+        return;
+      }
+
+      // Shift+click on an army badge toggles it into selection even if move mode is armed
+      const hitArmyBox = visibleArmyBoxesRef.current.find(
+        (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+      );
+      if (hitArmyBox && e.shiftKey) {
+        const myArmiesHere = Object.values(state.armies)
+          .filter((a) => a.provinceId === hitArmyBox.provId && a.ownerId === state.playerCountryId)
+          .map((a) => a.id);
+        if (myArmiesHere.length > 0) {
+          const merged = new Set(selectedArmyIds);
+          for (const id of myArmiesHere) {
+            if (merged.has(id)) merged.delete(id);
+            else merged.add(id);
+          }
+          onSelectArmies([...merged], merged.size > 0);
+          return;
+        }
+      }
+
+      // If move-target mode is active with selected armies, left-click on a destination province marches immediately!
+      if (armyMoveTargetMode && selectedArmyIds.length > 0) {
+        if (!p) {
+          onSelectArmies([], false);
+          return;
+        }
+        const allAlreadyHere = selectedArmyIds.every((id) => state.armies[id]?.provinceId === p.id);
+        if (allAlreadyHere) {
+          onCancelArmyMoveTargetMode?.();
+          return;
+        }
+        for (const aId of selectedArmyIds) {
+          onMoveArmyOrder(aId, p.id);
+        }
+        onCancelArmyMoveTargetMode?.();
+        return;
+      }
+
+      // Check direct click on a live Battle Clash badge first (when not dispatching army move target)
+      const hitBattleBox = visibleBattleBoxesRef.current.find(
+        (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+      );
+      if (hitBattleBox) {
+        onOpenClashBattle?.(hitBattleBox.battleId);
+        if (camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) {
+          onSelectCountry(null);
+          onSelectProvince(hitBattleBox.provId);
+        }
+        return;
+      }
+
+      // Check direct click on an own army badge -> select & arm immediate click-to-march!
+      if (hitArmyBox) {
+        const myArmiesHere = Object.values(state.armies)
+          .filter((a) => a.provinceId === hitArmyBox.provId && a.ownerId === state.playerCountryId)
+          .map((a) => a.id);
+        if (myArmiesHere.length > 0) {
+          onSelectArmies(myArmiesHere, true);
+          if (camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) {
+            onSelectCountry(null);
+            onSelectProvince(hitArmyBox.provId);
+          }
+          return;
+        }
+      }
+
+      if (p) {
+        if (camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) {
+          onSelectCountry(null);
+          onSelectProvince(p.id);
+        } else {
+          onSelectProvince(null);
+          onSelectCountry(p.owner);
+        }
+        const myArmiesHere = Object.values(state.armies)
+          .filter((a) => a.provinceId === p.id && a.ownerId === state.playerCountryId)
+          .map((a) => a.id);
+        if (myArmiesHere.length > 0) {
+          onSelectArmies(myArmiesHere, false);
+        }
+      } else {
+        onSelectProvince(null);
+        onSelectCountry(null);
+      }
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      if (labelEditorActive) {
+        const { wx, wy } = screenToWorld(t.clientX, t.clientY);
+        const hitLabel = pickEditLabelAtWorld(wx, wy);
+        if (hitLabel) {
+          dragLabelRef.current = {
+            kind: hitLabel.kind,
+            id: hitLabel.id,
+            offsetX: hitLabel.x - wx,
+            offsetY: hitLabel.y - wy,
+            moved: false,
+          };
+          setIsDraggingLabel(true);
+          onSelectEditLabel?.(
+            hitLabel.kind === 'country'
+              ? { kind: 'country', id: hitLabel.id }
+              : { kind: 'province', id: hitLabel.id }
+          );
+          return;
+        }
+      }
+      dragRef.current = {
+        active: true,
+        moved: false,
+        startX: t.clientX,
+        startY: t.clientY,
+        camX: camRef.current.x,
+        camY: camRef.current.y,
+        shift: false,
+      };
+      pinchDistRef.current = null;
+    } else if (e.touches.length === 2) {
+      dragLabelRef.current = null;
+      setIsDraggingLabel(false);
+      dragRef.current.active = false;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchDistRef.current = Math.hypot(dx, dy);
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 1 && dragLabelRef.current) {
+      const t = e.touches[0];
+      const { wx, wy } = screenToWorld(t.clientX, t.clientY);
+      const nx = Math.round(Math.max(10, Math.min(mapData.width - 10, wx + dragLabelRef.current.offsetX)) * 10) / 10;
+      const ny = Math.round(Math.max(10, Math.min(mapData.height - 10, wy + dragLabelRef.current.offsetY)) * 10) / 10;
+      dragLabelRef.current.moved = true;
+      const target =
+        dragLabelRef.current.kind === 'country'
+          ? ({ kind: 'country', id: String(dragLabelRef.current.id) } as const)
+          : ({ kind: 'province', id: Number(dragLabelRef.current.id) } as const);
+      onMoveEditLabel?.(target, nx, ny);
+      return;
+    }
+    if (e.touches.length === 1 && dragRef.current.active) {
+      const t = e.touches[0];
+      const dx = t.clientX - dragRef.current.startX;
+      const dy = t.clientY - dragRef.current.startY;
+      if (Math.hypot(dx, dy) > 6) dragRef.current.moved = true;
+      const canvas = canvasRef.current;
+      const factor =
+        ((1600 / Math.max(300, canvas?.clientWidth || 1600)) * sensitivity) /
+        camRef.current.zoom;
+      camRef.current.x = Math.max(30, Math.min(mapData.width - 30, dragRef.current.camX - dx * factor));
+      camRef.current.y = Math.max(30, Math.min(mapData.height - 30, dragRef.current.camY - dy * factor));
+      scheduleDraw();
+    } else if (e.touches.length === 2 && pinchDistRef.current !== null) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / Math.max(10, pinchDistRef.current);
+      pinchDistRef.current = dist;
+      camRef.current.zoom = Math.max(0.75, Math.min(MAX_MAP_ZOOM, camRef.current.zoom * ratio));
+      syncZoomBadge();
+      scheduleDraw();
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (dragLabelRef.current) {
+      dragLabelRef.current = null;
+      setIsDraggingLabel(false);
+      return;
+    }
+    if (!dragRef.current.moved && e.changedTouches.length === 1 && e.touches.length === 0) {
+      if (labelEditorActive) {
+        onSelectEditLabel?.(null);
+      } else {
+        const t = e.changedTouches[0];
+        const { wx, wy } = screenToWorld(t.clientX, t.clientY);
+        const p = pickProvinceAtWorld(wx, wy);
+
+        const hitDetailTouch = visibleArmyDetailBoxesRef.current.find(
+          (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+        );
+        if (hitDetailTouch) {
+          onToggleArmyInspector?.();
+          dragRef.current.active = false;
+          pinchDistRef.current = null;
+          return;
+        }
+
+        if (armyMoveTargetMode && selectedArmyIds.length > 0) {
+          if (!p) {
+            onSelectArmies([], false);
+          } else if (selectedArmyIds.every((id) => state.armies[id]?.provinceId === p.id)) {
+            onCancelArmyMoveTargetMode?.();
+          } else {
+            for (const aId of selectedArmyIds) {
+              onMoveArmyOrder(aId, p.id);
+            }
+            onCancelArmyMoveTargetMode?.();
+          }
+          dragRef.current.active = false;
+          pinchDistRef.current = null;
+          return;
+        }
+
+        const hitBattleTouch = visibleBattleBoxesRef.current.find(
+          (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+        );
+        if (hitBattleTouch) {
+          onOpenClashBattle?.(hitBattleTouch.battleId);
+          dragRef.current.active = false;
+          pinchDistRef.current = null;
+          return;
+        }
+
+        const hitArmyTouch = visibleArmyBoxesRef.current.find(
+          (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
+        );
+        if (hitArmyTouch) {
+          const myArmiesHere = Object.values(state.armies)
+            .filter((a) => a.provinceId === hitArmyTouch.provId && a.ownerId === state.playerCountryId)
+            .map((a) => a.id);
+          if (myArmiesHere.length > 0) {
+            onSelectArmies(myArmiesHere, true);
+            dragRef.current.active = false;
+            pinchDistRef.current = null;
+            return;
+          }
+        }
+
+        if (p) {
+          if (camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) {
+            onSelectCountry(null);
+            onSelectProvince(p.id);
+          } else {
+            onSelectProvince(null);
+            onSelectCountry(p.owner);
+          }
+          const myArmiesHere = Object.values(state.armies)
+            .filter((a) => a.provinceId === p.id && a.ownerId === state.playerCountryId)
+            .map((a) => a.id);
+          if (myArmiesHere.length > 0) {
+            onSelectArmies(myArmiesHere, false);
+          }
+        } else {
+          onSelectProvince(null);
+          onSelectCountry(null);
+        }
+      }
+    }
+    dragRef.current.active = false;
+    pinchDistRef.current = null;
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (selectedArmyIds.length === 0) return;
+    const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+    const p = pickProvinceAtWorld(wx, wy);
+    if (p) {
+      for (const aId of selectedArmyIds) {
+        onMoveArmyOrder(aId, p.id);
+      }
+    }
+  };
+
+  const hoveredOwner = hoveredProv ? state.countries[hoveredProv.owner] : null;
+  const hoveredOccupier = hoveredProv?.occupiedBy ? state.countries[hoveredProv.occupiedBy] : null;
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#071324] select-none">
+      <canvas
+        ref={canvasRef}
+        onWheel={handleWheel}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onContextMenu={handleContextMenu}
+        className={`w-full h-full block touch-none ${
+          isDraggingLabel
+            ? 'cursor-move'
+            : armyMoveTargetMode
+            ? 'cursor-crosshair'
+            : 'cursor-grab active:cursor-grabbing'
+        }`}
+      />
+
+      {/* Quick Zoom / Capital Controls + LOD Indicator */}
+      <div className="absolute bottom-14 right-4 flex flex-col items-end gap-1 z-20">
+        <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[10px] font-mono-num text-slate-300">
+          {zoomLabel.zoom}x · {zoomLabel.detailOn ? 'İl Sınırları Açık' : 'Ülke Sınırları (7x+ İl)'}
+        </div>
+        <button
+          onClick={centerOnCapital}
+          title="Başkente Odaklan (Home / K)"
+          className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-amber-400 hover:bg-slate-800 text-xs font-bold flex items-center justify-center"
+        >
+          ★
+        </button>
+        <button
+          onClick={() => {
+            camRef.current.zoom = Math.min(MAX_MAP_ZOOM, camRef.current.zoom * 1.3);
+            syncZoomBadge();
+            scheduleDraw();
+          }}
+          className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
+        >
+          +
+        </button>
+        <button
+          onClick={() => {
+            camRef.current.zoom = Math.max(0.75, camRef.current.zoom / 1.3);
+            syncZoomBadge();
+            scheduleDraw();
+          }}
+          className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
+        >
+          −
+        </button>
+      </div>
+
+      {/* Hover Tooltip (positioned directly via ref — zero React re-renders on mouse move!) */}
+      <div
+        ref={tooltipRef}
+        style={{ display: hoveredProv && !dragRef.current.active ? 'block' : 'none' }}
+        className="pointer-events-none absolute z-30 bg-slate-950/95 border border-slate-700/90 rounded px-2.5 py-1.5 text-xs shadow-xl min-w-[190px]"
+      >
+        {hoveredProv && (
+          <>
+            <div className="font-semibold text-slate-100 flex items-center justify-between gap-2">
+              <span>
+                {zoomLabel.detailOn
+                  ? `${hoveredProv.isCapital ? '★ ' : ''}${hoveredProv.name}`
+                  : hoveredOwner?.nameTR || hoveredProv.owner}
+              </span>
+              <span className="text-[10px] font-mono-num text-amber-400">
+                {hoveredOwner?.iso2 || hoveredProv.owner}
+              </span>
+            </div>
+            {zoomLabel.detailOn ? (
+              <>
+                <div className="text-[11px] text-slate-400">
+                  {hoveredOwner?.nameTR || hoveredProv.owner} · {hoveredProv.resource.toUpperCase()} ·{' '}
+                  {hoveredProv.terrain === 'mountain' ? 'Dağlık' : hoveredProv.terrain}
+                </div>
+                <div className="text-[10px] text-slate-500 font-mono-num mt-0.5">
+                  Sadakat %{Math.round(hoveredProv.loyalty)} · Nüfus {(hoveredProv.population / 1000).toFixed(0)}K
+                </div>
+              </>
+            ) : (
+              <div className="text-[11px] text-slate-400">
+                Sıra #{hoveredOwner?.globalRank || '?'} · Tıkla: Ülke Bilgileri (7x+: İller)
+              </div>
+            )}
+            {hoveredOccupier && (
+              <div className="text-[10px] text-rose-300 font-semibold mt-0.5">
+                Geçici İşgal: {hoveredOccupier.nameTR}
+              </div>
+            )}
+            {selectedArmyIds.length > 0 && (
+              <div className="text-[10px] text-amber-300 mt-0.5">
+                {armyMoveTargetMode
+                  ? 'Sol Tık: Seçili birlikleri buraya sevk et'
+                  : 'Sağ Tık: Seçili orduyu buraya sevk et'}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

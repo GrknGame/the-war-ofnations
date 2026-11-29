@@ -1,0 +1,6 @@
+{
+  "name": "The War Of Nations",
+  "description": "Gerçek dünya haritası üzerinde 195 ülke ve binlerce eyalet ile oynanan büyük strateji, ekonomi, diplomasi, hanedanlık ve LAN çok oyunculu yönetim oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
