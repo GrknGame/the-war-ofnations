@@ -1,7 +1,12 @@
-import { Character, Faction, GameState, NewsItem } from '../types/game';
+import { Character, Country, Faction, GameState, NewsItem } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
-import { buildDynamicPartiesSet, generateRandomPartyName } from '../data/politicalParties';
+import {
+  generateRandomPartyLeaderName,
+  generateRandomPartyName,
+  getExcludedPlayerLeaderNames,
+  randomizePartiesOnPoliticalShift,
+} from '../data/politicalParties';
 
 export function processPoliticsDaily(state: GameState): NewsItem[] {
   const news: NewsItem[] = [];
@@ -152,7 +157,19 @@ export function processPoliticsDaily(state: GameState): NewsItem[] {
           exclude: [country.partyName, ...country.parties.map((p) => p.name)],
         });
         country.partyName = usurpParty;
-        country.parties = buildDynamicPartiesSet(country.id, usurpParty, 'military_dict', 'coup');
+        country.parties = randomizePartiesOnPoliticalShift({
+          countryId: country.id,
+          government: 'military_dict',
+          kind: 'coup',
+          rulingPartyName: usurpParty,
+          region: country.region,
+          civilizationId: country.civilizationId,
+          existingParties: country.parties,
+          excludeLeaderNames: getExcludedPlayerLeaderNames(state),
+        });
+        if (state.characters[country.leaderId] && country.parties[0]?.leaderName) {
+          state.characters[country.leaderId].name = country.parties[0].leaderName;
+        }
         if (country.isPlayer) {
           news.push({
             id: `n_usurp_${state.day}`,
@@ -166,9 +183,230 @@ export function processPoliticsDaily(state: GameState): NewsItem[] {
         }
       }
     }
+
+    // 6. Instability-Driven Random Coup Attempt Event (Player Country)
+    if (
+      country.isPlayer &&
+      !country.isOppositionMode &&
+      !state.pendingModals.coupMiniGame &&
+      !state.pendingModals.peaceVictory &&
+      !state.pendingModals.exileChoice &&
+      !state.pendingModals.foreignCoupSuccess &&
+      !state.pendingModals.regencyChoice &&
+      state.day >= 15 &&
+      state.day - (country.lastCoupAttemptDay ?? -999) >= 90
+    ) {
+      const risk = computeInstabilityCoupRisk(state, country.id);
+      if (risk.dailyChance > 0 && Math.random() < risk.dailyChance) {
+        const triggered = launchCoupMiniGameEvent(state, country.id);
+        const coupModal = (state.pendingModals as GameState['pendingModals']).coupMiniGame;
+        if (triggered && coupModal) {
+          news.push({
+            id: `n_coup_attempt_${state.day}_${country.id}`,
+            day: state.day,
+            dateStr,
+            category: 'crisis',
+            isHeadline: true,
+            title: `DARBE GİRİŞİMİ: ${coupModal.oppositionLeaderName} Harekete Geçti!`,
+            body: `Ülkedeki yüksek istikrarsızlık (%${risk.instabilityScore}) nedeniyle muhalefet ve cuntacılar ayaklandı. Örgüt ve tarikat liderlerinizle güç dengesini koruyun!`,
+            countryId: country.id,
+          });
+        }
+      }
+    }
   }
 
   return news;
+}
+
+export function computeInstabilityCoupRisk(
+  state: GameState,
+  countryId: string
+): { instabilityScore: number; dailyChance: number; label: string } {
+  const c = state.countries[countryId];
+  if (!c) return { instabilityScore: 0, dailyChance: 0, label: 'Düşük' };
+
+  const lowLoyaltyFactions = c.factions.filter((f) => !f.isPurged && f.loyalty < 45).length;
+  const ohalPenalty = c.ohalUntilDay > state.day ? 6 : 0;
+  const rawScore =
+    (c.unrest || 0) * 0.55 +
+    Math.max(0, 58 - c.stability) * 0.65 +
+    Math.max(0, 52 - c.legitimacy) * 0.45 +
+    lowLoyaltyFactions * 4 +
+    ohalPenalty;
+
+  const instabilityScore = Math.max(0, Math.min(100, Math.round(rawScore)));
+  const dailyChance =
+    instabilityScore < 30
+      ? 0
+      : Math.min(0.14, ((instabilityScore - 28) / 72) * 0.095);
+
+  const label =
+    instabilityScore >= 70
+      ? 'Kritik'
+      : instabilityScore >= 48
+      ? 'Yüksek'
+      : instabilityScore >= 30
+      ? 'Orta'
+      : 'Düşük';
+
+  return { instabilityScore, dailyChance, label };
+}
+
+export function launchCoupMiniGameEvent(state: GameState, countryId: string): boolean {
+  const c = state.countries[countryId];
+  if (!c) return false;
+
+  const risk = computeInstabilityCoupRisk(state, countryId);
+  const oppositionPool = c.parties
+    .filter((p) => !p.isRuling && !p.isBanned)
+    .sort((a, b) => b.popularity - a.popularity);
+  const pickedOpp =
+    oppositionPool[0] ||
+    c.parties.find((p) => !p.isRuling) ||
+    null;
+
+  const oppPartyName =
+    pickedOpp?.name ||
+    generateRandomPartyName({
+      kind: 'coup',
+      government: c.government,
+      exclude: [c.partyName],
+    });
+  const oppLeaderName =
+    pickedOpp?.leaderName ||
+    generateRandomPartyLeaderName({
+      countryId,
+      region: c.region,
+      civilizationId: c.civilizationId,
+      exclude: getExcludedPlayerLeaderNames(state),
+    });
+
+  const activeFactions = c.factions
+    .filter((f) => !f.isPurged && !f.isTurncoat)
+    .sort((a, b) => {
+      const aOwn = a.isPlayerControlled ? 1 : 0;
+      const bOwn = b.isPlayerControlled ? 1 : 0;
+      if (aOwn !== bOwn) return bOwn - aOwn;
+      return b.power * b.loyalty - a.power * a.loyalty;
+    });
+
+  const factionStrengthBonus = activeFactions.slice(0, 2).reduce((sum, f) => {
+    return sum + ((f.loyalty - 50) * 0.14 + f.power * 0.08);
+  }, 0);
+
+  const initialBalance = Math.max(
+    26,
+    Math.min(
+      68,
+      Math.round(52 - (risk.instabilityScore - 35) * 0.35 + factionStrengthBonus)
+    )
+  );
+
+  c.lastCoupAttemptDay = state.day;
+  state.speed = 0;
+  state.pendingModals.coupMiniGame = {
+    id: `COUP_${state.day}_${countryId}`,
+    title: 'Başkentte Darbe Girişimi!',
+    reason:
+      risk.instabilityScore >= 65
+        ? `Yüksek huzursuzluk (%${Math.round(c.unrest)}) ve düşük meşruiyet nedeniyle ${oppPartyName} lideri ${oppLeaderName} muhalif subayları kışkırttı.`
+        : `Ekonomik ve siyasi gerilim fırsat bilindi: ${oppPartyName} lideri ${oppLeaderName} iktidara karşı darbe bildirisi yayımladı.`,
+    instabilityScore: risk.instabilityScore,
+    initialBalance,
+    oppositionPartyId: pickedOpp?.id || 'OPP_COUP',
+    oppositionPartyName: oppPartyName,
+    oppositionLeaderName: oppLeaderName,
+    oppositionLeaderDna: generateRandomDNA('male', c.government === 'military_dict' ? 'military' : 'suit'),
+    loyalFactionIds: activeFactions.map((f) => f.id),
+  };
+  return true;
+}
+
+export function resolveCoupMiniGameOutcome(
+  state: GameState,
+  countryId: string,
+  outcome: 'crushed' | 'compromise' | 'overthrown',
+  finalBalance: number,
+  usedFactionId?: string
+): NewsItem | null {
+  const c = state.countries[countryId];
+  const modal = state.pendingModals.coupMiniGame;
+  if (!c || !modal) {
+    if (state.pendingModals.coupMiniGame) state.pendingModals.coupMiniGame = undefined;
+    return null;
+  }
+
+  const dateStr = formatGameDate(state);
+  const usedFac = usedFactionId ? c.factions.find((f) => f.id === usedFactionId) : c.factions.find((f) => modal.loyalFactionIds.includes(f.id));
+  const oppParty = c.parties.find((p) => p.id === modal.oppositionPartyId);
+  state.pendingModals.coupMiniGame = undefined;
+
+  if (outcome === 'crushed') {
+    c.stability = Math.min(100, c.stability + 12);
+    c.legitimacy = Math.min(100, c.legitimacy + 10);
+    c.unrest = Math.max(0, c.unrest - 22);
+    if (usedFac) {
+      usedFac.power = Math.min(90, usedFac.power + 10);
+      usedFac.loyalty = Math.min(100, usedFac.loyalty + 12);
+    }
+    if (oppParty) {
+      oppParty.popularity = Math.max(4, oppParty.popularity - 10);
+    }
+    return {
+      id: `n_coup_res_win_${state.day}`,
+      day: state.day,
+      dateStr,
+      category: 'politics',
+      title: `DARBE BASTIRILDI: ${usedFac ? `${usedFac.name} & ` : ''}İktidar Direndi (%${Math.round(finalBalance)})`,
+      body: `${modal.oppositionLeaderName} önderliğindeki darbe girişimi ${usedFac?.leaderName || 'sadık kadrolar'} sayesinde çökertildi (+12 İstikrar, -22 Huzursuzluk).`,
+      countryId,
+    };
+  }
+
+  if (outcome === 'compromise') {
+    c.stability = Math.min(100, c.stability + 4);
+    c.legitimacy = Math.max(15, c.legitimacy - 4);
+    c.unrest = Math.max(0, c.unrest - 12);
+    c.nextElectionDay = Math.min(c.nextElectionDay, state.day + 365);
+    if (oppParty) {
+      oppParty.popularity = Math.min(60, oppParty.popularity + 6);
+    }
+    return {
+      id: `n_coup_res_comp_${state.day}`,
+      day: state.day,
+      dateStr,
+      category: 'politics',
+      title: `MECLİS UZLAŞISI: Darbe Krizi Müzakereyle Aşıldı`,
+      body: `${modal.oppositionLeaderName} ile geçici mutabakat sağlandı; tansiyon düştü ancak erken seçim takvimi öne çekildi.`,
+      countryId,
+    };
+  }
+
+  // outcome === 'overthrown'
+  c.isOppositionMode = true;
+  c.oppositionWaitUntilDay = state.day + 365 * 5;
+  c.legitimacy = 32;
+  c.stability = Math.max(22, c.stability - 10);
+  c.unrest = Math.max(10, c.unrest - 14);
+  if (oppParty) {
+    for (const p of c.parties) p.isRuling = false;
+    oppParty.isRuling = true;
+    oppParty.popularity = Math.max(oppParty.popularity, 48);
+  }
+  if (usedFac) {
+    usedFac.power = Math.max(10, usedFac.power - 15);
+  }
+  return {
+    id: `n_coup_res_lose_${state.day}`,
+    day: state.day,
+    dateStr,
+    category: 'crisis',
+    isHeadline: true,
+    title: `DARBE BAŞARILI OLDU: ${modal.oppositionPartyName} İktidara El Koydu!`,
+    body: `Güç dengesi kaybedildi (%${Math.round(finalBalance)}). ${modal.oppositionLeaderName} geçici yönetimi devraldı; Siyaset panelinden karşı darbe veya direniş başlatabilirsiniz.`,
+    countryId,
+  };
 }
 
 function executeFactionCoup(state: GameState, countryId: string, f: Faction, dateStr: string): NewsItem | null {
@@ -199,7 +437,19 @@ function executeFactionCoup(state: GameState, countryId: string, f: Faction, dat
     exclude: [c.partyName, ...c.parties.map((p) => p.name)],
   });
   c.partyName = coupParty;
-  c.parties = buildDynamicPartiesSet(countryId, coupParty, c.government, 'coup');
+  c.parties = randomizePartiesOnPoliticalShift({
+    countryId,
+    government: c.government,
+    kind: 'coup',
+    rulingPartyName: coupParty,
+    region: c.region,
+    civilizationId: c.civilizationId,
+    existingParties: c.parties,
+    excludeLeaderNames: getExcludedPlayerLeaderNames(state),
+  });
+  if (state.characters[c.leaderId] && c.parties[0]?.leaderName) {
+    state.characters[c.leaderId].name = c.parties[0].leaderName;
+  }
   c.legitimacy = 42;
   f.power = 65;
   f.loyalty = 85;
@@ -208,6 +458,7 @@ function executeFactionCoup(state: GameState, countryId: string, f: Faction, dat
     day: state.day,
     dateStr,
     category: 'crisis',
+    isHeadline: true,
     title: `DARBE: ${f.name} Yönetime El Koydu!`,
     body: `Kontrolsüz güçlenen örgüt hükümeti devirdi ve yeni rejim kurdu.`,
     countryId,
@@ -264,6 +515,17 @@ export function runElection(state: GameState, countryId: string): NewsItem[] {
       c.partyName = topOpp.name;
       topOpp.isRuling = true;
       if (rulingParty) rulingParty.isRuling = false;
+      if (!topOpp.leaderName) {
+        topOpp.leaderName = generateRandomPartyLeaderName({
+          countryId: c.id,
+          region: c.region,
+          civilizationId: c.civilizationId,
+          exclude: getExcludedPlayerLeaderNames(state),
+        });
+      }
+      if (state.characters[c.leaderId] && topOpp.leaderName) {
+        state.characters[c.leaderId].name = topOpp.leaderName;
+      }
     }
   } else {
     c.legitimacy = Math.min(100, c.legitimacy + 12);
@@ -410,7 +672,19 @@ export function oppositionAttemptCoup(
       exclude: [c.partyName, ...c.parties.map((p) => p.name)],
     });
     c.partyName = coupParty;
-    c.parties = buildDynamicPartiesSet(countryId, coupParty, 'military_dict', 'coup');
+    c.parties = randomizePartiesOnPoliticalShift({
+      countryId,
+      government: 'military_dict',
+      kind: 'coup',
+      rulingPartyName: coupParty,
+      region: c.region,
+      civilizationId: c.civilizationId,
+      existingParties: c.parties,
+      excludeLeaderNames: getExcludedPlayerLeaderNames(state),
+    });
+    if (state.characters[c.leaderId] && c.parties[0]?.leaderName) {
+      state.characters[c.leaderId].name = c.parties[0].leaderName;
+    }
     c.legitimacy = 46;
     c.stability = Math.max(30, c.stability - 12);
     if (acceptForeignAid) {
@@ -450,6 +724,7 @@ export function oppositionStartCivilWar(
   c.oppositionWaitUntilDay = undefined;
   c.legitimacy = 50;
 
+  const excludedLeaders = getExcludedPlayerLeaderNames(state);
   const rebelParty = generateRandomPartyName({
     kind: 'civil_war',
     government: c.government,
@@ -461,16 +736,65 @@ export function oppositionStartCivilWar(
     exclude: [rebelParty, c.partyName],
   });
   c.partyName = playerCivilWarParty;
-  c.parties = buildDynamicPartiesSet(countryId, playerCivilWarParty, c.government, 'civil_war');
+  c.parties = randomizePartiesOnPoliticalShift({
+    countryId,
+    government: c.government,
+    kind: 'civil_war',
+    rulingPartyName: playerCivilWarParty,
+    rulingLeaderName: state.characters[c.leaderId]?.name,
+    region: c.region,
+    civilizationId: c.civilizationId,
+    existingParties: c.parties,
+    excludeLeaderNames: excludedLeaders,
+  });
 
-  // Create loyalist/provisional opponent country for civil war with random party name
+  // Create loyalist/provisional opponent country for civil war with random party and culturally matched leader
+  const rebelLeaderId = `LDR_${rebelTag}_${state.day}`;
+  const rebelParties = randomizePartiesOnPoliticalShift({
+    countryId: rebelTag,
+    government: c.government,
+    kind: 'civil_war',
+    rulingPartyName: rebelParty,
+    region: c.region,
+    civilizationId: c.civilizationId,
+    excludeLeaderNames: [...excludedLeaders, state.characters[c.leaderId]?.name || ''].filter(Boolean),
+    preservePlayerCreatedParties: false,
+  });
+  const rebelLeaderName =
+    rebelParties[0]?.leaderName ||
+    generateRandomPartyLeaderName({
+      countryId: rebelTag,
+      region: c.region,
+      civilizationId: c.civilizationId,
+      exclude: excludedLeaders,
+    });
+  state.characters[rebelLeaderId] = {
+    id: rebelLeaderId,
+    name: rebelLeaderName,
+    age: 46,
+    isAlive: true,
+    role: 'leader',
+    countryId: rebelTag,
+    fatherId: null,
+    motherId: null,
+    spouseId: null,
+    childrenIds: [],
+    traits: ['old_general'],
+    stats: { management: 26, admin: 26, military: 30, finance: 24, diplomacy: 25, intrigue: 26 },
+    ambition: 60,
+    opinionOfLeader: 50,
+    memories: {},
+    dna: generateRandomDNA('male', 'military'),
+  };
+
   const govClone = {
     ...c,
     id: rebelTag,
     nameTR: `${c.nameTR} Geçici Hükümeti`,
     nameEN: `${c.nameEN} Provisional Gov`,
+    leaderId: rebelLeaderId,
     partyName: rebelParty,
-    parties: buildDynamicPartiesSet(rebelTag, rebelParty, c.government, 'civil_war'),
+    parties: rebelParties,
     color: '#991b1b',
     isPlayer: false,
     relations: { [countryId]: { score: -100, atWar: true, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: true, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 } },
@@ -661,3 +985,677 @@ export function appointGeneralFromPool(state: GameState, countryId: string, name
   state.characters[id] = c;
   return c;
 }
+
+export interface FactionLeaderAssignOptions {
+  leaderMode: 'new' | 'existing';
+  existingCharId?: string;
+  leaderName?: string;
+  gender?: 'male' | 'female';
+  civilizationId?: string;
+  religionId?: string;
+}
+
+export function createPlayerFaction(
+  state: GameState,
+  actingCountryId: string,
+  opts: FactionLeaderAssignOptions & {
+    name: string;
+    archetype: Faction['archetype'];
+    demandedMinistry?: string;
+    targetCountryId?: string;
+  }
+): { ok: boolean; msg: string; factionId?: string; targetCountryId?: string } {
+  const sponsorC = state.countries[actingCountryId];
+  if (!sponsorC) return { ok: false, msg: 'Ülke bulunamadı.' };
+
+  const targetId =
+    opts.targetCountryId && state.countries[opts.targetCountryId] ? opts.targetCountryId : actingCountryId;
+  const targetC = state.countries[targetId];
+  if (!targetC) return { ok: false, msg: 'Hedef ülke bulunamadı.' };
+
+  const cleanName = opts.name.trim();
+  if (!cleanName) return { ok: false, msg: 'Örgüt veya tarikat adı boş bırakılamaz.' };
+
+  const isForeign = targetId !== actingCountryId;
+  const cost = isForeign ? 3500 : 2000;
+  if (isForeign) {
+    if (sponsorC.economy.secretTreasury < cost && sponsorC.economy.treasury < cost) {
+      return { ok: false, msg: `Yabancı ülkede örgüt kurmak için ${cost.toLocaleString()} gizli kasa veya hazine gerekli.` };
+    }
+    if (sponsorC.economy.secretTreasury >= cost) sponsorC.economy.secretTreasury -= cost;
+    else sponsorC.economy.treasury -= cost;
+  } else {
+    if (sponsorC.economy.treasury < cost) {
+      return { ok: false, msg: 'Yeni örgüt/tarikat kurmak için 2.000 hazine gerekli.' };
+    }
+    sponsorC.economy.treasury -= cost;
+  }
+
+  const civId = opts.civilizationId || targetC.civilizationId;
+  const relId = opts.religionId || targetC.religionId;
+  const targetProvs = Object.values(state.provinces).filter((p) => p.owner === targetId);
+  const ownedProv = isForeign
+    ? targetProvs.find((p) => !p.isCapital) || targetProvs[0]
+    : targetProvs.find((p) => p.isCapital) || targetProvs[0];
+
+  let leaderChar: Character | undefined;
+  if (opts.leaderMode === 'existing' && opts.existingCharId) {
+    leaderChar = state.characters[opts.existingCharId];
+    if (!leaderChar || !leaderChar.isAlive) {
+      return { ok: false, msg: 'Seçilen kişi hayatta değil veya bulunamadı.' };
+    }
+    if (opts.civilizationId) leaderChar.civilizationId = opts.civilizationId;
+    if (opts.religionId) leaderChar.religionId = opts.religionId;
+  } else {
+    const newId = `FACLDR_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+    const resolvedName =
+      opts.leaderName?.trim() ||
+      generateRandomPartyLeaderName({
+        countryId: targetId,
+        region: targetC.region,
+        civilizationId: civId,
+        gender: opts.gender,
+      });
+    leaderChar = {
+      id: newId,
+      name: resolvedName,
+      age: 34 + Math.floor(Math.random() * 18),
+      isAlive: true,
+      role: 'minister',
+      countryId: targetId,
+      originCountryId: actingCountryId,
+      fatherId: null,
+      motherId: null,
+      spouseId: null,
+      childrenIds: [],
+      traits: [],
+      stats: {
+        management: 28,
+        admin: 28,
+        military: 26,
+        finance: 26,
+        diplomacy: 28,
+        intrigue: 34,
+      },
+      ambition: 50,
+      opinionOfLeader: 95,
+      memories: {},
+      civilizationId: civId,
+      religionId: relId,
+      dna: generateRandomDNA(opts.gender || 'male', opts.archetype === 'religious' ? 'traditional' : 'suit'),
+    };
+    state.characters[newId] = leaderChar;
+  }
+
+  const facId = `FAC_${targetId}_CUSTOM_${Date.now()}`;
+  const fac: Faction = {
+    id: facId,
+    name: cleanName,
+    archetype: opts.archetype,
+    strongholdProvinces: ownedProv ? [ownedProv.id] : [],
+    power: isForeign ? 26 : 28,
+    loyalty: 92,
+    hasMinistry: null,
+    isPurged: false,
+    demandedMinistry: opts.demandedMinistry?.trim() || 'İstihbarat & İçişleri',
+    isPlayerControlled: true,
+    sponsorCountryId: isForeign ? actingCountryId : undefined,
+    leaderCharId: leaderChar.id,
+    leaderName: leaderChar.name,
+    civilizationId: leaderChar.civilizationId || civId,
+    religionId: leaderChar.religionId || relId,
+  };
+
+  targetC.factions.push(fac);
+  return {
+    ok: true,
+    factionId: facId,
+    targetCountryId: targetId,
+    msg: isForeign
+      ? `${targetC.nameTR} içinde gizli yapılanma kuruldu: ${cleanName} (Lider: ${leaderChar.name}).`
+      : `${cleanName} kuruldu! Başına ${leaderChar.name} atandı.`,
+  };
+}
+
+export function fundForeignFaction(
+  state: GameState,
+  sponsorCountryId: string,
+  targetCountryId: string,
+  factionId: string
+): { ok: boolean; msg: string } {
+  const sponsorC = state.countries[sponsorCountryId];
+  const targetC = state.countries[targetCountryId];
+  const fac = targetC?.factions.find((f) => f.id === factionId && !f.isPurged);
+  if (!sponsorC || !targetC || !fac) return { ok: false, msg: 'Yabancı örgüt bulunamadı.' };
+
+  const cost = 2500;
+  if (sponsorC.economy.secretTreasury < cost && sponsorC.economy.treasury < cost) {
+    return { ok: false, msg: 'Finansman için 2.500 gizli kasa veya hazine gerekli.' };
+  }
+  if (sponsorC.economy.secretTreasury >= cost) sponsorC.economy.secretTreasury -= cost;
+  else sponsorC.economy.treasury -= cost;
+
+  fac.power = Math.min(100, fac.power + 18);
+  fac.loyalty = Math.min(100, fac.loyalty + 14);
+  for (const pid of fac.strongholdProvinces) {
+    const p = state.provinces[pid];
+    if (p && p.owner === targetCountryId) {
+      p.unrest = Math.min(100, (p.unrest || 0) + 14);
+      p.loyalty = Math.max(10, p.loyalty - 10);
+    }
+  }
+  targetC.unrest = Math.min(100, targetC.unrest + 5);
+
+  return {
+    ok: true,
+    msg: `${targetC.nameTR} içindeki ${fac.name} silahlandırıldı (Güç %${Math.round(fac.power)}).`,
+  };
+}
+
+export function launchForeignFactionCivilWar(
+  state: GameState,
+  sponsorCountryId: string,
+  targetCountryId: string,
+  factionId: string
+): { ok: boolean; msg: string; warId?: string; rebelCountryId?: string } {
+  const sponsorC = state.countries[sponsorCountryId];
+  const targetC = state.countries[targetCountryId];
+  const fac = targetC?.factions.find((f) => f.id === factionId && !f.isPurged);
+  if (!sponsorC || !targetC || !fac) return { ok: false, msg: 'Örgüt veya hedef ülke bulunamadı.' };
+
+  const alreadyActive = Object.values(state.wars).some(
+    (w) => w.isFactionCivilWar && w.factionId === fac.id && w.targetCountryId === targetCountryId
+  );
+  if (alreadyActive) {
+    return { ok: false, msg: `${fac.name} için iç savaş zaten devam ediyor!` };
+  }
+
+  const cost = 4000;
+  if (sponsorC.economy.secretTreasury < cost && sponsorC.economy.treasury < cost) {
+    return { ok: false, msg: 'İç savaş başlatmak için 4.000 gizli kasa veya hazine gerekli.' };
+  }
+  if (sponsorC.economy.secretTreasury >= cost) sponsorC.economy.secretTreasury -= cost;
+  else sponsorC.economy.treasury -= cost;
+
+  const owned = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
+  if (owned.length === 0) return { ok: false, msg: 'Hedef ülkenin aktif toprağı yok.' };
+
+  const civId = `CIV_${targetCountryId}_${state.day}`;
+  const nonCap = owned.filter((p) => !p.isCapital);
+  const desiredCount =
+    owned.length <= 1
+      ? 0
+      : Math.max(1, Math.min(nonCap.length, Math.floor(owned.length * Math.min(0.42, 0.14 + fac.power / 240))));
+
+  const strongholdId = fac.strongholdProvinces[0];
+  const strongholdProv =
+    (strongholdId ? nonCap.find((p) => p.id === strongholdId) : undefined) || nonCap[0];
+
+  const rebelProvs: typeof owned = [];
+  if (desiredCount > 0 && strongholdProv) {
+    rebelProvs.push(strongholdProv);
+    const seen = new Set<number>([strongholdProv.id]);
+    const queue = [...strongholdProv.neighbors];
+    while (rebelProvs.length < desiredCount && queue.length > 0) {
+      const nId = queue.shift()!;
+      if (seen.has(nId)) continue;
+      seen.add(nId);
+      const np = nonCap.find((p) => p.id === nId);
+      if (np) {
+        rebelProvs.push(np);
+        queue.push(...np.neighbors);
+      }
+    }
+    for (const p of nonCap) {
+      if (rebelProvs.length >= desiredCount) break;
+      if (!seen.has(p.id)) {
+        rebelProvs.push(p);
+        seen.add(p.id);
+      }
+    }
+  }
+
+  const rebelGov: Country['government'] =
+    fac.archetype === 'religious'
+      ? 'one_party'
+      : fac.archetype === 'bureaucracy'
+      ? 'military_dict'
+      : 'republic';
+
+  const excludedLeaders = getExcludedPlayerLeaderNames(state);
+  const rebelParty = generateRandomPartyName({
+    kind: 'civil_war',
+    government: rebelGov,
+    exclude: [targetC.partyName, ...targetC.parties.map((p) => p.name)],
+  });
+
+  let leaderChar = fac.leaderCharId ? state.characters[fac.leaderCharId] : undefined;
+  let leaderId = leaderChar?.id || `LDR_${civId}`;
+  const leaderName =
+    fac.leaderName ||
+    leaderChar?.name ||
+    generateRandomPartyLeaderName({
+      countryId: civId,
+      region: targetC.region,
+      civilizationId: fac.civilizationId || targetC.civilizationId,
+      exclude: excludedLeaders,
+    });
+
+  if (leaderChar && leaderChar.isAlive) {
+    leaderChar.originCountryId = leaderChar.originCountryId || leaderChar.countryId || sponsorCountryId;
+    leaderChar.countryId = civId;
+    leaderChar.role = 'leader';
+    leaderChar.opinionOfLeader = 95;
+  } else {
+    leaderChar = {
+      id: leaderId,
+      name: leaderName,
+      age: 41,
+      isAlive: true,
+      role: 'leader',
+      countryId: civId,
+      originCountryId: sponsorCountryId,
+      fatherId: null,
+      motherId: null,
+      spouseId: null,
+      childrenIds: [],
+      traits: ['charismatic_orator'],
+      stats: { management: 28, admin: 27, military: 31, finance: 25, diplomacy: 27, intrigue: 32 },
+      ambition: 55,
+      opinionOfLeader: 95,
+      memories: {},
+      civilizationId: fac.civilizationId || targetC.civilizationId,
+      religionId: fac.religionId || targetC.religionId,
+      dna: generateRandomDNA('male', fac.archetype === 'religious' ? 'traditional' : 'military'),
+    };
+    state.characters[leaderId] = leaderChar;
+  }
+
+  const rebelParties = randomizePartiesOnPoliticalShift({
+    countryId: civId,
+    government: rebelGov,
+    kind: 'civil_war',
+    rulingPartyName: rebelParty,
+    rulingLeaderName: leaderName,
+    isPlayerCreatedRuling: true,
+    region: targetC.region,
+    civilizationId: fac.civilizationId || targetC.civilizationId,
+    excludeLeaderNames: excludedLeaders,
+    preservePlayerCreatedParties: false,
+  });
+
+  const palette = ['#f59e0b', '#10b981', '#06b6d4', '#e11d48', '#8b5cf6'];
+  const rebelColor = palette[Math.floor(Math.random() * palette.length)];
+
+  state.countries[civId] = {
+    ...targetC,
+    id: civId,
+    iso2: 'RV',
+    nameTR: `${fac.name} Cephesi`,
+    nameEN: `${fac.name} Front`,
+    partyName: rebelParty,
+    parties: rebelParties,
+    government: rebelGov,
+    color: rebelColor,
+    religionId: fac.religionId || targetC.religionId,
+    civilizationId: fac.civilizationId || targetC.civilizationId,
+    leaderId,
+    isPlayer: false,
+    vassalOf: null,
+    sponsoredBy: sponsorCountryId,
+    stability: 58,
+    legitimacy: 62,
+    unrest: 12,
+    economy: {
+      ...targetC.economy,
+      treasury: 14000,
+      secretTreasury: 3000,
+      debt: 0,
+      resources: { ...targetC.economy.resources, oil: Math.max(40, targetC.economy.resources.oil), food: Math.max(50, targetC.economy.resources.food) },
+    },
+    factions: [],
+    relations: {
+      [targetCountryId]: {
+        score: -100,
+        atWar: true,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        embargo: true,
+        casusBelliUntilDay: 0,
+        truceUntilDay: 0,
+        lastEnvoyDay: state.day,
+      },
+      [sponsorCountryId]: {
+        score: 85,
+        atWar: false,
+        allianceUntilDay: state.day + 365 * 5,
+        nonAggressionUntilDay: state.day + 365 * 5,
+        militaryAccess: true,
+        embargo: false,
+        casusBelliUntilDay: 0,
+        truceUntilDay: 0,
+        lastEnvoyDay: state.day,
+      },
+    },
+  };
+
+  targetC.relations[civId] = {
+    score: -100,
+    atWar: true,
+    allianceUntilDay: 0,
+    nonAggressionUntilDay: 0,
+    militaryAccess: false,
+    embargo: true,
+    casusBelliUntilDay: 0,
+    truceUntilDay: 0,
+    lastEnvoyDay: state.day,
+  };
+  sponsorC.relations[civId] = { ...state.countries[civId].relations[sponsorCountryId] };
+
+  for (let i = 0; i < rebelProvs.length; i++) {
+    const rp = rebelProvs[i];
+    rp.owner = civId;
+    rp.occupiedBy = null;
+    rp.occupationProgress = 0;
+    rp.isCapital = i === 0;
+    rp.loyalty = 82;
+  }
+
+  // Spawn rebel armed divisions based on faction power
+  const spawnProvs = rebelProvs.length > 0 ? rebelProvs : [owned[0]];
+  const unitCount = Math.max(2, Math.min(5, 2 + Math.floor(fac.power / 28)));
+  for (let i = 0; i < unitCount; i++) {
+    const sp = spawnProvs[i % spawnProvs.length];
+    const aid = `ARMY_CIV_${state.day}_${i}_${Math.floor(Math.random() * 999)}`;
+    state.armies[aid] = {
+      id: aid,
+      name: `${fac.name} ${i === 0 ? 'Öncü Tugayı' : `Direniş Alayı ${i + 1}`}`,
+      ownerId: civId,
+      provinceId: sp.id,
+      targetProvinceId: null,
+      destinationProvinceId: null,
+      routeQueue: [],
+      orderType: 'attack',
+      moveProgress: 0,
+      stance: 'attack',
+      unitType: i === 0 ? 'armor' : i % 2 === 0 ? 'infantry' : 'militia',
+      manpower: 12000 + Math.round(fac.power * 60),
+      morale: 88,
+      supply: 95,
+      equipment: 92,
+      training: 74,
+      generalId: null,
+      factionId: fac.id,
+    };
+  }
+
+  // Remove the underground faction cell inside targetC since it is now in open armed rebellion
+  targetC.factions = targetC.factions.filter((x) => x.id !== fac.id);
+  targetC.unrest = Math.min(100, targetC.unrest + 18);
+  targetC.stability = Math.max(12, targetC.stability - 10);
+
+  const warId = `WAR_CIV_${state.day}_${targetCountryId}`;
+  state.wars[warId] = {
+    id: warId,
+    name: `${targetC.nameTR} - ${fac.name} İç Savaşı`,
+    attackers: [civId],
+    defenders: [targetCountryId],
+    startDay: state.day,
+    warScore: 0,
+    attackerCasualties: 0,
+    defenderCasualties: 0,
+    attackerBattlesWon: 0,
+    defenderBattlesWon: 0,
+    isCivilWar: true,
+    isFactionCivilWar: true,
+    sponsorCountryId,
+    factionId: fac.id,
+    targetCountryId,
+  };
+
+  const dateStr = formatGameDate(state);
+  state.news.unshift({
+    id: `n_fciv_${state.day}_${targetCountryId}`,
+    day: state.day,
+    dateStr,
+    category: 'war',
+    isHeadline: true,
+    title: `DIŞ DESTEKLİ İÇ SAVAŞ: ${targetC.nameTR} Topraklarında ${fac.name} Ayaklandı!`,
+    body: `${leaderName} önderliğindeki ${fac.name} kuvvetleri ${spawnProvs.length} bölgede silahlı başkaldırı başlattı.`,
+    countryId: civId,
+  });
+
+  return {
+    ok: true,
+    warId,
+    rebelCountryId: civId,
+    msg: `${targetC.nameTR} içinde ${fac.name} iç savaşı başlatıldı (${unitCount} tugay, ${spawnProvs.length} il)!`,
+  };
+}
+
+export function settleSponsoredCivilWarPartition(
+  state: GameState,
+  warId: string,
+  opts?: { newStateName?: string; makeVassal?: boolean }
+): { ok: boolean; msg: string; newCountryId?: string } {
+  const war = state.wars[warId];
+  if (!war || !war.isFactionCivilWar) return { ok: false, msg: 'Sponsorlu iç savaş bulunamadı.' };
+
+  const civId = [...war.attackers, ...war.defenders].find((id) => id.startsWith('CIV_'));
+  const targetId = war.targetCountryId || [...war.attackers, ...war.defenders].find((id) => id !== civId);
+  if (!civId || !targetId) return { ok: false, msg: 'İç savaş tarafları eksik.' };
+
+  const civC = state.countries[civId];
+  const targetC = state.countries[targetId];
+  const sponsorId = war.sponsorCountryId || civC?.sponsoredBy;
+  const sponsorC = sponsorId ? state.countries[sponsorId] : undefined;
+  const dateStr = formatGameDate(state);
+
+  // Any province owned by CIV_ OR currently occupied by CIV_ becomes permanent territory of the new state!
+  const allHeldByCiv = Object.values(state.provinces).filter(
+    (p) => p.owner === civId || p.occupiedBy === civId
+  );
+
+  // Close related active battles
+  for (const [bId, bat] of Object.entries(state.battles || {})) {
+    if (bat.warId === warId) {
+      for (const aId of [...bat.attackerArmyIds, ...bat.defenderArmyIds]) {
+        if (state.armies[aId]) state.armies[aId].inBattleId = null;
+      }
+      delete state.battles![bId];
+    }
+  }
+
+  // Clear war flags & set truce
+  if (civC && targetC) {
+    civC.relations[targetId] = {
+      ...(civC.relations[targetId] || {
+        score: -55,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        embargo: false,
+        casusBelliUntilDay: 0,
+        lastEnvoyDay: state.day,
+      }),
+      atWar: false,
+      truceUntilDay: state.day + 365 * 3,
+    };
+    targetC.relations[civId] = {
+      ...(targetC.relations[civId] || {
+        score: -55,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        embargo: false,
+        casusBelliUntilDay: 0,
+        lastEnvoyDay: state.day,
+      }),
+      atWar: false,
+      truceUntilDay: state.day + 365 * 3,
+    };
+  }
+  delete state.wars[warId];
+
+  // Clear temporary occupation flags between the two sides
+  for (const p of Object.values(state.provinces)) {
+    if (p.owner === civId && p.occupiedBy === targetId) {
+      p.occupiedBy = null;
+      p.occupationProgress = 0;
+    }
+  }
+
+  if (allHeldByCiv.length === 0 || !civC) {
+    // Rebellion crushed completely -> clean up CIV_
+    delete state.countries[civId];
+    for (const a of Object.values(state.armies)) {
+      if (a.ownerId === civId) delete state.armies[a.id];
+    }
+    return {
+      ok: true,
+      msg: `İç savaş sona erdi; isyancı güçlerin toprağı kalmadığı için hükümet duruma hakim oldu.`,
+    };
+  }
+
+  // Transfer all held & occupied territories permanently into the newly established sovereign state!
+  for (const p of allHeldByCiv) {
+    p.owner = civId;
+    p.occupiedBy = null;
+    p.occupationProgress = 0;
+    p.loyalty = Math.max(70, p.loyalty);
+  }
+
+  // Ensure new state has a clear capital (highest population held province)
+  const sortedHeld = [...allHeldByCiv].sort((a, b) => b.population - a.population);
+  for (const p of sortedHeld) p.isCapital = false;
+  if (sortedHeld[0]) {
+    sortedHeld[0].isCapital = true;
+    civC.capital = sortedHeld[0].name;
+  }
+
+  // Ensure target still has a capital if it kept provinces
+  const targetRemaining = Object.values(state.provinces).filter((p) => p.owner === targetId);
+  if (targetRemaining.length > 0 && !targetRemaining.some((p) => p.isCapital)) {
+    const newTargetCap = [...targetRemaining].sort((a, b) => b.population - a.population)[0];
+    newTargetCap.isCapital = true;
+    if (targetC) targetC.capital = newTargetCap.name;
+  }
+
+  const finalName =
+    opts?.newStateName?.trim() ||
+    (targetRemaining.length > 0
+      ? `Yeni ${civC.nameTR.replace(' Cephesi', '')} Devleti`
+      : `${targetC?.nameTR || civC.nameTR} Halk Yönetimi`);
+  civC.nameTR = finalName;
+  civC.nameEN = finalName;
+  civC.vassalOf = (opts?.makeVassal ?? true) && sponsorId ? sponsorId : null;
+  civC.legitimacy = 74;
+  civC.stability = 68;
+  civC.population = allHeldByCiv.reduce((s, p) => s + p.population, 0);
+
+  if (sponsorC && sponsorId) {
+    civC.relations[sponsorId] = {
+      score: 92,
+      atWar: false,
+      allianceUntilDay: state.day + 365 * 6,
+      nonAggressionUntilDay: state.day + 365 * 6,
+      militaryAccess: true,
+      embargo: false,
+      casusBelliUntilDay: 0,
+      truceUntilDay: 0,
+      lastEnvoyDay: state.day,
+    };
+    sponsorC.relations[civId] = { ...civC.relations[sponsorId] };
+  }
+
+  const leaderName = state.characters[civC.leaderId]?.name || civC.parties[0]?.leaderName || 'Devlet Başkanı';
+  state.news.unshift({
+    id: `n_newstate_${state.day}_${civId}`,
+    day: state.day,
+    dateStr,
+    category: 'diplomacy',
+    isHeadline: true,
+    title: `YENİ DEVLET İLAN EDİLDİ: ${civC.nameTR}!`,
+    body: `${leaderName} liderliğindeki güçler barış antlaşmasıyla ${allHeldByCiv.length} ilde bağımsızlığını tescilledi${civC.vassalOf && sponsorC ? ` (${sponsorC.nameTR} himayesinde)` : ''}.`,
+    countryId: civId,
+  });
+
+  return {
+    ok: true,
+    newCountryId: civId,
+    msg: `Barış imzalandı! ${allHeldByCiv.length} ilde "${civC.nameTR}" resmen kuruldu.`,
+  };
+}
+
+export function assignFactionLeader(
+  state: GameState,
+  countryId: string,
+  factionId: string,
+  opts: FactionLeaderAssignOptions
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const f = c?.factions.find((x) => x.id === factionId);
+  if (!c || !f) return { ok: false, msg: 'Örgüt bulunamadı.' };
+
+  const civId = opts.civilizationId || f.civilizationId || c.civilizationId;
+  const relId = opts.religionId || f.religionId || c.religionId;
+
+  let leaderChar: Character | undefined;
+  if (opts.leaderMode === 'existing' && opts.existingCharId) {
+    leaderChar = state.characters[opts.existingCharId];
+    if (!leaderChar || !leaderChar.isAlive) {
+      return { ok: false, msg: 'Seçilen kişi hayatta değil veya bulunamadı.' };
+    }
+  } else {
+    const newId = `FACLDR_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+    const resolvedName =
+      opts.leaderName?.trim() ||
+      generateRandomPartyLeaderName({
+        countryId,
+        region: c.region,
+        civilizationId: civId,
+        gender: opts.gender,
+      });
+    leaderChar = {
+      id: newId,
+      name: resolvedName,
+      age: 34 + Math.floor(Math.random() * 18),
+      isAlive: true,
+      role: 'minister',
+      countryId,
+      fatherId: null,
+      motherId: null,
+      spouseId: null,
+      childrenIds: [],
+      traits: [],
+      stats: {
+        management: 28,
+        admin: 28,
+        military: 26,
+        finance: 26,
+        diplomacy: 28,
+        intrigue: 34,
+      },
+      ambition: 50,
+      opinionOfLeader: 95,
+      memories: {},
+      civilizationId: civId,
+      religionId: relId,
+      dna: generateRandomDNA(opts.gender || 'male', f.archetype === 'religious' ? 'traditional' : 'suit'),
+    };
+    state.characters[newId] = leaderChar;
+  }
+
+  f.leaderCharId = leaderChar.id;
+  f.leaderName = leaderChar.name;
+  f.civilizationId = leaderChar.civilizationId || civId;
+  f.religionId = leaderChar.religionId || relId;
+  f.loyalty = Math.min(100, f.loyalty + 15);
+  f.betrayalWarningDays = undefined;
+  return {
+    ok: true,
+    msg: `${f.name} liderliği ${leaderChar.name} isimli kişiye devredildi.`,
+  };
+}
+

@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActiveBattle, ArmyUnit, BattleOutcome, GameSpeed, GameState, UnitType } from '../types/game';
-import { UNIT_COSTS, getProvinceWeather, retreatFromBattle } from '../engine/military';
+import { UNIT_COSTS, getProvinceWeather, isAirUnit, isNavalUnit, retreatFromBattle } from '../engine/military';
 
 interface Props {
   state: GameState;
@@ -43,8 +43,8 @@ const PHASE_TR: Record<ActiveBattle['phase'], string> = {
 };
 
 function renderUnitGlyph(unitType: UnitType, className: string) {
-  if (unitType === 'navy') return <Anchor className={className} />;
-  if (unitType === 'air' || unitType === 'paratrooper') return <Plane className={className} />;
+  if (isNavalUnit(unitType)) return <Anchor className={className} />;
+  if (isAirUnit(unitType) || unitType === 'paratrooper') return <Plane className={className} />;
   if (unitType === 'armor' || unitType === 'artillery') return <Swords className={className} />;
   return <Shield className={className} />;
 }

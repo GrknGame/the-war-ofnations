@@ -24,10 +24,13 @@ import {
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import {
-  buildDynamicPartiesSet,
+  generateRandomPartyLeaderName,
   generateRandomPartyName,
   getRealCountryParties,
+  getScenarioRealLeaderName,
+  randomizePartiesOnPoliticalShift,
 } from '../data/politicalParties';
+import { getRealLeaderFamily, FamilyRelativeDef } from '../data/realLeaderFamilies';
 import { loadSavedMapLabels } from '../network/mapLabelsApi';
 
 export interface WorldMapCountryMeta {
@@ -68,6 +71,7 @@ export interface WorldMapRaw {
     labelX?: number;
     labelY?: number;
     poly: number[][];
+    polys?: number[][][];
     population: number;
     taxIncome: number;
     resource: ResourceType;
@@ -81,12 +85,36 @@ export interface WorldMapRaw {
   }>;
 }
 
+export interface CustomExtendedRelative {
+  relation: 'uncle_paternal' | 'aunt_paternal' | 'uncle_maternal' | 'aunt_maternal';
+  name: string;
+  age: number;
+  isAlive: boolean;
+}
+
+export interface CustomAncestryOptions {
+  enabled: boolean;
+  fatherName?: string;
+  fatherAge?: number;
+  fatherAlive?: boolean;
+  motherName?: string;
+  motherAge?: number;
+  motherAlive?: boolean;
+  paternalGrandfatherName?: string;
+  paternalGrandmotherName?: string;
+  maternalGrandfatherName?: string;
+  maternalGrandmotherName?: string;
+  extendedRelatives?: CustomExtendedRelative[];
+}
+
 export interface GameSetupOptions {
   scenarioId: ScenarioId;
   countryId: string;
   useHistoricalLeader: boolean;
   customCountryName?: string;
   customPartyName?: string;
+  partyMode?: 'existing' | 'new';
+  selectedExistingPartyId?: string;
   leaderName?: string;
   leaderAge?: number;
   gender?: 'male' | 'female';
@@ -95,6 +123,7 @@ export interface GameSetupOptions {
   government: GovernmentType;
   traits: string[];
   dna: PortraitDNA;
+  customAncestry?: CustomAncestryOptions;
   isMultiplayer?: boolean;
   roomCode?: string;
   extraPlayerCountries?: Array<{
@@ -214,8 +243,108 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     const chosenCiv = isPlayer ? opts.civilizationId : mc.civ;
     const chosenRel = isPlayer ? opts.religionId : mc.rel;
 
+    const isPlayerCustomLeader = isPlayer && !opts.useHistoricalLeader;
+    const isCustomCountryName = isPlayer && Boolean(opts.customCountryName?.trim());
+
+    const typedCustomParty = isPlayer ? opts.customPartyName?.trim() : undefined;
+    const resolvedCustomLeader = isPlayerCustomLeader
+      ? opts.leaderName?.trim() ||
+        generateRandomPartyLeaderName({
+          countryId: mc.iso3,
+          region: mc.region,
+          civilizationId: chosenCiv,
+          gender: opts.gender,
+        })
+      : undefined;
+
+    let parties = getRealCountryParties(
+      mc.iso3,
+      mc.nameTR,
+      opts.scenarioId,
+      undefined,
+      undefined,
+      mc.region,
+      chosenCiv
+    );
+
+    if (isPlayerCustomLeader) {
+      const partyMode = opts.partyMode || (typedCustomParty ? 'new' : 'existing');
+      if (partyMode === 'existing') {
+        const chosenIdx = Math.max(
+          0,
+          parties.findIndex((p) => p.id === opts.selectedExistingPartyId)
+        );
+        const picked = {
+          ...parties[chosenIdx],
+          leaderName: resolvedCustomLeader,
+          isPlayerCreated: true,
+          isRuling: true,
+        };
+        const others = parties
+          .filter((_, idx) => idx !== chosenIdx)
+          .map((p) => ({ ...p, isRuling: false }));
+        parties = [picked, ...others];
+      } else if (isCustomCountryName) {
+        const rulingPartyName =
+          typedCustomParty ||
+          generateRandomPartyName({ kind: 'custom', government: chosenGov });
+        parties = randomizePartiesOnPoliticalShift({
+          countryId: mc.iso3,
+          government: chosenGov,
+          kind: 'custom',
+          rulingPartyName,
+          rulingLeaderName: resolvedCustomLeader,
+          isPlayerCreatedRuling: true,
+          region: mc.region,
+          civilizationId: chosenCiv,
+        });
+      } else {
+        // New player-founded party alongside the country's real opposition parties & leaders
+        const rulingPartyName =
+          typedCustomParty ||
+          generateRandomPartyName({
+            kind: 'custom',
+            government: chosenGov,
+            exclude: parties.map((p) => p.name),
+          });
+        const newParty = {
+          id: `P_${mc.iso3}_CUSTOM`,
+          name: rulingPartyName,
+          leaderName: resolvedCustomLeader,
+          isPlayerCreated: true,
+          ideology:
+            chosenGov === 'absolute_monarchy' || chosenGov === 'monarchy'
+              ? ('religious' as const)
+              : chosenGov === 'military_dict' || chosenGov === 'one_party'
+                ? ('nationalist' as const)
+                : ('center' as const),
+          popularity: 42,
+          isRuling: true,
+          isBanned: false,
+        };
+        const oppParties = parties.slice(1, 4).map((p) => ({ ...p, isRuling: false }));
+        parties = [newParty, ...oppParties];
+      }
+    } else if (isCustomCountryName) {
+      const rulingPartyName =
+        typedCustomParty ||
+        generateRandomPartyName({ kind: 'custom', government: chosenGov });
+      parties = randomizePartiesOnPoliticalShift({
+        countryId: mc.iso3,
+        government: chosenGov,
+        kind: 'custom',
+        rulingPartyName,
+        rulingLeaderName: getScenarioRealLeaderName(mc.iso3, opts.scenarioId, mc.region, chosenCiv),
+        isPlayerCreatedRuling: Boolean(typedCustomParty),
+        region: mc.region,
+        civilizationId: chosenCiv,
+      });
+    }
+    const partyName = parties[0]?.name || `${mc.nameTR} Ulusal Partisi`;
+
     // Leader creation (20-35 base stats, upgradable up to 100 via Research)
     const histPreset = scenarioHist[mc.iso3]?.leader;
+    const scenarioRealLeader = getScenarioRealLeaderName(mc.iso3, opts.scenarioId, mc.region, chosenCiv);
     const leaderId = `LDR_${mc.iso3}`;
     let leaderStats: StatBlock = {
       management: 24 + (mc.rank <= 20 ? 5 : 0),
@@ -229,7 +358,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     let leaderTraits = ['charismatic_orator'];
     let secretVaultBonus = 0;
 
-    if (isPlayer && !opts.useHistoricalLeader) {
+    if (isPlayerCustomLeader) {
       leaderTraits = opts.traits.slice(0, 2);
       for (const trId of leaderTraits) {
         const tr = LEADER_TRAITS.find((x) => x.id === trId);
@@ -256,11 +385,17 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     const leaderChar: Character = {
       id: leaderId,
       name:
-        isPlayer && !opts.useHistoricalLeader && opts.leaderName
-          ? opts.leaderName
-          : histPreset?.name || `${mc.nameEN} Leader`,
+        resolvedCustomLeader ||
+        histPreset?.name ||
+        scenarioRealLeader ||
+        parties[0]?.leaderName ||
+        generateRandomPartyLeaderName({
+          countryId: mc.iso3,
+          region: mc.region,
+          civilizationId: chosenCiv,
+        }),
       age:
-        isPlayer && !opts.useHistoricalLeader && opts.leaderAge
+        isPlayerCustomLeader && opts.leaderAge
           ? opts.leaderAge
           : histPreset?.age || 44 + (mc.rank % 15),
       isAlive: true,
@@ -275,12 +410,23 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       ambition: 60,
       opinionOfLeader: 100,
       memories: {},
+      civilizationId: chosenCiv,
+      religionId: chosenRel,
       dna:
-        isPlayer && !opts.useHistoricalLeader
+        isPlayerCustomLeader
           ? opts.dna
           : histPreset?.dna || generateRandomDNA('male', chosenGov === 'military_dict' ? 'military' : 'suit'),
     };
     characters[leaderId] = leaderChar;
+
+    // Populate authentic family tree for real-world/historical leaders OR custom ancestry for custom leaders
+    if (isPlayerCustomLeader) {
+      if (opts.customAncestry?.enabled) {
+        populateCustomAncestry(characters, mc.iso3, leaderChar, opts.customAncestry, chosenCiv, chosenRel);
+      }
+    } else {
+      populateRealLeaderFamily(characters, mc.iso3, leaderChar, opts.scenarioId, chosenCiv, chosenRel);
+    }
 
     // Historical generals
     const histGens = scenarioHist[mc.iso3]?.generals || [];
@@ -330,19 +476,6 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       };
     });
 
-    // Political parties: real-world parties for existing nations, random party for custom player creations
-    const isCustomCreation =
-      isPlayer && (!opts.useHistoricalLeader || Boolean(opts.customCountryName?.trim()));
-    const typedCustomParty = isPlayer ? opts.customPartyName?.trim() : undefined;
-
-    let parties = getRealCountryParties(mc.iso3, mc.nameTR, opts.scenarioId, typedCustomParty);
-    if (isCustomCreation) {
-      const rulingPartyName =
-        typedCustomParty ||
-        generateRandomPartyName({ kind: 'custom', government: chosenGov });
-      parties = buildDynamicPartiesSet(mc.iso3, rulingPartyName, chosenGov, 'custom');
-    }
-    const partyName = parties[0]?.name || `${mc.nameTR} Ulusal Partisi`;
 
     const startTreasury = Math.round(
       Math.max(8500, Math.min(280000, (mc.population / 2200) * (mc.rank <= 15 ? 1.8 : 1)))
@@ -504,6 +637,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     contracts: [],
     ultimatums: [],
     intrigues: [],
+    navalWarnings: [],
     news: [],
     activeCrisis: null,
     globalOilPrice: 78,
@@ -682,3 +816,437 @@ export function recomputeGlobalRanks(state: GameState) {
     c.globalRank = idx + 1;
   });
 }
+
+function makeFamilyCharacter(opts: {
+  id: string;
+  name: string;
+  age: number;
+  gender: 'male' | 'female';
+  isAlive: boolean;
+  role: Character['role'];
+  countryId: string;
+  civilizationId: string;
+  religionId: string;
+  isHistoricalAncestor?: boolean;
+  familyRelation?: Character['familyRelation'];
+  originCountryId?: string;
+  fatherId?: string | null;
+  motherId?: string | null;
+  spouseId?: string | null;
+}): Character {
+  return {
+    id: opts.id,
+    name: opts.name,
+    age: opts.age,
+    isAlive: opts.isAlive,
+    role: opts.role,
+    countryId: opts.countryId,
+    originCountryId: opts.originCountryId ?? opts.countryId,
+    fatherId: opts.fatherId ?? null,
+    motherId: opts.motherId ?? null,
+    spouseId: opts.spouseId ?? null,
+    childrenIds: [],
+    traits: [],
+    stats: {
+      management: 26,
+      admin: 26,
+      military: 24,
+      finance: 25,
+      diplomacy: 27,
+      intrigue: 24,
+    },
+    ambition: 42,
+    opinionOfLeader: 90,
+    memories: {},
+    civilizationId: opts.civilizationId,
+    religionId: opts.religionId,
+    isHistoricalAncestor: opts.isHistoricalAncestor,
+    familyRelation: opts.familyRelation,
+    dna: generateRandomDNA(opts.gender, opts.role === 'general' ? 'military' : 'suit'),
+  };
+}
+
+function populateRealLeaderFamily(
+  characters: Record<string, Character>,
+  countryId: string,
+  leader: Character,
+  scenarioId: ScenarioId,
+  civilizationId: string,
+  religionId: string
+) {
+  const def = getRealLeaderFamily(leader.name, scenarioId);
+  if (!def) return;
+
+  const addRel = (
+    suffix: string,
+    rel: FamilyRelativeDef | undefined,
+    role: Character['role'],
+    isAncestor = false,
+    familyRelation?: Character['familyRelation']
+  ): Character | null => {
+    if (!rel?.name?.trim()) return null;
+    const id = `FAM_${countryId}_${suffix}`;
+    const ch = makeFamilyCharacter({
+      id,
+      name: rel.name.trim(),
+      age: rel.age,
+      gender: rel.gender,
+      isAlive: rel.isAlive ?? true,
+      role,
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: isAncestor,
+      familyRelation,
+    });
+    characters[id] = ch;
+    return ch;
+  };
+
+  const spouse = addRel('SPOUSE', def.spouse, 'spouse', false);
+  if (spouse) {
+    leader.spouseId = spouse.id;
+    spouse.spouseId = leader.id;
+  }
+
+  const father = addRel('FATHER', def.father, 'civilian', true, 'father');
+  const mother = addRel('MOTHER', def.mother, 'civilian', true, 'mother');
+  if (father && mother) {
+    father.spouseId = mother.id;
+    mother.spouseId = father.id;
+  }
+  if (father) {
+    leader.fatherId = father.id;
+    father.childrenIds.push(leader.id);
+  }
+  if (mother) {
+    leader.motherId = mother.id;
+    mother.childrenIds.push(leader.id);
+  }
+
+  const pGF = addRel('PGF', def.paternalGrandfather, 'civilian', true, 'paternal_grandfather');
+  const pGM = addRel('PGM', def.paternalGrandmother, 'civilian', true, 'paternal_grandmother');
+  if (pGF && pGM) {
+    pGF.spouseId = pGM.id;
+    pGM.spouseId = pGF.id;
+  }
+  if (father) {
+    if (pGF) {
+      father.fatherId = pGF.id;
+      pGF.childrenIds.push(father.id);
+    }
+    if (pGM) {
+      father.motherId = pGM.id;
+      pGM.childrenIds.push(father.id);
+    }
+  }
+
+  const mGF = addRel('MGF', def.maternalGrandfather, 'civilian', true, 'maternal_grandfather');
+  const mGM = addRel('MGM', def.maternalGrandmother, 'civilian', true, 'maternal_grandmother');
+  if (mGF && mGM) {
+    mGF.spouseId = mGM.id;
+    mGM.spouseId = mGF.id;
+  }
+  if (mother) {
+    if (mGF) {
+      mother.fatherId = mGF.id;
+      mGF.childrenIds.push(mother.id);
+    }
+    if (mGM) {
+      mother.motherId = mGM.id;
+      mGM.childrenIds.push(mother.id);
+    }
+  }
+
+  if (def.children && def.children.length > 0) {
+    const leaderIsFemale = leader.dna?.gender === 'female';
+    def.children.slice(0, 4).forEach((cDef, idx) => {
+      const childRole: Character['role'] =
+        cDef.role || (idx === 0 ? 'heir' : 'civilian');
+      const cid = `FAM_${countryId}_CHILD_${idx}`;
+      const child = makeFamilyCharacter({
+        id: cid,
+        name: cDef.name,
+        age: cDef.age,
+        gender: cDef.gender,
+        isAlive: cDef.isAlive ?? true,
+        role: childRole,
+        countryId,
+        originCountryId: countryId,
+        civilizationId,
+        religionId,
+        fatherId: leaderIsFemale ? spouse?.id || null : leader.id,
+        motherId: leaderIsFemale ? leader.id : spouse?.id || null,
+      });
+      child.education = cDef.age < 18 ? 'economics' : undefined;
+      characters[cid] = child;
+      leader.childrenIds.push(cid);
+      if (spouse) spouse.childrenIds.push(cid);
+    });
+  }
+}
+
+function populateCustomAncestry(
+  characters: Record<string, Character>,
+  countryId: string,
+  leader: Character,
+  ancestry: CustomAncestryOptions,
+  civilizationId: string,
+  religionId: string
+) {
+  let father: Character | null = null;
+  let mother: Character | null = null;
+  let pgf: Character | null = null;
+  let pgm: Character | null = null;
+  let mgf: Character | null = null;
+  let mgm: Character | null = null;
+
+  if (ancestry.fatherName?.trim()) {
+    father = makeFamilyCharacter({
+      id: `ANC_${countryId}_FATHER`,
+      name: ancestry.fatherName.trim(),
+      age: ancestry.fatherAge ?? Math.min(92, leader.age + 26),
+      gender: 'male',
+      isAlive: ancestry.fatherAlive ?? false,
+      role: ancestry.fatherAlive ? 'minister' : 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'father',
+    });
+    characters[father.id] = father;
+    leader.fatherId = father.id;
+    father.childrenIds.push(leader.id);
+  }
+
+  if (ancestry.motherName?.trim()) {
+    mother = makeFamilyCharacter({
+      id: `ANC_${countryId}_MOTHER`,
+      name: ancestry.motherName.trim(),
+      age: ancestry.motherAge ?? Math.min(90, leader.age + 24),
+      gender: 'female',
+      isAlive: ancestry.motherAlive ?? false,
+      role: ancestry.motherAlive ? 'minister' : 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'mother',
+    });
+    characters[mother.id] = mother;
+    leader.motherId = mother.id;
+    mother.childrenIds.push(leader.id);
+  }
+
+  if (father && mother) {
+    father.spouseId = mother.id;
+    mother.spouseId = father.id;
+  }
+
+  if (ancestry.paternalGrandfatherName?.trim()) {
+    pgf = makeFamilyCharacter({
+      id: `ANC_${countryId}_PGF`,
+      name: ancestry.paternalGrandfatherName.trim(),
+      age: Math.min(96, (father?.age || leader.age + 26) + 25),
+      gender: 'male',
+      isAlive: false,
+      role: 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'paternal_grandfather',
+    });
+    characters[pgf.id] = pgf;
+    if (father) {
+      father.fatherId = pgf.id;
+      pgf.childrenIds.push(father.id);
+    }
+  }
+
+  if (ancestry.paternalGrandmotherName?.trim()) {
+    pgm = makeFamilyCharacter({
+      id: `ANC_${countryId}_PGM`,
+      name: ancestry.paternalGrandmotherName.trim(),
+      age: Math.min(94, (father?.age || leader.age + 26) + 23),
+      gender: 'female',
+      isAlive: false,
+      role: 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'paternal_grandmother',
+    });
+    characters[pgm.id] = pgm;
+    if (father) {
+      father.motherId = pgm.id;
+      pgm.childrenIds.push(father.id);
+    }
+  }
+
+  if (pgf && pgm) {
+    pgf.spouseId = pgm.id;
+    pgm.spouseId = pgf.id;
+  }
+
+  if (ancestry.maternalGrandfatherName?.trim()) {
+    mgf = makeFamilyCharacter({
+      id: `ANC_${countryId}_MGF`,
+      name: ancestry.maternalGrandfatherName.trim(),
+      age: Math.min(96, (mother?.age || leader.age + 24) + 25),
+      gender: 'male',
+      isAlive: false,
+      role: 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'maternal_grandfather',
+    });
+    characters[mgf.id] = mgf;
+    if (mother) {
+      mother.fatherId = mgf.id;
+      mgf.childrenIds.push(mother.id);
+    }
+  }
+
+  if (ancestry.maternalGrandmotherName?.trim()) {
+    mgm = makeFamilyCharacter({
+      id: `ANC_${countryId}_MGM`,
+      name: ancestry.maternalGrandmotherName.trim(),
+      age: Math.min(94, (mother?.age || leader.age + 24) + 23),
+      gender: 'female',
+      isAlive: false,
+      role: 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: true,
+      familyRelation: 'maternal_grandmother',
+    });
+    characters[mgm.id] = mgm;
+    if (mother) {
+      mother.motherId = mgm.id;
+      mgm.childrenIds.push(mother.id);
+    }
+  }
+
+  if (mgf && mgm) {
+    mgf.spouseId = mgm.id;
+    mgm.spouseId = mgf.id;
+  }
+
+  // Extended relatives (Amca, Hala, Dayı, Teyze)
+  const rels = ancestry.extendedRelatives || [];
+  rels.forEach((rel, idx) => {
+    const cleanName = rel.name?.trim();
+    if (!cleanName) return;
+    const isPaternal = rel.relation === 'uncle_paternal' || rel.relation === 'aunt_paternal';
+    const isMale = rel.relation === 'uncle_paternal' || rel.relation === 'uncle_maternal';
+    const parentF = isPaternal ? pgf : mgf;
+    const parentM = isPaternal ? pgm : mgm;
+
+    const ch = makeFamilyCharacter({
+      id: `ANC_${countryId}_EXT_${idx}`,
+      name: cleanName,
+      age: Math.max(18, Math.min(95, rel.age || (isPaternal ? (father?.age || leader.age + 22) - 3 : (mother?.age || leader.age + 20) - 3))),
+      gender: isMale ? 'male' : 'female',
+      isAlive: rel.isAlive,
+      role: rel.isAlive ? 'minister' : 'civilian',
+      countryId,
+      originCountryId: countryId,
+      civilizationId,
+      religionId,
+      isHistoricalAncestor: false,
+      familyRelation: rel.relation,
+      fatherId: parentF?.id || null,
+      motherId: parentM?.id || null,
+    });
+    ch.stats = {
+      management: 29,
+      admin: 28,
+      military: isMale ? 30 : 25,
+      finance: 28,
+      diplomacy: 31,
+      intrigue: 29,
+    };
+    characters[ch.id] = ch;
+    if (parentF) parentF.childrenIds.push(ch.id);
+    if (parentM) parentM.childrenIds.push(ch.id);
+  });
+}
+
+export function getFamilyRelationLabelTR(
+  char: Character,
+  leader?: Character | null
+): string {
+  if (char.familyRelation === 'uncle_paternal') return 'Amca';
+  if (char.familyRelation === 'aunt_paternal') return 'Hala';
+  if (char.familyRelation === 'uncle_maternal') return 'Dayı';
+  if (char.familyRelation === 'aunt_maternal') return 'Teyze';
+  if (char.familyRelation === 'father' || (leader?.fatherId && char.id === leader.fatherId)) return 'Baba';
+  if (char.familyRelation === 'mother' || (leader?.motherId && char.id === leader.motherId)) return 'Anne';
+  if (char.familyRelation === 'paternal_grandfather') return 'Baba Tarafı Dede';
+  if (char.familyRelation === 'paternal_grandmother') return 'Baba Tarafı Babaanne';
+  if (char.familyRelation === 'maternal_grandfather') return 'Anne Tarafı Dede';
+  if (char.familyRelation === 'maternal_grandmother') return 'Anne Tarafı Anneanne';
+  if (leader?.childrenIds?.includes(char.id) || char.role === 'heir') {
+    return char.role === 'heir' ? 'Çocuk / Varis' : 'Çocuk';
+  }
+  if ((leader?.spouseId && char.id === leader.spouseId) || char.role === 'spouse') return 'Eş';
+  if (char.role === 'general' || char.role === 'marshal') return 'General';
+  if (char.role === 'minister') return 'Bakan / Yönetici';
+  if (char.role === 'puppet_ruler') return 'Kukla Devlet Lideri';
+  return 'Aile Üyesi';
+}
+
+export function getLivingFamilyCandidates(
+  state: GameState,
+  countryId: string
+): Array<{ char: Character; label: string }> {
+  const country = state.countries[countryId];
+  if (!country) return [];
+  const leader = state.characters[country.leaderId];
+  const childSet = new Set(leader?.childrenIds || []);
+
+  const priority = (ch: Character): number => {
+    if (
+      ch.familyRelation === 'uncle_paternal' ||
+      ch.familyRelation === 'uncle_maternal' ||
+      ch.familyRelation === 'aunt_paternal' ||
+      ch.familyRelation === 'aunt_maternal'
+    ) {
+      return 0;
+    }
+    if (childSet.has(ch.id) || ch.role === 'heir') return 1;
+    if (ch.id === leader?.fatherId || ch.id === leader?.motherId || ch.familyRelation === 'father' || ch.familyRelation === 'mother') {
+      return 2;
+    }
+    if (ch.id === leader?.spouseId || ch.role === 'spouse') return 3;
+    if (ch.role === 'general' || ch.role === 'marshal') return 4;
+    if (ch.role === 'minister') return 5;
+    return 6;
+  };
+
+  return Object.values(state.characters)
+    .filter((ch) => {
+      if (!ch.isAlive || ch.id === country.leaderId) return false;
+      const belongsToPlayer = ch.countryId === countryId || ch.originCountryId === countryId;
+      if (!belongsToPlayer) return false;
+      // Don't offer someone who is already ruling another country unless they are still available at home
+      if (ch.role === 'puppet_ruler' && ch.countryId !== countryId) return false;
+      return true;
+    })
+    .sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name, 'tr'))
+    .map((ch) => ({ char: ch, label: getFamilyRelationLabelTR(ch, leader) }));
+}
+

@@ -16,9 +16,14 @@ import {
 import { ArmyUnit, GameState } from '../types/game';
 import {
   UNIT_COSTS,
+  assignAirTransportToArmy,
   assignArmyCommander,
   cancelArmyOrder,
   getProvinceWeather,
+  isAirTransportUnit,
+  isAirUnit,
+  isCombatAirUnit,
+  isNavalUnit,
   mergeSelectedArmies,
   sendArmiesToFrontline,
   setArmyStance,
@@ -30,7 +35,9 @@ interface Props {
   state: GameState;
   selectedArmyIds: string[];
   moveTargetMode: boolean;
+  airStrikeTargetMode?: boolean;
   onToggleMoveTargetMode: () => void;
+  onToggleAirStrikeTargetMode?: () => void;
   onCloseInspector: () => void;
   onSelectArmies: (ids: string[]) => void;
   onUpdateState: (next: GameState) => void;
@@ -50,7 +57,9 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
   state,
   selectedArmyIds,
   moveTargetMode,
+  airStrikeTargetMode = false,
   onToggleMoveTargetMode,
+  onToggleAirStrikeTargetMode,
   onCloseInspector,
   onSelectArmies,
   onUpdateState,
@@ -78,6 +87,11 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
   const myWars = Object.values(state.wars).filter(
     (w) => w.attackers.includes(state.playerCountryId) || w.defenders.includes(state.playerCountryId)
   );
+  const freeAirTransports = Object.values(state.armies).filter(
+    (a) => a.ownerId === state.playerCountryId && isAirTransportUnit(a.unitType) && a.id !== primary.id
+  );
+  const canLaunchAirStrike = isCombatAirUnit(primary.unitType) || primary.unitType === 'carrier';
+  const isLandArmy = spec.category === 'land';
 
   const sameProvForMerge = selectedArmies.filter((a) => a.provinceId === primary.provinceId).length >= 2;
   const inBattle = primary.inBattleId ? state.battles?.[primary.inBattleId] : null;
@@ -90,12 +104,11 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
     else if (res && typeof res === 'object' && res.msg) onNotify(res.msg);
   };
 
-  const UnitBadgeIcon =
-    primary.unitType === 'navy'
-      ? Anchor
-      : primary.unitType === 'air' || primary.unitType === 'paratrooper'
-      ? Plane
-      : Shield;
+  const UnitBadgeIcon = isNavalUnit(primary.unitType)
+    ? Anchor
+    : isAirUnit(primary.unitType) || primary.unitType === 'paratrooper'
+    ? Plane
+    : Shield;
 
   return (
     <div className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-[560px] max-w-[95vw] bg-slate-950/95 border border-amber-500/60 rounded-lg shadow-2xl text-xs overflow-hidden motion-safe:transition-all motion-safe:duration-150">
@@ -172,6 +185,16 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
             <div className="text-[10px] text-slate-400">Asker Sayısı & Tür</div>
             <div className="text-slate-100 font-bold mt-0.5">{primary.manpower.toLocaleString('tr-TR')}</div>
             <div className="text-[10px] text-amber-300 truncate">{spec.nameTR}</div>
+            {isLandArmy && (primary.attachedAirCapacity || 0) > 0 && (
+              <div className="text-[10px] text-sky-300 truncate">
+                Hava Nakliye: {(primary.attachedAirCapacity || 0).toLocaleString('tr-TR')} asker
+              </div>
+            )}
+            {(spec.navalTransportCapacity || 0) > 0 && (
+              <div className="text-[10px] text-cyan-300 truncate">
+                Deniz Kapasite: +{spec.navalTransportCapacity?.toLocaleString('tr-TR')}
+              </div>
+            )}
           </div>
 
           <div className="p-2 rounded bg-slate-900 border border-slate-800">
@@ -264,6 +287,23 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Air Transport Integration for Land Armies */}
+        {isLandArmy && freeAirTransports.length > 0 && (
+          <div className="p-2 rounded bg-sky-950/35 border border-sky-700/50 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-sky-200 truncate">
+              Ordu İçi Hava Nakliye ({(primary.attachedAirCapacity || 0).toLocaleString('tr-TR')} / {primary.manpower.toLocaleString('tr-TR')}):
+            </span>
+            <button
+              onClick={() =>
+                mutate((d) => assignAirTransportToArmy(d, state.playerCountryId, freeAirTransports[0].id, primary.id))
+              }
+              className="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold whitespace-nowrap shrink-0"
+            >
+              + {UNIT_COSTS[freeAirTransports[0].unitType].nameTR} Bağla (+{(UNIT_COSTS[freeAirTransports[0].unitType].airTransportCapacity || 0).toLocaleString('tr-TR')})
+            </button>
+          </div>
+        )}
+
         {/* Tactical Command Bar */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <button
@@ -274,7 +314,7 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
                 return nextStance === 'attack' ? 'Taarruz Emri verildi.' : 'Savunma Emri verildi.';
               })
             }
-            className={`px-2.5 py-1 rounded border font-semibold flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded border font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
               primary.stance === 'attack'
                 ? 'bg-rose-600/80 border-rose-500 text-white'
                 : 'bg-sky-700/70 border-sky-500 text-white'
@@ -284,12 +324,26 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
             {primary.stance === 'attack' ? 'Emir: Taarruz' : 'Emir: Savunma'}
           </button>
 
+          {canLaunchAirStrike && onToggleAirStrikeTargetMode && (
+            <button
+              onClick={onToggleAirStrikeTargetMode}
+              className={`px-2.5 py-1 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                airStrikeTargetMode
+                  ? 'bg-rose-500 text-white ring-2 ring-amber-300'
+                  : 'bg-rose-700/85 hover:bg-rose-600 text-white'
+              }`}
+            >
+              <Plane className="w-3 h-3" />
+              {airStrikeTargetMode ? 'Haritadan Hedef İl Seçin' : 'Hava Saldırısı Başlat'}
+            </button>
+          )}
+
           {myWars.length > 0 && (
             <button
               onClick={() =>
                 mutate((d) => sendArmiesToFrontline(d, state.playerCountryId, myWars[0].id, selectedArmyIds))
               }
-              className="px-2.5 py-1 rounded bg-amber-600/80 hover:bg-amber-500 text-slate-950 font-semibold flex items-center gap-1"
+              className="px-2.5 py-1 rounded bg-amber-600/80 hover:bg-amber-500 text-slate-950 font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Navigation className="w-3 h-3" /> Cepheye Gönder
             </button>
@@ -305,7 +359,7 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
                 return res;
               })
             }
-            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+            className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <Scissors className="w-3 h-3" /> Böl
           </button>
@@ -321,7 +375,7 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
                   return res;
                 })
               }
-              className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1"
+              className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <GitMerge className="w-3 h-3" /> Seçilileri Birleştir
             </button>

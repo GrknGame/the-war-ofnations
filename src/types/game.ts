@@ -4,7 +4,23 @@ export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolu
 export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions';
 export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=10s/day, 2=5s/day, 3=1s/day
 export type ResourceType = 'oil' | 'gold' | 'silver' | 'food' | 'iron' | 'coal' | 'timber' | 'uranium' | 'lithium' | 'industry';
-export type UnitType = 'infantry' | 'armor' | 'artillery' | 'navy' | 'air' | 'paratrooper' | 'militia';
+export type UnitType =
+  | 'infantry'
+  | 'mg_infantry'
+  | 'armor'
+  | 'artillery'
+  | 'paratrooper'
+  | 'militia'
+  | 'air'
+  | 'bomber'
+  | 'uav'
+  | 'air_transport_light'
+  | 'air_transport_heavy'
+  | 'navy'
+  | 'carrier'
+  | 'naval_transport_light'
+  | 'naval_transport_medium'
+  | 'naval_transport_heavy';
 export type BuildingType = 'oil_refinery' | 'gold_mine' | 'silver_mine' | 'farm' | 'bank' | 'science_center' | 'happiness_center' | 'dictatorship_hq' | 'religious_site' | 'fortress' | 'port' | 'airbase';
 
 export interface StatBlock {
@@ -58,6 +74,22 @@ export interface Character {
   opinionOfLeader: number;
   memories: Record<string, CharacterMemory[]>;
   dna: PortraitDNA;
+  civilizationId?: string;
+  religionId?: string;
+  isHistoricalAncestor?: boolean;
+  familyRelation?:
+    | 'father'
+    | 'mother'
+    | 'paternal_grandfather'
+    | 'paternal_grandmother'
+    | 'maternal_grandfather'
+    | 'maternal_grandmother'
+    | 'uncle_paternal'
+    | 'aunt_paternal'
+    | 'uncle_maternal'
+    | 'aunt_maternal'
+    | 'sibling';
+  originCountryId?: string;
 }
 
 export interface Faction {
@@ -72,12 +104,19 @@ export interface Faction {
   isTurncoat?: boolean; // "Dönek" stigma
   betrayalWarningDays?: number; // 30-day intervention window
   demandedMinistry?: string;
+  isPlayerControlled?: boolean;
+  sponsorCountryId?: string;
+  leaderCharId?: string | null;
+  leaderName?: string;
+  civilizationId?: string;
+  religionId?: string;
 }
 
 export interface PoliticalParty {
   id: string;
   name: string;
   leaderName?: string;
+  isPlayerCreated?: boolean;
   ideology: 'center' | 'nationalist' | 'religious' | 'socialist' | 'liberal';
   popularity: number;
   isRuling: boolean;
@@ -221,6 +260,8 @@ export interface Country {
   warExhaustion?: number;
   postWarRecoveryUntilDay?: number;
   demilitarizedUntilDay?: number;
+  lastCoupAttemptDay?: number;
+  sponsoredBy?: string;
   warStats?: CountryWarStats;
 }
 
@@ -281,6 +322,8 @@ export interface ArmyUnit {
   inBattleId?: string | null;
   isRebelMilitia?: boolean;
   factionId?: string;
+  attachedAirCapacity?: number;
+  attachedAirModelName?: string;
 }
 
 export interface ActiveBattle {
@@ -339,6 +382,9 @@ export interface War {
   attackerBattlesWon?: number;
   defenderBattlesWon?: number;
   isCivilWar?: boolean;
+  isFactionCivilWar?: boolean;
+  sponsorCountryId?: string;
+  factionId?: string;
   targetCountryId?: string;
   capitulatedTriggered?: boolean;
 }
@@ -357,6 +403,12 @@ export interface PeaceOfferTerms {
   nonAggressionPact?: boolean;
   regimeChange?: boolean;
   unconditionalSurrender?: boolean;
+  splitIntoPuppet?: {
+    name: string;
+    leaderCharId?: string;
+    leaderName?: string;
+    color?: string;
+  };
 }
 
 export interface Ultimatum {
@@ -382,14 +434,26 @@ export interface IntriguePlot {
   detected?: boolean;
 }
 
+export interface NavalWarning {
+  id: string;
+  trespasserCountryId: string;
+  ownerCountryId: string;
+  armyId: string;
+  provinceId: number;
+  provinceName: string;
+  issuedDay: number;
+  deadlineDay: number;
+}
+
 export interface NewsItem {
   id: string;
   day: number;
   dateStr: string;
-  category: 'war' | 'politics' | 'economy' | 'diplomacy' | 'intrigue' | 'crisis';
+  category: 'war' | 'politics' | 'economy' | 'diplomacy' | 'intrigue' | 'crisis' | 'maritime';
   title: string;
   body: string;
   countryId?: string;
+  isHeadline?: boolean;
 }
 
 export interface HistorySnapshot {
@@ -447,6 +511,7 @@ export interface GameState {
   contracts: TradeContract[];
   ultimatums: Ultimatum[];
   intrigues: IntriguePlot[];
+  navalWarnings?: NavalWarning[];
   news: NewsItem[];
   activeCrisis: { id: string; nameTR: string; nameEN: string; expiresDay: number } | null;
   globalOilPrice: number;
@@ -485,6 +550,18 @@ export interface GameState {
     };
     reignEnded?: {
       reason: string;
+    };
+    coupMiniGame?: {
+      id: string;
+      title: string;
+      reason: string;
+      instabilityScore: number;
+      initialBalance: number;
+      oppositionPartyId: string;
+      oppositionPartyName: string;
+      oppositionLeaderName: string;
+      oppositionLeaderDna: PortraitDNA;
+      loyalFactionIds: string[];
     };
   };
   tutorialStep: number; // 0..18, -1 = completed/skipped

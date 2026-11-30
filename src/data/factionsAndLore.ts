@@ -160,6 +160,34 @@ export const HISTORICAL_CHARACTERS: Record<ScenarioId, Record<string, { leader?:
       generals: [
         { id: 'HIST_HINDENBURG_1914', name: 'Paul von Hindenburg', age: 66, role: 'marshal', specialty: 'defense', traits: [], stats: { military: 44 }, dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'square', eyeStyle: 'stern', hairStyle: 'short', hairColor: '#d4d4d8', facialHair: 'mustache', outfit: 'military', accessory: 'medals' } },
       ]
+    },
+    GBR: {
+      leader: {
+        id: 'HIST_ASQUITH_1914', name: 'H. H. Asquith', age: 61, role: 'leader', traits: ['master_diplomat'],
+        stats: { management: 35, admin: 36, military: 30, finance: 37, diplomacy: 38, intrigue: 32 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'long', hairColor: '#d4d4d8', facialHair: 'none', outfit: 'suit', accessory: 'none' }
+      }
+    },
+    FRA: {
+      leader: {
+        id: 'HIST_POINCARE_1914', name: 'Raymond Poincaré', age: 53, role: 'leader', traits: ['iron_administrator'],
+        stats: { management: 35, admin: 36, military: 32, finance: 35, diplomacy: 37, intrigue: 32 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'round', eyeStyle: 'stern', hairStyle: 'short', hairColor: '#78716c', facialHair: 'goatee', outfit: 'suit', accessory: 'none' }
+      }
+    },
+    RUS: {
+      leader: {
+        id: 'HIST_NICHOLAS_1914', name: 'Çar II. Nikolay', age: 46, role: 'leader', traits: ['old_general'],
+        stats: { management: 29, admin: 28, military: 32, finance: 30, diplomacy: 33, intrigue: 27 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'short', hairColor: '#6b4423', facialHair: 'beard', outfit: 'royal', accessory: 'medals' }
+      }
+    },
+    USA: {
+      leader: {
+        id: 'HIST_WILSON_1914', name: 'Woodrow Wilson', age: 57, role: 'leader', traits: ['master_diplomat', 'econ_professor'],
+        stats: { management: 36, admin: 37, military: 30, finance: 38, diplomacy: 40, intrigue: 30 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'sidePart', hairColor: '#a8a29e', facialHair: 'none', outfit: 'suit', accessory: 'glasses' }
+      }
     }
   },
   '1920': {
@@ -180,6 +208,20 @@ export const HISTORICAL_CHARACTERS: Record<ScenarioId, Record<string, { leader?:
         id: 'HIST_LLOYD_1920', name: 'David Lloyd George', age: 57, role: 'leader', traits: ['master_diplomat'],
         stats: { management: 36, admin: 35, military: 32, finance: 38, diplomacy: 40, intrigue: 34 },
         dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'long', hairColor: '#d4d4d8', facialHair: 'mustache', outfit: 'suit', accessory: 'none' }
+      }
+    },
+    RUS: {
+      leader: {
+        id: 'HIST_LENIN_1920', name: 'Vladimir Lenin', age: 50, role: 'leader', traits: ['charismatic_orator', 'underground_ties'],
+        stats: { management: 40, admin: 39, military: 35, finance: 33, diplomacy: 34, intrigue: 44 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'cunning', hairStyle: 'bald', hairColor: '#78716c', facialHair: 'goatee', outfit: 'suit', accessory: 'none' }
+      }
+    },
+    USA: {
+      leader: {
+        id: 'HIST_WILSON_1920', name: 'Woodrow Wilson', age: 63, role: 'leader', traits: ['master_diplomat'],
+        stats: { management: 36, admin: 37, military: 30, finance: 38, diplomacy: 41, intrigue: 30 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'sidePart', hairColor: '#d4d4d8', facialHair: 'none', outfit: 'suit', accessory: 'glasses' }
       }
     }
   },
@@ -231,34 +273,41 @@ export const HISTORICAL_CHARACTERS: Record<ScenarioId, Record<string, { leader?:
         stats: { management: 42, admin: 40, military: 35, finance: 43, diplomacy: 44, intrigue: 34 },
         dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'oval', eyeStyle: 'calm', hairStyle: 'sidePart', hairColor: '#a8a29e', facialHair: 'none', outfit: 'suit', accessory: 'glasses' }
       }
+    },
+    ITA: {
+      leader: {
+        id: 'HIST_MUSSOLINI_1939', name: 'Benito Mussolini', age: 56, role: 'leader', traits: ['charismatic_orator', 'old_general'],
+        stats: { management: 33, admin: 32, military: 34, finance: 28, diplomacy: 29, intrigue: 35 },
+        dna: { gender: 'male', skinTone: '#e8be9e', faceShape: 'square', eyeStyle: 'stern', hairStyle: 'bald', hairColor: '#1c1917', facialHair: 'none', outfit: 'military', accessory: 'medals' }
+      }
     }
   },
   '2026': {
     TUR: {
       leader: {
-        id: 'HIST_TUR_2026', name: 'Cumhurbaşkanı Hakan Kaya', age: 54, role: 'leader', traits: ['charismatic_orator', 'master_diplomat'],
-        stats: { management: 34, admin: 32, military: 33, finance: 29, diplomacy: 35, intrigue: 34 },
-        dna: { gender: 'male', skinTone: '#e5b293', faceShape: 'oval', eyeStyle: 'stern', hairStyle: 'short', hairColor: '#292524', facialHair: 'mustache', outfit: 'suit', accessory: 'none' }
+        id: 'HIST_TUR_2026', name: 'Recep Tayyip Erdoğan', age: 72, role: 'leader', traits: ['charismatic_orator', 'master_diplomat'],
+        stats: { management: 36, admin: 34, military: 35, finance: 30, diplomacy: 37, intrigue: 38 },
+        dna: { gender: 'male', skinTone: '#e5b293', faceShape: 'oval', eyeStyle: 'stern', hairStyle: 'short', hairColor: '#78716c', facialHair: 'mustache', outfit: 'suit', accessory: 'none' }
       }
     },
     USA: {
       leader: {
-        id: 'HIST_USA_2026', name: 'President Marcus Vance', age: 58, role: 'leader', traits: ['econ_professor', 'old_general'],
-        stats: { management: 35, admin: 33, military: 36, finance: 37, diplomacy: 34, intrigue: 32 },
-        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'square', eyeStyle: 'calm', hairStyle: 'sidePart', hairColor: '#78716c', facialHair: 'none', outfit: 'suit', accessory: 'none' }
+        id: 'HIST_USA_2026', name: 'Donald Trump', age: 79, role: 'leader', traits: ['econ_professor', 'charismatic_orator'],
+        stats: { management: 35, admin: 32, military: 37, finance: 38, diplomacy: 34, intrigue: 36 },
+        dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'square', eyeStyle: 'cunning', hairStyle: 'sidePart', hairColor: '#eab308', facialHair: 'none', outfit: 'suit', accessory: 'none' }
       }
     },
     RUS: {
       leader: {
-        id: 'HIST_RUS_2026', name: 'Viktor Volkov', age: 61, role: 'leader', traits: ['underground_ties', 'iron_administrator'],
-        stats: { management: 34, admin: 35, military: 36, finance: 30, diplomacy: 28, intrigue: 40 },
+        id: 'HIST_RUS_2026', name: 'Vladimir Putin', age: 73, role: 'leader', traits: ['underground_ties', 'iron_administrator'],
+        stats: { management: 36, admin: 36, military: 38, finance: 31, diplomacy: 30, intrigue: 42 },
         dna: { gender: 'male', skinTone: '#f8d5c2', faceShape: 'square', eyeStyle: 'cunning', hairStyle: 'short', hairColor: '#a8a29e', facialHair: 'none', outfit: 'suit', accessory: 'none' }
       }
     },
     CHN: {
       leader: {
-        id: 'HIST_CHN_2026', name: 'Chen Wei', age: 62, role: 'leader', traits: ['iron_administrator', 'econ_professor'],
-        stats: { management: 37, admin: 38, military: 34, finance: 38, diplomacy: 33, intrigue: 35 },
+        id: 'HIST_CHN_2026', name: 'Xi Jinping', age: 72, role: 'leader', traits: ['iron_administrator', 'econ_professor'],
+        stats: { management: 39, admin: 40, military: 36, finance: 39, diplomacy: 35, intrigue: 37 },
         dna: { gender: 'male', skinTone: '#f1c7a6', faceShape: 'round', eyeStyle: 'calm', hairStyle: 'slickBack', hairColor: '#1c1917', facialHair: 'none', outfit: 'suit', accessory: 'none' }
       }
     }

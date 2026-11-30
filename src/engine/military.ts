@@ -12,29 +12,265 @@ import {
   WeatherType,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
+import { declareWar } from './diplomacy';
 import { getCountryModifiers } from './state';
-import { buildDynamicPartiesSet, generateRandomPartyName } from '../data/politicalParties';
+import { generateRandomDNA } from '../visuals/portrait';
+import {
+  generateRandomPartyLeaderName,
+  generateRandomPartyName,
+  getExcludedPlayerLeaderNames,
+  randomizePartiesOnPoliticalShift,
+} from '../data/politicalParties';
 
-export const UNIT_COSTS: Record<
-  UnitType,
-  {
-    cost: number;
-    manpower: number;
-    power: number;
-    mobility: number;
-    baseTraining: number;
-    nameTR: string;
-    nameEN: string;
-  }
-> = {
-  infantry: { cost: 1200, manpower: 12000, power: 1.0, mobility: 28, baseTraining: 72, nameTR: 'Piyade Tümeni', nameEN: 'Infantry Division' },
-  armor: { cost: 3400, manpower: 8000, power: 2.3, mobility: 42, baseTraining: 82, nameTR: 'Zırhlı Tank Tugayı', nameEN: 'Armored Brigade' },
-  artillery: { cost: 2400, manpower: 7000, power: 1.75, mobility: 20, baseTraining: 78, nameTR: 'Topçu Bataryası', nameEN: 'Artillery Regiment' },
-  navy: { cost: 4800, manpower: 6000, power: 2.2, mobility: 38, baseTraining: 80, nameTR: 'Donanma Filosu', nameEN: 'Naval Fleet' },
-  air: { cost: 5200, manpower: 4000, power: 2.6, mobility: 68, baseTraining: 88, nameTR: 'Hava / SİHA Filosu', nameEN: 'Air & Drone Wing' },
-  paratrooper: { cost: 3200, manpower: 7500, power: 1.85, mobility: 48, baseTraining: 86, nameTR: 'Hava İndirme Komando', nameEN: 'Paratroopers' },
-  militia: { cost: 550, manpower: 9000, power: 0.65, mobility: 24, baseTraining: 52, nameTR: 'Halk Milisi', nameEN: 'Militia' },
+export type UnitBranch = 'land' | 'air' | 'navy';
+
+export interface UnitSpec {
+  category: UnitBranch;
+  cost: number;
+  manpower: number;
+  power: number;
+  mobility: number;
+  baseTraining: number;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  navalTransportCapacity?: number;
+  airTransportCapacity?: number;
+  airStrikePower?: number;
+}
+
+export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
+  // KARA KUVVETLERİ
+  infantry: {
+    category: 'land',
+    cost: 1100,
+    manpower: 12000,
+    power: 1.0,
+    mobility: 27,
+    baseTraining: 70,
+    nameTR: 'Siper Piyadesi',
+    nameEN: 'Trench Infantry',
+    descTR: 'Standart hat ve siper savunma piyadesi',
+  },
+  mg_infantry: {
+    category: 'land',
+    cost: 1550,
+    manpower: 10000,
+    power: 1.38,
+    mobility: 30,
+    baseTraining: 76,
+    nameTR: 'Makineli Piyade',
+    nameEN: 'Mechanized MG Infantry',
+    descTR: 'Yoğun ateş destekli ağır makineli piyade tümeni',
+  },
+  armor: {
+    category: 'land',
+    cost: 3400,
+    manpower: 8000,
+    power: 2.35,
+    mobility: 43,
+    baseTraining: 82,
+    nameTR: 'Zırhlı Tank Tümeni',
+    nameEN: 'Armored Tank Division',
+    descTR: 'Hızlı yarma harekâtı için ağır tank tugayı',
+  },
+  artillery: {
+    category: 'land',
+    cost: 2400,
+    manpower: 7000,
+    power: 1.82,
+    mobility: 20,
+    baseTraining: 78,
+    nameTR: 'Ağır Topçu Bataryası',
+    nameEN: 'Heavy Artillery Regiment',
+    descTR: 'Kale yıkıcı uzun menzilli obüs ve topçu ateşi',
+  },
+  paratrooper: {
+    category: 'land',
+    cost: 3200,
+    manpower: 7500,
+    power: 1.9,
+    mobility: 46,
+    baseTraining: 86,
+    nameTR: 'Hava İndirme Komando',
+    nameEN: 'Airborne Commandos',
+    descTR: 'Özel eğitimli taarruz komandoları',
+  },
+  militia: {
+    category: 'land',
+    cost: 550,
+    manpower: 9000,
+    power: 0.65,
+    mobility: 24,
+    baseTraining: 52,
+    nameTR: 'Halk Milisi',
+    nameEN: 'Militia',
+    descTR: 'Düşük maliyetli acil savunma ve garnizon gücü',
+  },
+
+  // HAVA KUVVETLERİ
+  air: {
+    category: 'air',
+    cost: 4900,
+    manpower: 3500,
+    power: 2.55,
+    mobility: 70,
+    baseTraining: 88,
+    nameTR: 'Avcı Jet Filosu',
+    nameEN: 'Fighter Jet Wing',
+    descTR: 'Hava üstünlüğü ve taktik yakın hava desteği',
+    airStrikePower: 1.0,
+  },
+  bomber: {
+    category: 'air',
+    cost: 6800,
+    manpower: 4000,
+    power: 2.95,
+    mobility: 62,
+    baseTraining: 86,
+    nameTR: 'Stratejik Bombardıman Filosu',
+    nameEN: 'Strategic Bomber Wing',
+    descTR: 'Düşman tahkimat ve ordularına ağır hava bombardımanı',
+    airStrikePower: 1.65,
+  },
+  uav: {
+    category: 'air',
+    cost: 3900,
+    manpower: 2000,
+    power: 2.25,
+    mobility: 76,
+    baseTraining: 90,
+    nameTR: 'SİHA Taarruz Filosu',
+    nameEN: 'Armed Drone Squadron',
+    descTR: 'Düşük yakıtlı nokta atışı SİHA keşif ve taarruzu',
+    airStrikePower: 1.25,
+  },
+  air_transport_light: {
+    category: 'air',
+    cost: 2900,
+    manpower: 1500,
+    power: 0.45,
+    mobility: 66,
+    baseTraining: 80,
+    nameTR: 'Hafif Nakliye Uçağı Filosu',
+    nameEN: 'Light Airlift Wing',
+    descTR: 'Bir kara ordusunun içine bağlanarak 6.000 askeri havadan taşır',
+    airTransportCapacity: 6000,
+  },
+  air_transport_heavy: {
+    category: 'air',
+    cost: 5600,
+    manpower: 2000,
+    power: 0.6,
+    mobility: 64,
+    baseTraining: 82,
+    nameTR: 'Ağır Stratejik Nakliye Filosu',
+    nameEN: 'Heavy Strategic Airlift Wing',
+    descTR: 'Bir kara ordusunun içine bağlanarak 18.000 askeri kıtalararası taşır',
+    airTransportCapacity: 18000,
+  },
+
+  // DENİZ KUVVETLERİ
+  navy: {
+    category: 'navy',
+    cost: 4600,
+    manpower: 5500,
+    power: 2.25,
+    mobility: 40,
+    baseTraining: 80,
+    nameTR: 'Muhrip & Fırkateyn Filosu',
+    nameEN: 'Destroyer & Frigate Fleet',
+    descTR: 'Açık deniz devriyesi, kıyı ablukası ve deniz muharebesi',
+  },
+  carrier: {
+    category: 'navy',
+    cost: 9200,
+    manpower: 7500,
+    power: 3.1,
+    mobility: 36,
+    baseTraining: 88,
+    nameTR: 'Uçak Gemisi Taarruz Grubu',
+    nameEN: 'Aircraft Carrier Strike Group',
+    descTR: 'Denizaşırı hava saldırısı başlatabilen yüzen hava üssü',
+    airStrikePower: 1.35,
+  },
+  naval_transport_light: {
+    category: 'navy',
+    cost: 2200,
+    manpower: 2000,
+    power: 0.4,
+    mobility: 42,
+    baseTraining: 72,
+    nameTR: 'Hafif Çıkarma Gemisi',
+    nameEN: 'Light Landing Craft',
+    descTR: 'Donanma havuzuna +6.000 asker denizaşırı taşıma kapasitesi ekler',
+    navalTransportCapacity: 6000,
+  },
+  naval_transport_medium: {
+    category: 'navy',
+    cost: 4200,
+    manpower: 3000,
+    power: 0.55,
+    mobility: 39,
+    baseTraining: 74,
+    nameTR: 'Orta Asker Nakliye Gemisi',
+    nameEN: 'Medium Troopship Convoy',
+    descTR: 'Donanma havuzuna +15.000 asker denizaşırı taşıma kapasitesi ekler',
+    navalTransportCapacity: 15000,
+  },
+  naval_transport_heavy: {
+    category: 'navy',
+    cost: 7600,
+    manpower: 4500,
+    power: 0.75,
+    mobility: 35,
+    baseTraining: 78,
+    nameTR: 'Büyük Amfibi Çıkarma Filosu',
+    nameEN: 'Heavy Amphibious Fleet',
+    descTR: 'Donanma havuzuna +35.000 asker kıtalararası taşıma kapasitesi ekler',
+    navalTransportCapacity: 35000,
+  },
 };
+
+export function isNavalUnit(uType: UnitType): boolean {
+  return UNIT_COSTS[uType]?.category === 'navy';
+}
+
+export function isAirUnit(uType: UnitType): boolean {
+  return UNIT_COSTS[uType]?.category === 'air';
+}
+
+export function isCombatAirUnit(uType: UnitType): boolean {
+  return uType === 'air' || uType === 'bomber' || uType === 'uav';
+}
+
+export function isAirTransportUnit(uType: UnitType): boolean {
+  return (UNIT_COSTS[uType]?.airTransportCapacity || 0) > 0;
+}
+
+export function isNavalTransportUnit(uType: UnitType): boolean {
+  return (UNIT_COSTS[uType]?.navalTransportCapacity || 0) > 0;
+}
+
+export function getCountryNavalTransportCapacity(state: GameState, countryId: string): number {
+  let total = 0;
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId !== countryId || a.manpower <= 0) continue;
+    total += UNIT_COSTS[a.unitType]?.navalTransportCapacity || 0;
+  }
+  return total;
+}
+
+export function getUsedNavalTransportLoad(state: GameState, countryId: string, excludeArmyId?: string): number {
+  let used = 0;
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId !== countryId || a.id === excludeArmyId || a.manpower <= 0) continue;
+    if (UNIT_COSTS[a.unitType]?.category === 'land' && a.isNavalTransport && a.targetProvinceId !== null) {
+      used += a.manpower;
+    }
+  }
+  return used;
+}
 
 export const TERRAIN_SPEED_MULT: Record<Province['terrain'], number> = {
   plains: 1.28,
@@ -115,6 +351,10 @@ export function canEnterProvince(state: GameState, countryId: string, prov: Prov
   return checkAccess(prov.owner);
 }
 
+export function isCoastalWatersProvince(p: Province): boolean {
+  return p.terrain === 'coastal' || (p.buildings.port || 0) > 0 || Boolean(p.strait);
+}
+
 export function isHostileController(state: GameState, countryId: string, targetId: string): boolean {
   if (!targetId || countryId === targetId) return false;
   if (countryId.startsWith('REB_') || targetId.startsWith('REB_')) return true;
@@ -137,11 +377,16 @@ export function recruitUnit(
   if (c.demilitarizedUntilDay && c.demilitarizedUntilDay > state.day) {
     return { ok: false, msg: `Silahsızlandırma antlaşması sürüyor (${c.demilitarizedUntilDay - state.day} gün kaldı).` };
   }
-  if (unitType === 'navy' && p.terrain !== 'coastal' && !p.buildings.port) {
-    return { ok: false, msg: 'Donanma için kıyı ili veya Askeri Liman gerekir.' };
+  if (isNavalUnit(unitType) && !isCoastalWatersProvince(p)) {
+    return { ok: false, msg: 'Deniz birimi için kıyı ili, boğaz veya Askeri Liman gerekir.' };
   }
-  if (unitType === 'air' && !p.buildings.airbase && !p.isCapital) {
-    return { ok: false, msg: 'Hava filosu için Hava Üssü veya Başkent gerekir.' };
+  if (isAirUnit(unitType) && !p.buildings.airbase) {
+    if (unitType === 'bomber' || unitType === 'air_transport_heavy') {
+      return { ok: false, msg: `${spec.nameTR} üretmek için ilde Hava Üssü inşa edilmelidir.` };
+    }
+    if (!p.isCapital) {
+      return { ok: false, msg: 'Hava kuvveti kurmak için ilde Hava Üssü inşa edin veya Başkenti seçin.' };
+    }
   }
   if (c.economy.treasury < spec.cost) {
     return { ok: false, msg: `Yetersiz hazine (${spec.cost.toLocaleString()} ${c.currencyCode} gerekli).` };
@@ -264,25 +509,61 @@ function collectReachableProvinces(
 }
 
 export function hasNavalTransportCapacity(state: GameState, countryId: string): boolean {
-  const hasNavy = Object.values(state.armies).some((a) => a.ownerId === countryId && a.unitType === 'navy');
-  if (hasNavy) return true;
-  return Object.values(state.provinces).some((p) => {
-    const ctrl = getProvinceController(p);
-    if (ctrl === countryId && ((p.buildings.port || 0) > 0 || p.strait)) return true;
-    const rel = state.countries[countryId]?.relations[ctrl];
-    return Boolean((rel?.allianceUntilDay || 0) > state.day && ((p.buildings.port || 0) > 0 || p.terrain === 'coastal'));
-  });
+  return getCountryNavalTransportCapacity(state, countryId) > 0;
+}
+
+export function assignAirTransportToArmy(
+  state: GameState,
+  countryId: string,
+  airUnitId: string,
+  targetArmyId: string
+): { ok: boolean; msg: string } {
+  const airUnit = state.armies[airUnitId];
+  const targetArmy = state.armies[targetArmyId];
+  if (!airUnit || !targetArmy || airUnit.ownerId !== countryId || targetArmy.ownerId !== countryId) {
+    return { ok: false, msg: 'Hava nakliye birimi veya hedef kara ordusu bulunamadı.' };
+  }
+  if (airUnit.id === targetArmy.id) {
+    return { ok: false, msg: 'Aynı birlik kendi içine bağlanamaz.' };
+  }
+  const cap = UNIT_COSTS[airUnit.unitType]?.airTransportCapacity || 0;
+  if (cap <= 0) {
+    return { ok: false, msg: 'Sadece Hava Nakliye Uçağı filoları kara ordusuna bağlanabilir.' };
+  }
+  if (UNIT_COSTS[targetArmy.unitType]?.category !== 'land') {
+    return { ok: false, msg: 'Hava nakliye uçağı sadece bir kara ordusunun içine entegre edilebilir.' };
+  }
+  targetArmy.attachedAirCapacity = (targetArmy.attachedAirCapacity || 0) + cap;
+  targetArmy.attachedAirModelName = UNIT_COSTS[airUnit.unitType].nameTR;
+  delete state.armies[airUnit.id];
+  return {
+    ok: true,
+    msg: `${UNIT_COSTS[airUnit.unitType].nameTR} (+${cap.toLocaleString('tr-TR')} kapasite) ${targetArmy.name} ordusuna entegre edildi!`,
+  };
 }
 
 export function findArmyPath(
   state: GameState,
   army: ArmyUnit,
   targetProvinceId: number
-): { ok: boolean; path: number[]; isNaval: boolean; msg?: string } {
+): { ok: boolean; path: number[]; isNaval: boolean; isAirlift?: boolean; msg?: string } {
   const fromProv = state.provinces[army.provinceId];
   const toProv = state.provinces[targetProvinceId];
   if (!fromProv || !toProv) return { ok: false, path: [], isNaval: false, msg: 'Geçersiz bölge.' };
   if (army.provinceId === targetProvinceId) return { ok: true, path: [], isNaval: false };
+
+  // Naval fleets navigate directly between coastal provinces, ports & straits — including foreign waters
+  if (isNavalUnit(army.unitType)) {
+    if (!isCoastalWatersProvince(toProv)) {
+      return {
+        ok: false,
+        path: [],
+        isNaval: false,
+        msg: 'Deniz birimleri sadece kıyı illerine, limanlara veya boğazlara seyredebilir.',
+      };
+    }
+    return { ok: true, path: [targetProvinceId], isNaval: true };
+  }
 
   if (!canEnterProvince(state, army.ownerId, toProv)) {
     const ctrlId = getProvinceController(toProv);
@@ -295,25 +576,43 @@ export function findArmyPath(
     };
   }
 
+  // Air Force wings & air transports relocate directly by air
+  if (isAirUnit(army.unitType)) {
+    return { ok: true, path: [targetProvinceId], isNaval: false, isAirlift: true };
+  }
+
   // 1. Direct land route
   const landPath = findLandPath(state, army.ownerId, army.provinceId, targetProvinceId);
   if (landPath && landPath.length > 0) {
     return { ok: true, path: landPath, isNaval: false };
   }
 
-  // 2. Airborne units
-  if (army.unitType === 'air' || army.unitType === 'paratrooper') {
-    return { ok: true, path: [targetProvinceId], isNaval: false };
+  // 2. Overseas Airlift (requires Air Transport unit attached INSIDE this land army!)
+  const attachedAirCap = army.attachedAirCapacity || 0;
+  if (attachedAirCap >= army.manpower) {
+    return { ok: true, path: [targetProvinceId], isNaval: false, isAirlift: true };
   }
 
-  // 3. Sea Transport (for coastal/port/navy overseas operations)
-  const canSail = army.unitType === 'navy' || hasNavalTransportCapacity(state, army.ownerId);
-  if (!canSail) {
+  // 3. Overseas Sea Transport (requires global Naval Troop Carrier capacity pool across fleet)
+  const navalPoolTotal = getCountryNavalTransportCapacity(state, army.ownerId);
+  const navalPoolUsed = getUsedNavalTransportLoad(state, army.ownerId, army.id);
+  const navalPoolAvail = Math.max(0, navalPoolTotal - navalPoolUsed);
+
+  if (navalPoolTotal <= 0) {
     return {
       ok: false,
       path: [],
       isNaval: false,
-      msg: 'Kara bağlantısı yok! Deniz aşırı çıkarma için Askeri Liman veya Donanma Filosu gerekiyor.',
+      msg: 'Kara bağlantısı yok! Denizaşırı sevkiyat için Deniz Asker Taşıma Gemisi üretin veya bu ordunun içine Hava Nakliye Uçağı bağlayın.',
+    };
+  }
+
+  if (army.manpower > navalPoolAvail) {
+    return {
+      ok: false,
+      path: [],
+      isNaval: false,
+      msg: `Yetersiz Deniz Asker Taşıma Kapasitesi! Boş deniz kapasitesi: ${navalPoolAvail.toLocaleString('tr-TR')} / ${navalPoolTotal.toLocaleString('tr-TR')} asker (Bu ordu: ${army.manpower.toLocaleString('tr-TR')}).`,
     };
   }
 
@@ -404,11 +703,12 @@ export function orderArmyMove(
 
   const nextHopId = route.path[0];
   const nextHopProv = state.provinces[nextHopId];
+  const hasAirlift = route.isAirlift || isAirUnit(army.unitType) || (army.attachedAirCapacity || 0) >= army.manpower;
   const isSeaNextHop =
-    Boolean(nextHopProv) &&
-    !fromProv.neighbors.includes(nextHopId) &&
-    army.unitType !== 'air' &&
-    army.unitType !== 'paratrooper';
+    route.isNaval ||
+    (Boolean(nextHopProv) &&
+      !fromProv.neighbors.includes(nextHopId) &&
+      !hasAirlift);
 
   army.targetProvinceId = nextHopId;
   army.routeQueue = route.path.slice(1);
@@ -425,9 +725,20 @@ export function orderArmyMove(
   }
   army.orderType = hostileDest ? 'attack' : 'march';
 
+  const trespassWarning =
+    isNavalUnit(army.unitType) && !canEnterProvince(state, countryId, toProv)
+      ? ` (Uyarı: ${state.countries[toProv.owner]?.nameTR || toProv.owner} karasuları izinsiz!)`
+      : '';
+
+  const transitTag = route.isNaval
+    ? ', Deniz Nakliyesi'
+    : route.isAirlift && !isAirUnit(army.unitType)
+      ? ', Hava Köprüsü'
+      : '';
+
   return {
     ok: true,
-    msg: `${army.name} -> ${toProv.name} (${route.path.length} bölge${route.isNaval ? ', Deniz Nakliyesi' : ''}) harekâtı başladı.`,
+    msg: `${army.name} -> ${toProv.name} (${route.path.length} bölge${transitTag}) harekâtı başladı.${trespassWarning}`,
   };
 }
 
@@ -472,27 +783,42 @@ export function mergeArmiesInProvince(state: GameState, countryId: string, provi
     (a) => a.ownerId === countryId && a.provinceId === provinceId && !a.inBattleId
   );
   if (list.length < 2) return { ok: false, msg: 'Birleştirmek için aynı ilde en az 2 birlik olmalı.' };
-  const primary = list[0];
+  const landFirst = list.find((a) => UNIT_COSTS[a.unitType]?.category === 'land');
+  const primary = landFirst || list[0];
+  const others = list.filter((a) => a.id !== primary.id);
   let totalWeight = primary.manpower;
   let moraleSum = primary.morale * primary.manpower;
   let equipSum = (primary.equipment ?? 100) * primary.manpower;
   let trainSum = (primary.training ?? 70) * primary.manpower;
+  let airCap = primary.attachedAirCapacity || 0;
+  let airModel = primary.attachedAirModelName;
 
-  for (let i = 1; i < list.length; i++) {
-    const other = list[i];
-    totalWeight += other.manpower;
-    moraleSum += other.morale * other.manpower;
-    equipSum += (other.equipment ?? 100) * other.manpower;
-    trainSum += (other.training ?? 70) * other.manpower;
+  for (const other of others) {
+    const airSpecCap = UNIT_COSTS[other.unitType]?.airTransportCapacity || 0;
+    if (UNIT_COSTS[primary.unitType]?.category === 'land' && airSpecCap > 0) {
+      airCap += airSpecCap;
+      airModel = UNIT_COSTS[other.unitType].nameTR;
+    } else {
+      totalWeight += other.manpower;
+      moraleSum += other.morale * other.manpower;
+      equipSum += (other.equipment ?? 100) * other.manpower;
+      trainSum += (other.training ?? 70) * other.manpower;
+      airCap += other.attachedAirCapacity || 0;
+      if (other.attachedAirModelName && !airModel) airModel = other.attachedAirModelName;
+    }
     delete state.armies[other.id];
   }
   primary.manpower = totalWeight;
   primary.morale = Math.round(moraleSum / Math.max(1, totalWeight));
   primary.equipment = Math.round(equipSum / Math.max(1, totalWeight));
   primary.training = Math.round(trainSum / Math.max(1, totalWeight));
+  if (airCap > 0) {
+    primary.attachedAirCapacity = airCap;
+    primary.attachedAirModelName = airModel;
+  }
   return {
     ok: true,
-    msg: `${list.length} birlik ${primary.name} altında birleştirildi (${primary.manpower.toLocaleString()} asker).`,
+    msg: `${list.length} birlik ${primary.name} altında birleştirildi (${primary.manpower.toLocaleString()} asker${airCap > 0 ? ` · Hava Nakliye: ${airCap.toLocaleString()}` : ''}).`,
   };
 }
 
@@ -512,24 +838,39 @@ export function mergeSelectedArmies(
     return { ok: false, msg: 'Seçili birlikler aynı ilde bulunmalıdır.' };
   }
 
-  const primary = sameProv[0];
+  const landFirst = sameProv.find((a) => UNIT_COSTS[a.unitType]?.category === 'land');
+  const primary = landFirst || sameProv[0];
+  const others = sameProv.filter((a) => a.id !== primary.id);
   let totalWeight = primary.manpower;
   let moraleSum = primary.morale * primary.manpower;
   let equipSum = (primary.equipment ?? 100) * primary.manpower;
   let trainSum = (primary.training ?? 70) * primary.manpower;
+  let airCap = primary.attachedAirCapacity || 0;
+  let airModel = primary.attachedAirModelName;
 
-  for (let i = 1; i < sameProv.length; i++) {
-    const other = sameProv[i];
-    totalWeight += other.manpower;
-    moraleSum += other.morale * other.manpower;
-    equipSum += (other.equipment ?? 100) * other.manpower;
-    trainSum += (other.training ?? 70) * other.manpower;
+  for (const other of others) {
+    const airSpecCap = UNIT_COSTS[other.unitType]?.airTransportCapacity || 0;
+    if (UNIT_COSTS[primary.unitType]?.category === 'land' && airSpecCap > 0) {
+      airCap += airSpecCap;
+      airModel = UNIT_COSTS[other.unitType].nameTR;
+    } else {
+      totalWeight += other.manpower;
+      moraleSum += other.morale * other.manpower;
+      equipSum += (other.equipment ?? 100) * other.manpower;
+      trainSum += (other.training ?? 70) * other.manpower;
+      airCap += other.attachedAirCapacity || 0;
+      if (other.attachedAirModelName && !airModel) airModel = other.attachedAirModelName;
+    }
     delete state.armies[other.id];
   }
   primary.manpower = totalWeight;
   primary.morale = Math.round(moraleSum / Math.max(1, totalWeight));
   primary.equipment = Math.round(equipSum / Math.max(1, totalWeight));
   primary.training = Math.round(trainSum / Math.max(1, totalWeight));
+  if (airCap > 0) {
+    primary.attachedAirCapacity = airCap;
+    primary.attachedAirModelName = airModel;
+  }
   return {
     ok: true,
     msg: `${sameProv.length} seçili birlik ${primary.name} altında birleştirildi.`,
@@ -610,29 +951,147 @@ export function setMobilization(state: GameState, countryId: string, level: 'non
   }
 }
 
+export function getAirStrikeRangeStatus(
+  state: GameState,
+  countryId: string,
+  targetProvinceId: number,
+  airArmyId?: string
+): {
+  inRange: boolean;
+  hasCombatAir: boolean;
+  hasAirbaseOrCarrier: boolean;
+  bestAirPower: number;
+  baseProvinceName: string;
+  dist: number;
+  maxRange: number;
+} {
+  const targetP = state.provinces[targetProvinceId];
+  const strikeUnits = Object.values(state.armies).filter(
+    (a) =>
+      a.ownerId === countryId &&
+      a.manpower > 0 &&
+      (isCombatAirUnit(a.unitType) || a.unitType === 'carrier') &&
+      (!airArmyId || a.id === airArmyId)
+  );
+  if (!targetP || strikeUnits.length === 0) {
+    return {
+      inRange: false,
+      hasCombatAir: false,
+      hasAirbaseOrCarrier: false,
+      bestAirPower: 0,
+      baseProvinceName: '',
+      dist: 9999,
+      maxRange: 0,
+    };
+  }
+
+  const airbases = Object.values(state.provinces).filter(
+    (p) => getProvinceController(p) === countryId && ((p.buildings.airbase || 0) > 0 || p.isCapital)
+  );
+  const carriers = strikeUnits.filter((a) => a.unitType === 'carrier');
+
+  let bestDist = Infinity;
+  let bestMaxRange = 0;
+  let bestBaseName = '';
+  let bestPower = 1.0;
+
+  for (const su of strikeUnits) {
+    const specPower = UNIT_COSTS[su.unitType]?.airStrikePower || 1.0;
+    if (su.unitType === 'carrier') {
+      const cp = state.provinces[su.provinceId];
+      if (!cp) continue;
+      const d = Math.hypot(targetP.cx - cp.cx, targetP.cy - cp.cy);
+      const r = 330;
+      if (d <= r && specPower >= bestPower - 0.1) {
+        bestDist = Math.min(bestDist, d);
+        bestMaxRange = Math.max(bestMaxRange, r);
+        bestBaseName = cp.name;
+        bestPower = Math.max(bestPower, specPower);
+      } else if (d < bestDist) {
+        bestDist = d;
+        bestMaxRange = r;
+        bestBaseName = cp.name;
+        bestPower = specPower;
+      }
+      continue;
+    }
+
+    // Combat air units operate from owned airbases or their current stationed province
+    const launchBases = airbases.length > 0 ? airbases : [state.provinces[su.provinceId]].filter(Boolean);
+    for (const baseP of launchBases) {
+      if (!baseP) continue;
+      const lvl = baseP.buildings.airbase || 0;
+      if (lvl <= 0 && !baseP.isCapital) continue;
+      const d = Math.hypot(targetP.cx - baseP.cx, targetP.cy - baseP.cy);
+      const maxR = (su.unitType === 'bomber' ? 420 : 310) + lvl * 115;
+      const pwr = specPower * (1 + lvl * 0.18);
+      if (d <= maxR && (bestDist > bestMaxRange || pwr > bestPower)) {
+        bestDist = d;
+        bestMaxRange = maxR;
+        bestBaseName = baseP.name;
+        bestPower = pwr;
+      } else if (bestDist === Infinity || d < bestDist) {
+        bestDist = d;
+        bestMaxRange = maxR;
+        bestBaseName = baseP.name;
+        bestPower = pwr;
+      }
+    }
+  }
+
+  return {
+    inRange: bestDist <= bestMaxRange,
+    hasCombatAir: strikeUnits.length > 0,
+    hasAirbaseOrCarrier: airbases.some((b) => (b.buildings.airbase || 0) > 0) || carriers.length > 0 || airbases.length > 0,
+    bestAirPower: bestPower,
+    baseProvinceName: bestBaseName,
+    dist: Math.round(bestDist),
+    maxRange: Math.round(bestMaxRange),
+  };
+}
+
 export function airStrikeProvince(
   state: GameState,
   countryId: string,
-  targetProvinceId: number
+  targetProvinceId: number,
+  airArmyId?: string
 ): { ok: boolean; msg: string } {
   const c = state.countries[countryId];
   const p = state.provinces[targetProvinceId];
   if (!c || !p) return { ok: false, msg: 'Hedef bulunamadı.' };
-  const hasAir = Object.values(state.armies).some((a) => a.ownerId === countryId && a.unitType === 'air');
-  if (!hasAir) return { ok: false, msg: 'Hava / SİHA filonuz yok.' };
+  const rangeCheck = getAirStrikeRangeStatus(state, countryId, targetProvinceId, airArmyId);
+  if (!rangeCheck.hasCombatAir) {
+    return { ok: false, msg: 'Hava saldırısı için Avcı Jet, Bombardıman, SİHA veya Uçak Gemisi filonuz olmalı.' };
+  }
+  if (!rangeCheck.inRange) {
+    return {
+      ok: false,
+      msg: `Hedef menzil dışında! (${rangeCheck.baseProvinceName || 'Üs'} → ${p.name}: ${rangeCheck.dist} km, Maks: ${rangeCheck.maxRange} km). Sınıra Hava Üssü inşa edin veya Uçak Gemisi yaklaştırın.`,
+    };
+  }
   if (c.economy.resources.oil < 15) return { ok: false, msg: 'Hava taarruzu için 15 Petrol gerekli.' };
 
   c.economy.resources.oil -= 15;
-  p.fortLevel = Math.max(0, (p.fortLevel || 0) - 1);
-  p.loyalty = Math.max(0, p.loyalty - 8);
+  const fortDamage = rangeCheck.bestAirPower >= 1.5 ? 2 : 1;
+  p.fortLevel = Math.max(0, (p.fortLevel || 0) - fortDamage);
+  p.loyalty = Math.max(0, p.loyalty - Math.round(7 * rangeCheck.bestAirPower));
+  let hitCount = 0;
+  let totalCasualties = 0;
+  const killRatio = Math.min(0.36, 0.14 * rangeCheck.bestAirPower);
   for (const a of Object.values(state.armies)) {
     if (a.provinceId === targetProvinceId && a.ownerId !== countryId) {
-      a.manpower = Math.max(500, Math.round(a.manpower * 0.8));
-      a.morale = Math.max(10, a.morale - 18);
-      a.equipment = Math.max(15, (a.equipment ?? 100) - 15);
+      const before = a.manpower;
+      a.manpower = Math.max(400, Math.round(a.manpower * (1 - killRatio)));
+      totalCasualties += Math.max(0, before - a.manpower);
+      a.morale = Math.max(10, a.morale - Math.round(14 * rangeCheck.bestAirPower));
+      a.equipment = Math.max(15, (a.equipment ?? 100) - Math.round(12 * rangeCheck.bestAirPower));
+      hitCount++;
     }
   }
-  return { ok: true, msg: `${p.name} bölgesine SİHA & hava bombardımanı düzenlendi!` };
+  return {
+    ok: true,
+    msg: `${rangeCheck.baseProvinceName} üssünden ${p.name} hedefine hava taarruzu!${hitCount > 0 ? ` ${hitCount} düşman birliğine ${totalCasualties.toLocaleString('tr-TR')} zayiat verdirildi.` : ' Bölge tahkimatı ve altyapısı vuruldu.'}`,
+  };
 }
 
 function hasSupplyConnection(state: GameState, army: ArmyUnit): boolean {
@@ -685,9 +1144,11 @@ export function computeDailyMoveSpeed(
   const dist = Math.max(8, Math.hypot(toProv.cx - fromProv.cx, toProv.cy - fromProv.cy));
   const weather = getProvinceWeather(state, toProv);
 
-  let baseSpeed = isSeaHop ? 42 : spec.mobility;
+  const isAirlifted = isAirUnit(army.unitType) || (!isSeaHop && !fromProv.neighbors.includes(toProv.id) && (army.attachedAirCapacity || 0) >= army.manpower);
+  let baseSpeed = isSeaHop ? 42 : isAirlifted ? 62 : spec.mobility;
   const oilShortage = ownerC
-    ? ownerC.economy.resources.oil <= 0 && (army.unitType === 'armor' || army.unitType === 'air' || army.unitType === 'navy')
+    ? ownerC.economy.resources.oil <= 0 &&
+      (army.unitType === 'armor' || isAirUnit(army.unitType) || isNavalUnit(army.unitType))
     : false;
   if (oilShortage) baseSpeed *= 0.35;
 
@@ -750,7 +1211,7 @@ function getCombatPower(
     (0.75 + train / 220);
 
   power *= mods.militaryPower;
-  if (c && c.economy.resources.oil <= 0 && (army.unitType === 'armor' || army.unitType === 'air')) {
+  if (c && c.economy.resources.oil <= 0 && (army.unitType === 'armor' || isAirUnit(army.unitType) || isNavalUnit(army.unitType))) {
     power *= 0.45;
   }
   if (gen) {
@@ -940,13 +1401,18 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
 
     // If army has destination/routeQueue waiting after finishing occupation, queue next hop
+    const canUnitMoveTo = (p: Province) =>
+      isNavalUnit(army.unitType) ? isCoastalWatersProvince(p) : canEnterProvince(state, army.ownerId, p);
+
+    const hasAirliftCap = isAirUnit(army.unitType) || (army.attachedAirCapacity || 0) >= army.manpower;
+
     if (army.targetProvinceId === null && army.routeQueue && army.routeQueue.length > 0) {
       const nextId = army.routeQueue.shift()!;
       const nextP = state.provinces[nextId];
-      if (nextP && canEnterProvince(state, army.ownerId, nextP) && curProv) {
+      if (nextP && canUnitMoveTo(nextP) && curProv) {
         army.targetProvinceId = nextId;
         army.isNavalTransport =
-          !curProv.neighbors.includes(nextId) && army.unitType !== 'air' && army.unitType !== 'paratrooper';
+          isNavalUnit(army.unitType) || (!curProv.neighbors.includes(nextId) && !hasAirliftCap);
         army.moveProgress = 0;
       } else {
         army.routeQueue = [];
@@ -957,7 +1423,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     // Advance march toward targetProvinceId
     if (army.targetProvinceId !== null && curProv) {
       const targetProv = state.provinces[army.targetProvinceId];
-      if (!targetProv || !canEnterProvince(state, army.ownerId, targetProv)) {
+      if (!targetProv || !canUnitMoveTo(targetProv)) {
         army.targetProvinceId = null;
         army.routeQueue = [];
         army.destinationProvinceId = null;
@@ -968,7 +1434,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
 
       const isSeaHop =
         Boolean(army.isNavalTransport) ||
-        (!curProv.neighbors.includes(targetProv.id) && army.unitType !== 'air' && army.unitType !== 'paratrooper');
+        (!curProv.neighbors.includes(targetProv.id) && !hasAirliftCap);
       const speed = computeDailyMoveSpeed(state, army, curProv, targetProv, isSeaHop);
       army.moveProgress += speed;
 
@@ -1393,6 +1859,131 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
   }
 
+  // 3b. Naval Territorial Waters Trespass Warnings & 15-Day Countdown Resolution
+  if (!state.navalWarnings) state.navalWarnings = [];
+  for (const army of Object.values(state.armies)) {
+    if (!isNavalUnit(army.unitType) || army.manpower <= 0) continue;
+    const p = state.provinces[army.provinceId];
+    if (!p) continue;
+    const watersOwnerId = p.owner;
+    if (
+      !watersOwnerId ||
+      watersOwnerId === army.ownerId ||
+      watersOwnerId.startsWith('REB_') ||
+      army.ownerId.startsWith('REB_') ||
+      !state.countries[watersOwnerId]
+    ) {
+      continue;
+    }
+    if (canEnterProvince(state, army.ownerId, p)) continue;
+
+    const alreadyWarned = state.navalWarnings.some(
+      (w) => w.trespasserCountryId === army.ownerId && w.ownerCountryId === watersOwnerId
+    );
+    if (!alreadyWarned) {
+      const warnId = `NW_${state.day}_${army.ownerId}_${watersOwnerId}`;
+      const deadlineDay = state.day + 15;
+      state.navalWarnings.push({
+        id: warnId,
+        trespasserCountryId: army.ownerId,
+        ownerCountryId: watersOwnerId,
+        armyId: army.id,
+        provinceId: p.id,
+        provinceName: p.name,
+        issuedDay: state.day,
+        deadlineDay,
+      });
+      if (army.ownerId === state.playerCountryId || watersOwnerId === state.playerCountryId) {
+        const ownerName = state.countries[watersOwnerId]?.nameTR || watersOwnerId;
+        const tresName = state.countries[army.ownerId]?.nameTR || army.ownerId;
+        news.push({
+          id: `n_nw_issue_${state.day}_${army.ownerId}_${watersOwnerId}`,
+          day: state.day,
+          dateStr,
+          category: 'maritime',
+          isHeadline: true,
+          title: `KARASULARI İHLALİ UYARISI: ${ownerName}`,
+          body: `${tresName} donanması (${army.name}), ${p.name} açıklarında ${ownerName} karasularına izinsiz girdi! 15 gün içinde çekilmez, Askeri Geçiş İzni veya İttifak imzalanmazsa savaş açılabilir.`,
+          countryId: watersOwnerId,
+        });
+      }
+    }
+  }
+
+  const remainingWarnings = [];
+  for (const w of state.navalWarnings) {
+    const ownerC = state.countries[w.ownerCountryId];
+    const tresC = state.countries[w.trespasserCountryId];
+    if (!ownerC || !tresC) continue;
+
+    const relAB = tresC.relations[w.ownerCountryId];
+    const relBA = ownerC.relations[w.trespasserCountryId];
+    const atWarAlready = Boolean(relAB?.atWar || relBA?.atWar);
+    if (atWarAlready) continue;
+
+    const pactGranted = Boolean(
+      relAB?.militaryAccess ||
+        relBA?.militaryAccess ||
+        (relAB?.allianceUntilDay || 0) > state.day ||
+        (relBA?.allianceUntilDay || 0) > state.day ||
+        ownerC.vassalOf === w.trespasserCountryId
+    );
+    if (pactGranted) {
+      if (w.trespasserCountryId === state.playerCountryId || w.ownerCountryId === state.playerCountryId) {
+        news.push({
+          id: `n_nw_pact_${state.day}_${w.id}`,
+          day: state.day,
+          dateStr,
+          category: 'maritime',
+          isHeadline: true,
+          title: `KARASULARI KRİZİ AŞILDI: ${ownerC.nameTR}`,
+          body: `Askeri geçiş izni veya ittifak antlaşması imzalandığı için ${ownerC.nameTR} deniz uyarısı iptal edildi.`,
+          countryId: w.ownerCountryId,
+        });
+      }
+      continue;
+    }
+
+    const stillInside = Object.values(state.armies).some((a) => {
+      if (a.ownerId !== w.trespasserCountryId || !isNavalUnit(a.unitType) || a.manpower <= 0) return false;
+      const ap = state.provinces[a.provinceId];
+      return Boolean(ap && ap.owner === w.ownerCountryId && !canEnterProvince(state, w.trespasserCountryId, ap));
+    });
+
+    if (!stillInside) {
+      if (w.trespasserCountryId === state.playerCountryId || w.ownerCountryId === state.playerCountryId) {
+        news.push({
+          id: `n_nw_left_${state.day}_${w.id}`,
+          day: state.day,
+          dateStr,
+          category: 'maritime',
+          title: `Donanma Karasularından Çekildi (${ownerC.nameTR})`,
+          body: `${tresC.nameTR} filosu uyarı süresi dolmadan ${ownerC.nameTR} karasularını terk etti.`,
+          countryId: w.trespasserCountryId,
+        });
+      }
+      continue;
+    }
+
+    if (state.day >= w.deadlineDay) {
+      declareWar(state, w.ownerCountryId, w.trespasserCountryId, 'border_dispute');
+      news.push({
+        id: `n_nw_war_${state.day}_${w.id}`,
+        day: state.day,
+        dateStr,
+        category: 'maritime',
+        isHeadline: true,
+        title: `KARASULARI SAVAŞI: ${ownerC.nameTR} Savaş İlan Etti!`,
+        body: `15 günlük çıkış süresine uyulmadı ve anlaşma sağlanamadı! ${ownerC.nameTR}, ${w.provinceName} sularındaki donanma ihlali nedeniyle savaş açtı.`,
+        countryId: w.ownerCountryId,
+      });
+      continue;
+    }
+
+    remainingWarnings.push(w);
+  }
+  state.navalWarnings = remainingWarnings;
+
   // 4. War Exhaustion, Post-War Recovery & 80% War Score Auto-Victory Check
   for (const c of Object.values(state.countries)) {
     const atWarAny = Object.values(state.wars).some((w) => w.attackers.includes(c.id) || w.defenders.includes(c.id));
@@ -1780,12 +2371,15 @@ function computeUnitEfficiency(
     const supplyFactor = 0.45 + u.supply / 180;
     const equipFactor = 0.5 + equip / 200;
     const trainFactor = 0.75 + train / 220;
-    const oilPenalty = c && c.economy.resources.oil <= 0 && (u.unitType === 'armor' || u.unitType === 'air') ? 0.55 : 1;
+    const oilPenalty =
+      c && c.economy.resources.oil <= 0 && (u.unitType === 'armor' || isAirUnit(u.unitType) || isNavalUnit(u.unitType))
+        ? 0.55
+        : 1;
 
     let roleMult = mods.militaryPower;
     if (!isDefender) {
       if (u.unitType === 'armor') roleMult *= 1.18;
-      else if (u.unitType === 'artillery' || u.unitType === 'air') roleMult *= 1.12;
+      else if (u.unitType === 'artillery' || isCombatAirUnit(u.unitType) || u.unitType === 'mg_infantry') roleMult *= 1.12;
       if (c?.doctrine === 'blitzkrieg') roleMult *= 1.14;
       if (gen) {
         roleMult *= 1 + gen.stats.military * 0.008;
@@ -1941,11 +2535,11 @@ export function computeFrontlineAnalysis(
         if (!sideCountryIds.includes(a.ownerId)) continue;
         deployedTroops += a.manpower;
         frontlineUnits.push({ unit: a, prov });
-        if (a.unitType === 'infantry' || a.unitType === 'militia') breakdown.infantry += a.manpower;
+        if (a.unitType === 'infantry' || a.unitType === 'mg_infantry' || a.unitType === 'militia') breakdown.infantry += a.manpower;
         else if (a.unitType === 'armor') breakdown.armor += a.manpower;
         else if (a.unitType === 'artillery') breakdown.artillery += a.manpower;
-        else if (a.unitType === 'air') breakdown.air += a.manpower;
-        else if (a.unitType === 'navy') breakdown.navy += a.manpower;
+        else if (isAirUnit(a.unitType)) breakdown.air += a.manpower;
+        else if (isNavalUnit(a.unitType)) breakdown.navy += a.manpower;
         else breakdown.special += a.manpower;
       }
     }
@@ -2184,10 +2778,10 @@ export function evaluatePeaceOffer(
   warId: string,
   proposerId: string,
   terms: PeaceOfferTerms
-): { accepted: boolean; offerCost: number; aiWillingness: number; reason: string } {
+): { accepted: boolean; offerCost: number; aiWillingness: number; worldAcceptancePct: number; reason: string } {
   const war = state.wars[warId];
   if (!war) {
-    return { accepted: false, offerCost: 0, aiWillingness: 0, reason: 'Savaş kaydı bulunamadı.' };
+    return { accepted: false, offerCost: 0, aiWillingness: 0, worldAcceptancePct: 0, reason: 'Savaş kaydı bulunamadı.' };
   }
 
   const proposerIsAttacker = war.attackers.includes(proposerId);
@@ -2221,6 +2815,9 @@ export function evaluatePeaceOffer(
   if (terms.vassalizeTargetId) {
     offerCost += war.justification === 'puppet' ? 36 : 50;
   }
+  if (terms.splitIntoPuppet) {
+    offerCost += war.justification === 'puppet' ? 24 : 32;
+  }
   if (terms.recognizeIndependence) {
     const proposerIsVassal = Boolean(state.countries[proposerId]?.vassalOf);
     offerCost += proposerIsVassal ? 24 : -12;
@@ -2236,6 +2833,26 @@ export function evaluatePeaceOffer(
 
   offerCost = Math.max(0, offerCost);
 
+  // World Acceptance / Infamy Tension % (>100% triggers high intervention probability from Top-15 global powers)
+  const annexedRatio = enemyProvs.length > 0 ? terms.annexProvinceIds.length / enemyProvs.length : 0;
+  const enemyGlobalFactor = enemyMain && enemyMain.globalRank <= 20 ? 18 : enemyMain && enemyMain.globalRank <= 45 ? 10 : 0;
+  const justDiscount =
+    war.justification === 'defensive' ? 14 : war.justification === 'territory_claim' ? 8 : war.justification === 'independence' ? 16 : 0;
+  const worldAcceptancePct = Math.max(
+    0,
+    Math.round(
+      offerCost * 1.15 +
+        annexedRatio * 52 +
+        enemyGlobalFactor +
+        (terms.vassalizeTargetId ? 22 : 0) +
+        (terms.unconditionalSurrender ? 18 : 0) +
+        (terms.splitIntoPuppet ? 12 : 0) -
+        terms.returnProvinceIds.length * 8 -
+        justDiscount -
+        (terms.nonAggressionPact ? 4 : 0)
+    )
+  );
+
   const enemyExhaustion = enemyMain?.warExhaustion || 0;
   const myCas = proposerIsAttacker ? war.attackerCasualties || 0 : war.defenderCasualties || 0;
   const enemyCas = proposerIsAttacker ? war.defenderCasualties || 0 : war.attackerCasualties || 0;
@@ -2249,6 +2866,7 @@ export function evaluatePeaceOffer(
       accepted: true,
       offerCost,
       aiWillingness: Math.max(85, aiWillingness),
+      worldAcceptancePct,
       reason: '%80+ savaş skoru üstünlüğü nedeniyle düşman barış şartlarını kabul ediyor.',
     };
   }
@@ -2258,6 +2876,7 @@ export function evaluatePeaceOffer(
       accepted: false,
       offerCost,
       aiWillingness,
+      worldAcceptancePct,
       reason: 'Koşulsuz teslimiyet için savaş skorunun en az %75-80 seviyesine ulaşması gerekir.',
     };
   }
@@ -2267,6 +2886,7 @@ export function evaluatePeaceOffer(
       accepted: true,
       offerCost,
       aiWillingness,
+      worldAcceptancePct,
       reason: 'Düşman hükümeti ağır kayıplar ve mevcut cephe durumu nedeniyle teklifi kabul etmeye hazır.',
     };
   }
@@ -2275,6 +2895,7 @@ export function evaluatePeaceOffer(
     accepted: false,
     offerCost,
     aiWillingness,
+    worldAcceptancePct,
     reason: `Teklif reddedildi: Talep ağırlığı (${offerCost}), düşmanın barış isteğini (${aiWillingness}) aşıyor. Daha fazla il işgal edin veya şartları yumuşatın.`,
   };
 }
@@ -2286,7 +2907,7 @@ export function applyPeaceTreaty(
   termsOrAnnexed: PeaceOfferTerms | number[],
   reparationsArg = 0,
   vassalizeTargetArg?: string
-): { ok: boolean; msg: string } {
+): { ok: boolean; msg: string; coalitionWarsTriggered?: string[] } {
   const war = state.wars[warId];
   if (!war) return { ok: false, msg: 'Savaş kaydı bulunamadı.' };
 
@@ -2298,6 +2919,8 @@ export function applyPeaceTreaty(
         vassalizeTargetId: vassalizeTargetArg,
       }
     : termsOrAnnexed;
+
+  const peaceEvaluation = evaluatePeaceOffer(state, warId, winnerId, terms);
 
   const winnerIsAttacker = war.attackers.includes(winnerId);
   const winnerSide = winnerIsAttacker ? war.attackers : war.defenders;
@@ -2393,7 +3016,19 @@ export function applyPeaceTreaty(
         exclude: [lC.partyName, winnerC.partyName],
       });
       lC.partyName = newParty;
-      lC.parties = buildDynamicPartiesSet(lId, newParty, winnerC.government, 'coup');
+      lC.parties = randomizePartiesOnPoliticalShift({
+        countryId: lId,
+        government: winnerC.government,
+        kind: 'coup',
+        rulingPartyName: newParty,
+        region: lC.region,
+        civilizationId: lC.civilizationId,
+        existingParties: lC.parties,
+        excludeLeaderNames: getExcludedPlayerLeaderNames(state),
+      });
+      if (state.characters[lC.leaderId] && lC.parties[0]?.leaderName) {
+        state.characters[lC.leaderId].name = lC.parties[0].leaderName;
+      }
       lC.stability = Math.max(25, lC.stability - 8);
     }
 
@@ -2435,7 +3070,7 @@ export function applyPeaceTreaty(
     }
 
     // Clean up defeated rebel factions or check total defeat exile
-    if (lId.startsWith('REB_')) {
+    if (lId.startsWith('REB_') || (lId.startsWith('CIV_') && Object.values(state.provinces).filter((p) => p.owner === lId).length === 0)) {
       delete state.countries[lId];
       for (const a of Object.values(state.armies)) {
         if (a.ownerId === lId) delete state.armies[a.id];
@@ -2452,6 +3087,151 @@ export function applyPeaceTreaty(
           hostOptions,
         };
       }
+    }
+  }
+
+  // 3b. Split defeated country into a new puppet/vassal state if requested
+  let splitCreatedNotice = '';
+  if (terms.splitIntoPuppet && winnerC) {
+    const primaryLoserId = loserIds[0];
+    const loserC = primaryLoserId ? state.countries[primaryLoserId] : undefined;
+    const loserRemaining = primaryLoserId
+      ? Object.values(state.provinces).filter((p) => p.owner === primaryLoserId)
+      : [];
+    const nonCapLoser = loserRemaining.filter((p) => !p.isCapital);
+    let splitProvs: Province[] = [];
+    if (loserRemaining.length >= 2) {
+      const want = Math.max(1, Math.floor(loserRemaining.length / 2));
+      splitProvs = nonCapLoser.length >= want ? nonCapLoser.slice(-want) : loserRemaining.slice(-want);
+    } else if (terms.annexProvinceIds.length > 0) {
+      splitProvs = terms.annexProvinceIds
+        .map((pid) => state.provinces[pid])
+        .filter((p): p is Province => Boolean(p));
+    }
+
+    if (splitProvs.length > 0) {
+      const pupId = `PUP_WAR_${primaryLoserId || winnerId}_${state.day}`;
+      const baseC = loserC || winnerC;
+      const excludedLeaders = getExcludedPlayerLeaderNames(state);
+      const existingRel = terms.splitIntoPuppet.leaderCharId
+        ? state.characters[terms.splitIntoPuppet.leaderCharId]
+        : undefined;
+
+      let pupLeaderId: string;
+      let pupLeaderName: string;
+      if (existingRel && existingRel.isAlive) {
+        existingRel.originCountryId = existingRel.originCountryId || existingRel.countryId || winnerId;
+        existingRel.countryId = pupId;
+        existingRel.role = 'puppet_ruler';
+        existingRel.opinionOfLeader = 95;
+        pupLeaderId = existingRel.id;
+        pupLeaderName = existingRel.name;
+      } else {
+        pupLeaderName =
+          terms.splitIntoPuppet.leaderName?.trim() ||
+          generateRandomPartyLeaderName({
+            countryId: pupId,
+            region: baseC.region,
+            civilizationId: baseC.civilizationId,
+            exclude: excludedLeaders,
+          });
+        pupLeaderId = `LDR_${pupId}`;
+        state.characters[pupLeaderId] = {
+          id: pupLeaderId,
+          name: pupLeaderName,
+          age: 42,
+          isAlive: true,
+          role: 'puppet_ruler',
+          countryId: pupId,
+          originCountryId: winnerId,
+          fatherId: null,
+          motherId: null,
+          spouseId: null,
+          childrenIds: [],
+          traits: ['master_diplomat'],
+          stats: { management: 27, admin: 26, military: 26, finance: 26, diplomacy: 30, intrigue: 25 },
+          ambition: 32,
+          opinionOfLeader: 90,
+          memories: {},
+          dna: generateRandomDNA('male', winnerC.government === 'military_dict' ? 'military' : 'suit'),
+        };
+      }
+
+      const pupParty = generateRandomPartyName({
+        kind: 'split',
+        government: winnerC.government,
+        exclude: [winnerC.partyName, baseC.partyName],
+      });
+      const pupParties = randomizePartiesOnPoliticalShift({
+        countryId: pupId,
+        government: winnerC.government,
+        kind: 'split',
+        rulingPartyName: pupParty,
+        rulingLeaderName: pupLeaderName,
+        isPlayerCreatedRuling: Boolean(existingRel || terms.splitIntoPuppet.leaderName?.trim()),
+        region: baseC.region,
+        civilizationId: baseC.civilizationId,
+        excludeLeaderNames: excludedLeaders,
+        preservePlayerCreatedParties: false,
+      });
+
+      const splitName =
+        terms.splitIntoPuppet.name?.trim() ||
+        `Doğu ${loserC?.nameTR || splitProvs[0].name}`;
+
+      state.countries[pupId] = {
+        ...baseC,
+        id: pupId,
+        iso2: 'SP',
+        nameTR: splitName,
+        nameEN: splitName,
+        capital: splitProvs[0].name,
+        leaderId: pupLeaderId,
+        partyName: pupParty,
+        parties: pupParties,
+        government: winnerC.government,
+        color: terms.splitIntoPuppet.color || '#6366f1',
+        isPlayer: false,
+        vassalOf: winnerId,
+        relations: {
+          [winnerId]: {
+            score: 92,
+            atWar: false,
+            allianceUntilDay: state.day + 3650,
+            nonAggressionUntilDay: state.day + 3650,
+            militaryAccess: true,
+            embargo: false,
+            casusBelliUntilDay: 0,
+            truceUntilDay: 0,
+            lastEnvoyDay: state.day,
+          },
+          ...(primaryLoserId
+            ? {
+                [primaryLoserId]: {
+                  score: -75,
+                  atWar: false,
+                  allianceUntilDay: 0,
+                  nonAggressionUntilDay: 0,
+                  militaryAccess: false,
+                  embargo: true,
+                  casusBelliUntilDay: 0,
+                  truceUntilDay: state.day + 365 * 3,
+                  lastEnvoyDay: state.day,
+                },
+              }
+            : {}),
+        },
+      };
+      winnerC.relations[pupId] = { ...state.countries[pupId].relations[winnerId] };
+      if (loserC) loserC.relations[pupId] = { ...state.countries[pupId].relations[primaryLoserId] };
+
+      for (const sp of splitProvs) {
+        sp.owner = pupId;
+        sp.occupiedBy = null;
+        sp.occupationProgress = 0;
+        sp.loyalty = 70;
+      }
+      splitCreatedNotice = ` ${splitName} (${pupLeaderName} yönetiminde) yeni vasal devlet olarak kuruldu!`;
     }
   }
 
@@ -2514,20 +3294,73 @@ export function applyPeaceTreaty(
     dateStr,
     category: 'diplomacy',
     title: `BARIŞ ANTLAŞMASI: ${war.name}`,
-    body: `${winnerC?.nameTR || winnerId} ile barış imzalandı (${annexedCount} il devredildi). Sınırlar yeniden düzenlendi ve toparlanma süreci başladı.`,
+    body: `${winnerC?.nameTR || winnerId} ile barış imzalandı (${annexedCount} il devredildi).${splitCreatedNotice} Sınırlar yeniden düzenlendi ve toparlanma süreci başladı.`,
     countryId: winnerId,
   });
 
-  if (winnerC?.isPlayer && terms.annexProvinceIds.length > 0) {
+  if (winnerC?.isPlayer && terms.annexProvinceIds.length > 0 && !terms.splitIntoPuppet) {
     state.pendingModals.occupationChoice = {
       countryId: winnerId,
       provinceIds: terms.annexProvinceIds,
     };
   }
 
+  // 5. World Acceptance > 100% triggers high-probability military intervention from Top-15 Global Powers!
+  const coalitionWarsTriggered: string[] = [];
+  if (peaceEvaluation.worldAcceptancePct > 100 && winnerC) {
+    const excess = peaceEvaluation.worldAcceptancePct - 100;
+    const warChance = Math.min(0.88, 0.42 + excess * 0.012);
+    const top15Candidates = Object.values(state.countries)
+      .filter(
+        (gp) =>
+          gp.globalRank <= 15 &&
+          gp.id !== winnerId &&
+          !winnerSide.includes(gp.id) &&
+          !loserIds.includes(gp.id) &&
+          !gp.isOppositionMode &&
+          !gp.isExileMode &&
+          !gp.vassalOf &&
+          !gp.relations[winnerId]?.atWar &&
+          (gp.relations[winnerId]?.allianceUntilDay || 0) <= state.day &&
+          (gp.relations[winnerId]?.truceUntilDay || 0) <= state.day
+      )
+      .sort((a, b) => a.globalRank - b.globalRank);
+
+    for (const gp of top15Candidates) {
+      if (coalitionWarsTriggered.length >= 3) break;
+      const roll = Math.random();
+      const guaranteedFirst = coalitionWarsTriggered.length === 0 && excess >= 20;
+      if (guaranteedFirst || roll < warChance) {
+        const res = declareWar(state, gp.id, winnerId, 'ideological');
+        if (res.ok) {
+          coalitionWarsTriggered.push(gp.nameTR);
+        }
+      }
+    }
+
+    if (coalitionWarsTriggered.length > 0) {
+      state.news.unshift({
+        id: `n_coalition_${state.day}_${warId}`,
+        day: state.day,
+        dateStr,
+        category: 'war',
+        isHeadline: true,
+        title: `DÜNYA MÜDAHALESİ: İlk 15 Güçten ${coalitionWarsTriggered.join(', ')} Savaş Açtı!`,
+        body: `${war.name} barış antlaşmasının Dünya Kabul Edilebilirliği (%${peaceEvaluation.worldAcceptancePct}) sınırını aşması nedeniyle ${coalitionWarsTriggered.join(', ')} saldırgan genişlemeye karşı ${winnerC.nameTR} üzerine savaş ilan etti!`,
+        countryId: winnerId,
+      });
+    }
+  }
+
+  const coalitionNote =
+    coalitionWarsTriggered.length > 0
+      ? ` DİKKAT: Dünya Kabul Edilebilirliği %${peaceEvaluation.worldAcceptancePct} olduğu için ${coalitionWarsTriggered.join(', ')} savaş açtı!`
+      : '';
+
   return {
     ok: true,
-    msg: `Barış Antlaşması imzalandı (${annexedCount} il ilhak edildi, birlikler yeni sınırlara çekildi).`,
+    coalitionWarsTriggered,
+    msg: `Barış Antlaşması imzalandı (${annexedCount} il ilhak edildi, birlikler yeni sınırlara çekildi).${splitCreatedNotice}${coalitionNote}`,
   };
 }
 
@@ -2535,7 +3368,13 @@ export function applyOccupationPolicy(
   state: GameState,
   countryId: string,
   provinceIds: number[],
-  policy: 'reconcile' | 'assimilate' | 'martial' | 'vassal'
+  policy: 'reconcile' | 'assimilate' | 'martial' | 'vassal',
+  vassalConfig?: {
+    name?: string;
+    leaderCharId?: string;
+    leaderName?: string;
+    color?: string;
+  }
 ) {
   const c = state.countries[countryId];
   if (!c) return;
@@ -2570,25 +3409,85 @@ export function applyOccupationPolicy(
   } else if (policy === 'vassal') {
     const vasId = `VAS_${countryId}_${state.day}`;
     const firstProv = state.provinces[provinceIds[0]];
+    const excludedLeaders = getExcludedPlayerLeaderNames(state);
     const vasParty = generateRandomPartyName({
       kind: 'split',
       government: c.government,
       exclude: [c.partyName],
     });
+
+    const existingRel = vassalConfig?.leaderCharId ? state.characters[vassalConfig.leaderCharId] : undefined;
+    let vasLeaderId: string;
+    let vasLeaderName: string;
+
+    if (existingRel && existingRel.isAlive) {
+      existingRel.originCountryId = existingRel.originCountryId || existingRel.countryId || countryId;
+      existingRel.countryId = vasId;
+      existingRel.role = 'puppet_ruler';
+      existingRel.opinionOfLeader = 95;
+      vasLeaderId = existingRel.id;
+      vasLeaderName = existingRel.name;
+    } else {
+      vasLeaderId = `LDR_${vasId}`;
+      vasLeaderName =
+        vassalConfig?.leaderName?.trim() ||
+        generateRandomPartyLeaderName({
+          countryId: vasId,
+          region: c.region,
+          civilizationId: c.civilizationId,
+          exclude: excludedLeaders,
+        });
+      state.characters[vasLeaderId] = {
+        id: vasLeaderId,
+        name: vasLeaderName,
+        age: 44,
+        isAlive: true,
+        role: 'puppet_ruler',
+        countryId: vasId,
+        originCountryId: countryId,
+        fatherId: null,
+        motherId: null,
+        spouseId: null,
+        childrenIds: [],
+        traits: ['master_diplomat'],
+        stats: { management: 26, admin: 26, military: 24, finance: 26, diplomacy: 30, intrigue: 24 },
+        ambition: 35,
+        opinionOfLeader: 85,
+        memories: {},
+        dna: generateRandomDNA('male', c.government === 'military_dict' ? 'military' : 'suit'),
+      };
+    }
+
+    const vasParties = randomizePartiesOnPoliticalShift({
+      countryId: vasId,
+      government: c.government,
+      kind: 'split',
+      rulingPartyName: vasParty,
+      rulingLeaderName: vasLeaderName,
+      isPlayerCreatedRuling: Boolean(existingRel || vassalConfig?.leaderName?.trim()),
+      region: c.region,
+      civilizationId: c.civilizationId,
+      excludeLeaderNames: excludedLeaders,
+      preservePlayerCreatedParties: false,
+    });
+
+    const vasName = vassalConfig?.name?.trim() || `${firstProv?.name || 'Bölge'} Özerk Devleti`;
+
     state.countries[vasId] = {
       ...c,
       id: vasId,
       iso2: 'VS',
-      nameTR: `${firstProv?.name || 'Bölge'} Özerk Devleti`,
-      nameEN: `${firstProv?.name || 'Region'} Protectorate`,
+      leaderId: vasLeaderId,
+      nameTR: vasName,
+      nameEN: vasName,
       partyName: vasParty,
-      parties: buildDynamicPartiesSet(vasId, vasParty, c.government, 'split'),
-      color: '#6366f1',
+      parties: vasParties,
+      color: vassalConfig?.color || '#6366f1',
       isPlayer: false,
       vassalOf: countryId,
       relations: {
         [countryId]: {
-          score: 80,
+          score: 85,
           atWar: false,
           allianceUntilDay: state.day + 3650,
           nonAggressionUntilDay: state.day + 3650,
@@ -2600,6 +3499,7 @@ export function applyOccupationPolicy(
         },
       },
     };
+    c.relations[vasId] = { ...state.countries[vasId].relations[countryId] };
     for (const pid of provinceIds) {
       if (state.provinces[pid]) state.provinces[pid].owner = vasId;
     }

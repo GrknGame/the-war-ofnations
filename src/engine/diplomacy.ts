@@ -2,7 +2,12 @@ import { GameState, GovernmentType, NewsItem, Ultimatum } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getCountryModifiers } from './state';
-import { buildDynamicPartiesSet, generateRandomPartyName } from '../data/politicalParties';
+import {
+  generateRandomPartyLeaderName,
+  generateRandomPartyName,
+  getExcludedPlayerLeaderNames,
+  randomizePartiesOnPoliticalShift,
+} from '../data/politicalParties';
 
 export function sendDiplomaticEnvoy(
   state: GameState,
@@ -312,6 +317,7 @@ export function declareWar(
     day: state.day,
     dateStr: formatGameDate(state),
     category: 'war',
+    isHeadline: true,
     title:
       brokeTruce || brokeNap
         ? `BARIŞ İHLALİ & SAVAŞ: ${atk.nameTR} -> ${def.nameTR}`
@@ -486,6 +492,7 @@ export function resolveForeignCoupRegime(
     name: string;
     partyName: string;
     leaderName: string;
+    leaderCharId?: string;
     government: GovernmentType;
     religionId: string;
     color: string;
@@ -495,25 +502,52 @@ export function resolveForeignCoupRegime(
   const owner = state.countries[ownerId];
   const dateStr = formatGameDate(state);
 
-  const puppetCharId = `CHAR_PUP_${Date.now()}`;
-  state.characters[puppetCharId] = {
-    id: puppetCharId,
-    name: config.leaderName || 'General Kukla',
-    age: 45,
-    isAlive: true,
-    role: 'puppet_ruler',
-    countryId: mode === 'transform' ? targetCountryId : `PUP_${targetCountryId}_${state.day}`,
-    fatherId: null,
-    motherId: null,
-    spouseId: null,
-    childrenIds: [],
-    traits: ['old_general'],
-    stats: { management: 26, admin: 25, military: 32, finance: 26, diplomacy: 28, intrigue: 24 },
-    ambition: 30,
-    opinionOfLeader: 90,
-    memories: {},
-    dna: generateRandomDNA('male', config.government === 'military_dict' ? 'military' : 'suit'),
-  };
+  const pupId = `PUP_${targetCountryId}_${state.day}`;
+  const destCountryId = mode === 'transform' ? targetCountryId : pupId;
+  const existingRel = config.leaderCharId ? state.characters[config.leaderCharId] : undefined;
+  const excludedLeaders = getExcludedPlayerLeaderNames(state);
+
+  let puppetCharId: string;
+  let chosenLeader: string;
+
+  if (existingRel && existingRel.isAlive) {
+    existingRel.originCountryId = existingRel.originCountryId || existingRel.countryId || ownerId;
+    existingRel.countryId = destCountryId;
+    existingRel.role = 'puppet_ruler';
+    existingRel.opinionOfLeader = 95;
+    puppetCharId = existingRel.id;
+    chosenLeader = existingRel.name;
+  } else {
+    chosenLeader =
+      config.leaderName.trim() ||
+      generateRandomPartyLeaderName({
+        countryId: targetCountryId,
+        region: target?.region,
+        civilizationId: target?.civilizationId,
+        exclude: excludedLeaders,
+      });
+
+    puppetCharId = `CHAR_PUP_${Date.now()}`;
+    state.characters[puppetCharId] = {
+      id: puppetCharId,
+      name: chosenLeader,
+      age: 45,
+      isAlive: true,
+      role: 'puppet_ruler',
+      countryId: destCountryId,
+      originCountryId: ownerId,
+      fatherId: null,
+      motherId: null,
+      spouseId: null,
+      childrenIds: [],
+      traits: ['old_general'],
+      stats: { management: 26, admin: 25, military: 32, finance: 26, diplomacy: 28, intrigue: 24 },
+      ambition: 30,
+      opinionOfLeader: 90,
+      memories: {},
+      dna: generateRandomDNA('male', config.government === 'military_dict' ? 'military' : 'suit'),
+    };
+  }
 
   if (mode === 'transform' && target) {
     const chosenParty =
@@ -526,7 +560,18 @@ export function resolveForeignCoupRegime(
     target.nameTR = config.name || target.nameTR;
     target.nameEN = config.name || target.nameEN;
     target.partyName = chosenParty;
-    target.parties = buildDynamicPartiesSet(targetCountryId, chosenParty, config.government, 'coup');
+    target.parties = randomizePartiesOnPoliticalShift({
+      countryId: targetCountryId,
+      government: config.government,
+      kind: 'coup',
+      rulingPartyName: chosenParty,
+      rulingLeaderName: chosenLeader,
+      isPlayerCreatedRuling: Boolean(config.partyName.trim() || config.leaderName.trim() || existingRel),
+      region: target.region,
+      civilizationId: target.civilizationId,
+      existingParties: target.parties,
+      excludeLeaderNames: excludedLeaders,
+    });
     target.government = config.government;
     target.religionId = config.religionId;
     target.color = config.color || '#10b981';
@@ -542,9 +587,10 @@ export function resolveForeignCoupRegime(
     }
   } else if (target) {
     // Split in two! Half of target provinces become a brand-new puppet country
-    const pupId = `PUP_${targetCountryId}_${state.day}`;
     const targetProvs = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
-    const splitProvs = targetProvs.slice(Math.floor(targetProvs.length / 2));
+    const nonCap = targetProvs.filter((p) => !p.isCapital);
+    const splitCount = Math.max(1, Math.floor(targetProvs.length / 2));
+    const splitProvs = (nonCap.length >= splitCount ? nonCap.slice(-splitCount) : targetProvs.slice(Math.floor(targetProvs.length / 2)));
     const chosenParty =
       config.partyName.trim() ||
       generateRandomPartyName({
@@ -560,7 +606,18 @@ export function resolveForeignCoupRegime(
       nameTR: config.name || `Doğu ${target.nameTR}`,
       nameEN: config.name || `New ${target.nameEN}`,
       partyName: chosenParty,
-      parties: buildDynamicPartiesSet(pupId, chosenParty, config.government, 'split'),
+      parties: randomizePartiesOnPoliticalShift({
+        countryId: pupId,
+        government: config.government,
+        kind: 'split',
+        rulingPartyName: chosenParty,
+        rulingLeaderName: chosenLeader,
+        isPlayerCreatedRuling: Boolean(config.partyName.trim() || config.leaderName.trim() || existingRel),
+        region: target.region,
+        civilizationId: target.civilizationId,
+        excludeLeaderNames: excludedLeaders,
+        preservePlayerCreatedParties: false,
+      }),
       government: config.government,
       religionId: config.religionId,
       color: config.color || '#14b8a6',
@@ -579,7 +636,11 @@ export function resolveForeignCoupRegime(
         },
       },
     };
-    for (const p of splitProvs) p.owner = pupId;
+    for (const p of splitProvs) {
+      p.owner = pupId;
+      p.occupiedBy = null;
+      p.occupationProgress = 0;
+    }
     if (owner) owner.relations[pupId] = { ...state.countries[pupId].relations[ownerId] };
   }
 
@@ -589,8 +650,8 @@ export function resolveForeignCoupRegime(
     day: state.day,
     dateStr,
     category: 'intrigue',
-    title: mode === 'split' ? `${target?.nameTR} İkiye Bölündü: ${config.name} Kuruldu!` : `${config.name} Rejimi Kuruldu!`,
-    body: `${config.leaderName} yeni kukla hükümetin başına geçti ve ${owner?.nameTR} vasalı oldu.`,
+    title: mode === 'split' ? `${target?.nameTR} İkiye Bölündü: ${config.name || `Doğu ${target?.nameTR}`} Kuruldu!` : `${config.name || target?.nameTR} Rejimi Kuruldu!`,
+    body: `${chosenLeader} yeni kukla hükümetin başına geçti ve ${owner?.nameTR} vasalı oldu.`,
     countryId: ownerId,
   };
 }

@@ -138,11 +138,21 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     net: Math.round(taxIncome - totalExpense),
     resProd,
     oilNeed: Math.round(
-      armies.reduce(
-        (acc, a) =>
-          acc + (a.unitType === 'armor' || a.unitType === 'air' || a.unitType === 'navy' ? 8 : 2),
-        0
-      ) * (atWar ? 1.45 : 1.0)
+      armies.reduce((acc, a) => {
+        const motorizedOrAirOrSea =
+          a.unitType === 'armor' ||
+          a.unitType === 'air' ||
+          a.unitType === 'bomber' ||
+          a.unitType === 'uav' ||
+          a.unitType === 'air_transport_light' ||
+          a.unitType === 'air_transport_heavy' ||
+          a.unitType === 'navy' ||
+          a.unitType === 'carrier' ||
+          a.unitType === 'naval_transport_light' ||
+          a.unitType === 'naval_transport_medium' ||
+          a.unitType === 'naval_transport_heavy';
+        return acc + (motorizedOrAirOrSea ? 8 : 2);
+      }, 0) * (atWar ? 1.45 : 1.0)
     ),
     foodNeed: Math.max(10, Math.round(owned.length * 3.8 + armies.length * (atWar ? 4.2 : 3))),
   };

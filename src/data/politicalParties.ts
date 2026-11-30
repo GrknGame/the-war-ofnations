@@ -1,4 +1,4 @@
-import { GovernmentType, PoliticalParty, ScenarioId } from '../types/game';
+import { GameState, GovernmentType, PoliticalParty, ScenarioId } from '../types/game';
 
 export interface PartyTemplate {
   name: string;
@@ -1382,63 +1382,736 @@ export const REAL_PARTY_LEADERS: Record<string, [string, string, string, string]
   VAT: ['Pietro Parolin', 'Giovanni Battista Re', 'Fernando Vérgez Alzaga', 'Matteo Zuppi'],
 };
 
-// Historical scenario ruling party overrides (1914, 1920, 1939) for key states
-const HISTORICAL_RULING_OVERRIDES: Partial<Record<ScenarioId, Record<string, { name: string; leaderName: string }>>> = {
+// Historical scenario full party + real opposition leader sets (1914, 1920, 1939)
+const HISTORICAL_PARTIES_BY_SCENARIO: Partial<Record<ScenarioId, Record<string, PartyTemplate[]>>> = {
   '1914': {
-    TUR: { name: 'İttihat ve Terakki Fırkası', leaderName: 'Enver Paşa' },
-    DEU: { name: 'Alman İmparatorluk Hükümeti (Zentrum)', leaderName: 'Theobald von Bethmann Hollweg' },
-    RUS: { name: 'Rusya İmparatorluk Meclisi (Oktobristler)', leaderName: 'Çar II. Nikolay' },
-    GBR: { name: 'Liberal Parti', leaderName: 'H. H. Asquith' },
-    USA: { name: 'Demokrat Parti', leaderName: 'Woodrow Wilson' },
-    FRA: { name: 'Radikal-Sosyalist Parti', leaderName: 'Raymond Poincaré' },
-    ITA: { name: 'İtalya Liberal Birliği', leaderName: 'Antonio Salandra' },
+    TUR: [
+      { name: 'İttihat ve Terakki Fırkası', ideology: 'nationalist', popularity: 52, leaderName: 'Enver Paşa' },
+      { name: 'Hürriyet ve İtilaf Fırkası', ideology: 'liberal', popularity: 24, leaderName: 'Prens Sabahaddin' },
+      { name: 'Osmanlı Ahrar Fırkası', ideology: 'center', popularity: 14, leaderName: 'Damat Ferit Paşa' },
+      { name: 'Osmanlı Sosyalist Fırkası', ideology: 'socialist', popularity: 10, leaderName: 'Hüseyin Hilmi' },
+    ],
+    DEU: [
+      { name: 'Alman İmparatorluk Hükümeti (Zentrum)', ideology: 'center', popularity: 38, leaderName: 'Theobald von Bethmann Hollweg' },
+      { name: 'Almanya Sosyal Demokrat Partisi (SPD)', ideology: 'socialist', popularity: 34, leaderName: 'Friedrich Ebert' },
+      { name: 'Alman Muhafazakâr Partisi (DKP)', ideology: 'nationalist', popularity: 16, leaderName: 'Ernst von Heydebrand' },
+      { name: 'Ulusal Liberal Parti (NLP)', ideology: 'liberal', popularity: 12, leaderName: 'Ernst Bassermann' },
+    ],
+    RUS: [
+      { name: 'Rusya İmparatorluk Meclisi (Oktobristler)', ideology: 'nationalist', popularity: 42, leaderName: 'Çar II. Nikolay' },
+      { name: 'Anayasal Demokrat Parti (Kadetler)', ideology: 'liberal', popularity: 24, leaderName: 'Pavel Milyukov' },
+      { name: 'Rusya Sosyal Demokrat İşçi Partisi', ideology: 'socialist', popularity: 20, leaderName: 'Vladimir Lenin' },
+      { name: 'Sosyalist Devrimci Parti (SR)', ideology: 'center', popularity: 14, leaderName: 'Viktor Chernov' },
+    ],
+    GBR: [
+      { name: 'Liberal Parti', ideology: 'liberal', popularity: 44, leaderName: 'H. H. Asquith' },
+      { name: 'Muhafazakâr Parti (Unionist)', ideology: 'center', popularity: 40, leaderName: 'Bonar Law' },
+      { name: 'İşçi Partisi (Labour)', ideology: 'socialist', popularity: 10, leaderName: 'Ramsay MacDonald' },
+      { name: 'İrlanda Parlamenter Partisi', ideology: 'nationalist', popularity: 6, leaderName: 'John Redmond' },
+    ],
+    USA: [
+      { name: 'Demokrat Parti', ideology: 'center', popularity: 45, leaderName: 'Woodrow Wilson' },
+      { name: 'Cumhuriyetçi Parti (GOP)', ideology: 'nationalist', popularity: 41, leaderName: 'William Howard Taft' },
+      { name: 'İlerici Parti (Bull Moose)', ideology: 'liberal', popularity: 9, leaderName: 'Theodore Roosevelt' },
+      { name: 'Amerika Sosyalist Partisi', ideology: 'socialist', popularity: 5, leaderName: 'Eugene V. Debs' },
+    ],
+    FRA: [
+      { name: 'Radikal-Sosyalist Parti', ideology: 'liberal', popularity: 36, leaderName: 'Raymond Poincaré' },
+      { name: 'SFIO (İşçi Enternasyonali)', ideology: 'socialist', popularity: 28, leaderName: 'Jean Jaurès' },
+      { name: 'Demokratik Cumhuriyetçi İttifak', ideology: 'center', popularity: 22, leaderName: 'Aristide Briand' },
+      { name: 'Action Française', ideology: 'nationalist', popularity: 14, leaderName: 'Charles Maurras' },
+    ],
+    ITA: [
+      { name: 'İtalya Liberal Birliği', ideology: 'liberal', popularity: 44, leaderName: 'Antonio Salandra' },
+      { name: 'İtalya Sosyalist Partisi (PSI)', ideology: 'socialist', popularity: 26, leaderName: 'Filippo Turati' },
+      { name: 'İtalyan Milliyetçi Birliği', ideology: 'nationalist', popularity: 16, leaderName: 'Enrico Corradini' },
+      { name: 'Katolik Seçmen Birliği', ideology: 'religious', popularity: 14, leaderName: 'Luigi Sturzo' },
+    ],
+    AUT: [
+      { name: 'Hristiyan Sosyal Parti', ideology: 'religious', popularity: 38, leaderName: 'Karl von Stürgkh' },
+      { name: 'Avusturya Sosyal Demokrat İşçi Partisi', ideology: 'socialist', popularity: 28, leaderName: 'Victor Adler' },
+      { name: 'Alman Ulusal Birliği', ideology: 'nationalist', popularity: 20, leaderName: 'Karl Hermann Wolf' },
+      { name: 'Anayasal Liberal Parti', ideology: 'liberal', popularity: 14, leaderName: 'Ernst von Plener' },
+    ],
+    JPN: [
+      { name: 'Rikken Seiyūkai', ideology: 'center', popularity: 44, leaderName: 'Ōkuma Shigenobu' },
+      { name: 'Rikken Dōshikai', ideology: 'liberal', popularity: 30, leaderName: 'Katō Takaaki' },
+      { name: 'Rikken Kokumintō', ideology: 'nationalist', popularity: 16, leaderName: 'Inukai Tsuyoshi' },
+      { name: 'Genrō İmparatorluk Konseyi', ideology: 'religious', popularity: 10, leaderName: 'Yamagata Aritomo' },
+    ],
+    CHN: [
+      { name: 'Beiyang Hükümeti (Anfu / Zhili)', ideology: 'nationalist', popularity: 52, leaderName: 'Yuan Shikai' },
+      { name: 'Çin Milliyetçi Partisi (Kuomintang)', ideology: 'center', popularity: 28, leaderName: 'Sun Yat-sen' },
+      { name: 'İlerici Parti (Jinbudang)', ideology: 'liberal', popularity: 12, leaderName: 'Liang Qichao' },
+      { name: 'Birleşik Meclis Grubu', ideology: 'socialist', popularity: 8, leaderName: 'Song Jiaoren' },
+    ],
+    ESP: [
+      { name: 'Muhafazakâr Parti', ideology: 'center', popularity: 40, leaderName: 'Eduardo Dato' },
+      { name: 'İspanya Liberal Partisi', ideology: 'liberal', popularity: 34, leaderName: 'Álvaro de Figueroa' },
+      { name: 'İspanyol Sosyalist İşçi Partisi (PSOE)', ideology: 'socialist', popularity: 16, leaderName: 'Pablo Iglesias' },
+      { name: 'Karlist Gelenekçi Cemaat', ideology: 'religious', popularity: 10, leaderName: 'Juan Vázquez de Mella' },
+    ],
+    GRC: [
+      { name: 'Liberal Parti (Komma Fileleftheron)', ideology: 'liberal', popularity: 48, leaderName: 'Eleftherios Venizelos' },
+      { name: 'Halk Partisi (Laikon Komma)', ideology: 'center', popularity: 30, leaderName: 'Dimitrios Gounaris' },
+      { name: 'Ulusal Muhafazakâr Blok', ideology: 'nationalist', popularity: 14, leaderName: 'Nikolaos Stratos' },
+      { name: 'Yunan Sosyalist İşçi Partisi', ideology: 'socialist', popularity: 8, leaderName: 'Georgios Skliros' },
+    ],
   },
   '1920': {
-    TUR: { name: 'Müdafaa-i Hukuk Cemiyeti', leaderName: 'Mustafa Kemal Atatürk' },
-    RUS: { name: 'Rusya Komünist Partisi (Bolşevik)', leaderName: 'Vladimir Lenin' },
-    DEU: { name: 'Almanya Sosyal Demokrat Partisi (SPD)', leaderName: 'Friedrich Ebert' },
-    USA: { name: 'Demokrat Parti', leaderName: 'Woodrow Wilson' },
-    GBR: { name: 'Liberal — Muhafazakâr Koalisyon', leaderName: 'David Lloyd George' },
-    FRA: { name: 'Ulusal Blok (Bloc National)', leaderName: 'Alexandre Millerand' },
-    ITA: { name: 'İtalya Liberal Partisi', leaderName: 'Giovanni Giolitti' },
+    TUR: [
+      { name: 'Müdafaa-i Hukuk Cemiyeti', ideology: 'nationalist', popularity: 58, leaderName: 'Mustafa Kemal Paşa' },
+      { name: 'İkinci Grup (Muhalefet Kanadı)', ideology: 'liberal', popularity: 18, leaderName: 'Ali Şükrü Bey' },
+      { name: 'Hürriyet ve İtilaf Fırkası', ideology: 'religious', popularity: 14, leaderName: 'Damat Ferit Paşa' },
+      { name: 'Türkiye Halk İştirakiyun Fırkası', ideology: 'socialist', popularity: 10, leaderName: 'Mustafa Suphi' },
+    ],
+    RUS: [
+      { name: 'Rusya Komünist Partisi (Bolşevik)', ideology: 'socialist', popularity: 62, leaderName: 'Vladimir Lenin' },
+      { name: 'Sol Sosyalist Devrimciler', ideology: 'center', popularity: 15, leaderName: 'Maria Spiridonova' },
+      { name: 'Menşevikler', ideology: 'liberal', popularity: 13, leaderName: 'Julius Martov' },
+      { name: 'Beyaz Ordu Ulusal Konseyi', ideology: 'nationalist', popularity: 10, leaderName: 'Pyotr Wrangel' },
+    ],
+    DEU: [
+      { name: 'Almanya Sosyal Demokrat Partisi (SPD)', ideology: 'socialist', popularity: 36, leaderName: 'Friedrich Ebert' },
+      { name: 'Merkez Partisi (Zentrum)', ideology: 'center', popularity: 24, leaderName: 'Matthias Erzberger' },
+      { name: 'Alman Ulusal Halk Partisi (DNVP)', ideology: 'nationalist', popularity: 22, leaderName: 'Oskar Hergt' },
+      { name: 'Alman Demokrat Partisi (DDP)', ideology: 'liberal', popularity: 18, leaderName: 'Hugo Preuß' },
+    ],
+    USA: [
+      { name: 'Demokrat Parti', ideology: 'center', popularity: 42, leaderName: 'Woodrow Wilson' },
+      { name: 'Cumhuriyetçi Parti (GOP)', ideology: 'nationalist', popularity: 46, leaderName: 'Warren G. Harding' },
+      { name: 'Amerika Sosyalist Partisi', ideology: 'socialist', popularity: 7, leaderName: 'Eugene V. Debs' },
+      { name: 'Çiftçi-İşçi Partisi', ideology: 'liberal', popularity: 5, leaderName: 'Parley P. Christensen' },
+    ],
+    GBR: [
+      { name: 'Liberal — Muhafazakâr Koalisyon', ideology: 'liberal', popularity: 44, leaderName: 'David Lloyd George' },
+      { name: 'Muhafazakâr Parti', ideology: 'center', popularity: 28, leaderName: 'Bonar Law' },
+      { name: 'İşçi Partisi (Labour)', ideology: 'socialist', popularity: 20, leaderName: 'Arthur Henderson' },
+      { name: 'Bağımsız Liberaller', ideology: 'nationalist', popularity: 8, leaderName: 'H. H. Asquith' },
+    ],
+    FRA: [
+      { name: 'Ulusal Blok (Bloc National)', ideology: 'center', popularity: 44, leaderName: 'Alexandre Millerand' },
+      { name: 'SFIO (Fransız Sosyalist Partisi)', ideology: 'socialist', popularity: 24, leaderName: 'Léon Blum' },
+      { name: 'Radikal Parti', ideology: 'liberal', popularity: 20, leaderName: 'Édouard Herriot' },
+      { name: 'Fransız Komünist Partisi (PCF)', ideology: 'nationalist', popularity: 12, leaderName: 'Marcel Cachin' },
+    ],
+    ITA: [
+      { name: 'İtalya Liberal Partisi', ideology: 'liberal', popularity: 34, leaderName: 'Giovanni Giolitti' },
+      { name: 'İtalya Sosyalist Partisi (PSI)', ideology: 'socialist', popularity: 30, leaderName: 'Giacomo Matteotti' },
+      { name: 'İtalya Halk Partisi (PPI)', ideology: 'religious', popularity: 22, leaderName: 'Luigi Sturzo' },
+      { name: 'Fasci Italiani di Combattimento', ideology: 'nationalist', popularity: 14, leaderName: 'Benito Mussolini' },
+    ],
+    GRC: [
+      { name: 'Liberal Parti (Venizelistler)', ideology: 'liberal', popularity: 44, leaderName: 'Eleftherios Venizelos' },
+      { name: 'Birleşik Muhalefet (Kralcılar)', ideology: 'nationalist', popularity: 42, leaderName: 'Dimitrios Gounaris' },
+      { name: 'İlerici Parti', ideology: 'center', popularity: 8, leaderName: 'Georgios Kafantaris' },
+      { name: 'Yunanistan Sosyalist İşçi Partisi', ideology: 'socialist', popularity: 6, leaderName: 'Avraam Benaroya' },
+    ],
+    POL: [
+      { name: 'Polonya Halk Partisi (Piast)', ideology: 'center', popularity: 38, leaderName: 'Józef Piłsudski' },
+      { name: 'Ulusal Halk Birliği (Endecja)', ideology: 'nationalist', popularity: 34, leaderName: 'Roman Dmowski' },
+      { name: 'Polonya Sosyalist Partisi (PPS)', ideology: 'socialist', popularity: 18, leaderName: 'Ignacy Daszyński' },
+      { name: 'Hristiyan Ulusal Partisi', ideology: 'religious', popularity: 10, leaderName: 'Wojciech Korfanty' },
+    ],
+    JPN: [
+      { name: 'Rikken Seiyūkai', ideology: 'center', popularity: 46, leaderName: 'Hara Takashi' },
+      { name: 'Kenseikai', ideology: 'liberal', popularity: 32, leaderName: 'Katō Takaaki' },
+      { name: 'Rikken Kokumintō', ideology: 'nationalist', popularity: 14, leaderName: 'Inukai Tsuyoshi' },
+      { name: 'Shōkō Kulübü', ideology: 'socialist', popularity: 8, leaderName: 'Kōtoku Shūsui' },
+    ],
   },
   '1939': {
-    TUR: { name: 'Cumhuriyet Halk Partisi (CHP)', leaderName: 'İsmet İnönü' },
-    DEU: { name: 'Nasyonal Sosyalist Alman İşçi Partisi (NSDAP)', leaderName: 'Adolf Hitler' },
-    RUS: { name: 'Sovyetler Birliği Komünist Partisi (SBKP)', leaderName: 'Josef Stalin' },
-    ITA: { name: 'Ulusal Faşist Parti (PNF)', leaderName: 'Benito Mussolini' },
-    GBR: { name: 'Muhafazakâr Parti (Conservative)', leaderName: 'Neville Chamberlain' },
-    USA: { name: 'Demokrat Parti', leaderName: 'Franklin D. Roosevelt' },
-    JPN: { name: 'Taisei Yokusankai (İmparatorluk Birliği)', leaderName: 'Fumimaro Konoe' },
+    TUR: [
+      { name: 'Cumhuriyet Halk Partisi (CHP)', ideology: 'center', popularity: 66, leaderName: 'İsmet İnönü' },
+      { name: 'Müstakil Grup (Meclis Denetimi)', ideology: 'liberal', popularity: 16, leaderName: 'Ali Rana Tarhan' },
+      { name: 'Muhafazakâr Muhalefet Kanadı', ideology: 'religious', popularity: 10, leaderName: 'Kâzım Karabekir' },
+      { name: 'Sosyal Reform Çevresi', ideology: 'socialist', popularity: 8, leaderName: 'Şevket Süreyya Aydemir' },
+    ],
+    DEU: [
+      { name: 'Nasyonal Sosyalist Alman İşçi Partisi (NSDAP)', ideology: 'nationalist', popularity: 74, leaderName: 'Adolf Hitler' },
+      { name: 'Sopade (SPD Yeraltı Örgütü)', ideology: 'socialist', popularity: 12, leaderName: 'Otto Wels' },
+      { name: 'Katolik Merkez Muhalefeti', ideology: 'religious', popularity: 8, leaderName: 'Ludwig Kaas' },
+      { name: 'Kreisau Direniş Çevresi', ideology: 'liberal', popularity: 6, leaderName: 'Carl Friedrich Goerdeler' },
+    ],
+    RUS: [
+      { name: 'Sovyetler Birliği Komünist Partisi (SBKP)', ideology: 'socialist', popularity: 78, leaderName: 'Joseph Stalin' },
+      { name: 'Sol Muhalefet Kalıntıları', ideology: 'liberal', popularity: 9, leaderName: 'Lev Troçki' },
+      { name: 'Sağ Muhalefet Akımı', ideology: 'center', popularity: 7, leaderName: 'Nikolai Buharin' },
+      { name: 'Rusya Ulusal Göçmen Birliği', ideology: 'nationalist', popularity: 6, leaderName: 'Anton Denikin' },
+    ],
+    ITA: [
+      { name: 'Ulusal Faşist Parti (PNF)', ideology: 'nationalist', popularity: 70, leaderName: 'Benito Mussolini' },
+      { name: 'Giustizia e Libertà (Direniş)', ideology: 'liberal', popularity: 12, leaderName: 'Ferruccio Parri' },
+      { name: 'İtalya Komünist Partisi (PCI)', ideology: 'socialist', popularity: 10, leaderName: 'Palmiro Togliatti' },
+      { name: 'Katolik Demokrasi Çevresi', ideology: 'religious', popularity: 8, leaderName: 'Alcide De Gasperi' },
+    ],
+    GBR: [
+      { name: 'Muhafazakâr Parti (Conservative)', ideology: 'center', popularity: 45, leaderName: 'Winston Churchill' },
+      { name: 'İşçi Partisi (Labour)', ideology: 'socialist', popularity: 35, leaderName: 'Clement Attlee' },
+      { name: 'Liberal Parti', ideology: 'liberal', popularity: 13, leaderName: 'Archibald Sinclair' },
+      { name: 'Ulusal Liberal Parti', ideology: 'nationalist', popularity: 7, leaderName: 'John Simon' },
+    ],
+    USA: [
+      { name: 'Demokrat Parti', ideology: 'center', popularity: 54, leaderName: 'Franklin D. Roosevelt' },
+      { name: 'Cumhuriyetçi Parti (GOP)', ideology: 'nationalist', popularity: 39, leaderName: 'Robert A. Taft' },
+      { name: 'Amerika Sosyalist Partisi', ideology: 'socialist', popularity: 4, leaderName: 'Norman Thomas' },
+      { name: 'İlerici Parti', ideology: 'liberal', popularity: 3, leaderName: 'Robert M. La Follette Jr.' },
+    ],
+    FRA: [
+      { name: 'Radikal-Sosyalist Parti', ideology: 'center', popularity: 34, leaderName: 'Édouard Daladier' },
+      { name: 'SFIO (Sosyalist Parti)', ideology: 'socialist', popularity: 29, leaderName: 'Léon Blum' },
+      { name: 'Fransız Sosyal Partisi (PSF)', ideology: 'nationalist', popularity: 21, leaderName: 'François de La Rocque' },
+      { name: 'Fransız Komünist Partisi (PCF)', ideology: 'liberal', popularity: 16, leaderName: 'Maurice Thorez' },
+    ],
+    JPN: [
+      { name: 'Taisei Yokusankai (İmparatorluk Birliği)', ideology: 'nationalist', popularity: 64, leaderName: 'Fumimaro Konoe' },
+      { name: 'Rikken Minseitō', ideology: 'liberal', popularity: 16, leaderName: 'Machida Chūji' },
+      { name: 'Rikken Seiyūkai', ideology: 'center', popularity: 12, leaderName: 'Kuhara Fusanosuke' },
+      { name: 'Shakai Taishūtō', ideology: 'socialist', popularity: 8, leaderName: 'Abe Isoo' },
+    ],
+    POL: [
+      { name: 'Ulusal Birlik Kampı (Sanacja)', ideology: 'nationalist', popularity: 52, leaderName: 'Ignacy Mościcki' },
+      { name: 'Ulusal Parti (Stronnictwo Narodowe)', ideology: 'center', popularity: 22, leaderName: 'Tadeusz Bielecki' },
+      { name: 'Polonya Sosyalist Partisi (PPS)', ideology: 'socialist', popularity: 16, leaderName: 'Mieczysław Niedziałkowski' },
+      { name: 'Halk Partisi (Stronnictwo Ludowe)', ideology: 'liberal', popularity: 10, leaderName: 'Wincenty Witos' },
+    ],
+    ESP: [
+      { name: 'FET y de las JONS (Ulusal Hareket)', ideology: 'nationalist', popularity: 62, leaderName: 'Francisco Franco' },
+      { name: 'PSOE (Sürgün Cumhuriyetçileri)', ideology: 'socialist', popularity: 16, leaderName: 'Juan Negrín' },
+      { name: 'Cumhuriyetçi Sol (Izquierda Republicana)', ideology: 'liberal', popularity: 12, leaderName: 'Manuel Azaña' },
+      { name: 'Karlist Gelenekçi Kanat', ideology: 'religious', popularity: 10, leaderName: 'Manuel Fal Conde' },
+    ],
+    CHN: [
+      { name: 'Çin Milliyetçi Partisi (Kuomintang)', ideology: 'nationalist', popularity: 56, leaderName: 'Chiang Kai-shek' },
+      { name: 'Çin Komünist Partisi (ÇKP)', ideology: 'socialist', popularity: 28, leaderName: 'Mao Zedong' },
+      { name: 'Çin Gençlik Partisi', ideology: 'center', popularity: 9, leaderName: 'Zeng Qi' },
+      { name: 'Ulusal Sosyalist Parti', ideology: 'liberal', popularity: 7, leaderName: 'Carsun Chang' },
+    ],
   },
 };
 
-const RANDOM_FIRST_NAMES = [
-  'Alper', 'Barış', 'Cemil', 'Doğan', 'Emre', 'Faruk', 'Gökhan', 'Halil',
-  'İbrahim', 'Kaan', 'Levent', 'Murat', 'Necdet', 'Oğuz', 'Selim', 'Tarik',
-  'Uğur', 'Volkan', 'Yavuz', 'Zeki', 'Aylin', 'Defne', 'Elif', 'Selin',
-  'Alexander', 'Arthur', 'Carlos', 'Daniel', 'Elena', 'Gabriel', 'Henrik',
-  'Julian', 'Lukas', 'Marcus', 'Mateo', 'Nadia', 'Rafael', 'Sophia', 'Viktor',
-];
+const HISTORICAL_COUNTRY_LEADERS: Partial<Record<ScenarioId, Record<string, string>>> = {
+  '1914': {
+    BEL: 'I. Albert',
+    NLD: 'Pieter Cort van der Linden',
+    SWE: 'Hjalmar Hammarskjöld',
+    NOR: 'Gunnar Knudsen',
+    DNK: 'Carl Theodor Zahle',
+    CHE: 'Arthur Hoffmann',
+    PRT: 'Bernardino Machado',
+    ROU: 'Ion I. C. Brătianu',
+    BGR: 'Vasil Radoslavov',
+    SRB: 'Nikola Pašić',
+    HUN: 'István Tisza',
+    CAN: 'Robert Borden',
+    AUS: 'Joseph Cook',
+    BRA: 'Hermes da Fonseca',
+    ARG: 'Roque Sáenz Peña',
+    MEX: 'Venustiano Carranza',
+    IRN: 'Ahmed Şah Kaçar',
+    ETH: 'Lij Iyasu',
+    THA: 'Kral VI. Rama',
+    AFG: 'Habibullah Han',
+    EGY: 'Hüseyin Kamil',
+  },
+  '1920': {
+    CHN: 'Sun Yat-sen',
+    ESP: 'Eduardo Dato',
+    BEL: 'Léon Delacroix',
+    NLD: 'Charles Ruijs de Beerenbrouck',
+    SWE: 'Hjalmar Branting',
+    NOR: 'Otto Bahr Halvorsen',
+    DNK: 'Niels Neergaard',
+    CHE: 'Giuseppe Motta',
+    PRT: 'António Granjo',
+    ROU: 'Alexandru Averescu',
+    BGR: 'Aleksandar Stamboliyski',
+    SRB: 'Milenko Vesnić',
+    HUN: 'Miklós Horthy',
+    AUT: 'Karl Renner',
+    CAN: 'Arthur Meighen',
+    AUS: 'Billy Hughes',
+    BRA: 'Epitácio Pessoa',
+    ARG: 'Hipólito Yrigoyen',
+    MEX: 'Álvaro Obregón',
+    IRN: 'Ahmed Şah Kaçar',
+    AFG: 'Amanullah Han',
+    SAU: 'Abdülaziz İbn Suud',
+    EGY: 'I. Fuad',
+    ETH: 'Zewditu',
+  },
+  '1939': {
+    BEL: 'Hubert Pierlot',
+    NLD: 'Dirk Jan de Geer',
+    SWE: 'Per Albin Hansson',
+    NOR: 'Johan Nygaardsvold',
+    DNK: 'Thorvald Stauning',
+    CHE: 'Philipp Etter',
+    PRT: 'António de Oliveira Salazar',
+    ROU: 'Kral II. Carol',
+    BGR: 'Georgi Kyoseivanov',
+    SRB: 'Dragiša Cvetković',
+    HUN: 'Miklós Horthy',
+    GRC: 'Ioannis Metaxas',
+    FIN: 'Aimo Cajander',
+    CAN: 'William Lyon Mackenzie King',
+    AUS: 'Robert Menzies',
+    BRA: 'Getúlio Vargas',
+    ARG: 'Roberto Marcelino Ortiz',
+    MEX: 'Lázaro Cárdenas',
+    IRN: 'Rıza Şah Pehlevi',
+    SAU: 'Abdülaziz İbn Suud',
+    EGY: 'Kral Faruk',
+    ETH: 'Haile Selassie',
+    AFG: 'Muhammed Zahir Şah',
+    IND: 'Mahatma Gandhi',
+    IRQ: 'Nuri al-Said',
+  },
+};
 
-const RANDOM_LAST_NAMES = [
-  'Aksoy', 'Albayrak', 'Aydın', 'Başaran', 'Çelik', 'Demirtaş', 'Erdoğan',
-  'Güneş', 'Karahan', 'Kaya', 'Kılıç', 'Korkmaz', 'Öztürk', 'Sancak',
-  'Şahin', 'Turan', 'Yalçın', 'Yıldırım', 'Alvarez', 'Bennett', 'Delacroix',
-  'Fischer', 'Kovacs', 'Lindqvist', 'Moretti', 'Novak', 'Sorensen', 'Vargas',
-];
+export function getScenarioRealLeaderName(
+  iso3: string,
+  scenarioId: ScenarioId,
+  region?: string,
+  civilizationId?: string
+): string {
+  const histParties = HISTORICAL_PARTIES_BY_SCENARIO[scenarioId]?.[iso3];
+  if (histParties?.[0]?.leaderName) return histParties[0].leaderName;
+  const histLead = HISTORICAL_COUNTRY_LEADERS[scenarioId]?.[iso3];
+  if (histLead) return histLead;
+  if (scenarioId === '2026' && REAL_PARTY_LEADERS[iso3]?.[0]) {
+    return REAL_PARTY_LEADERS[iso3][0];
+  }
+  // Deterministic culturally matched historical leader name so 2026 politicians never appear in 1914/1920/1939
+  return generateDeterministicCulturalName(iso3, scenarioId, 0, region, civilizationId);
+}
 
-export function generateRandomPartyLeaderName(opts?: { exclude?: string[] }): string {
-  const exclude = new Set((opts?.exclude || []).map((x) => x.toLowerCase()));
-  for (let attempt = 0; attempt < 24; attempt++) {
-    const first = RANDOM_FIRST_NAMES[Math.floor(Math.random() * RANDOM_FIRST_NAMES.length)];
-    const last = RANDOM_LAST_NAMES[Math.floor(Math.random() * RANDOM_LAST_NAMES.length)];
-    const candidate = `${first} ${last}`;
+export type CultureNamePoolKey =
+  | 'turkish'
+  | 'turkic_central_asia'
+  | 'persian'
+  | 'arabic_mashriq'
+  | 'arabic_maghreb'
+  | 'israeli'
+  | 'caucasian'
+  | 'germanic'
+  | 'dutch'
+  | 'french'
+  | 'anglo'
+  | 'iberian'
+  | 'latam_spanish'
+  | 'lusophone'
+  | 'italian'
+  | 'east_slavic'
+  | 'west_slavic'
+  | 'south_slavic'
+  | 'baltic'
+  | 'nordic'
+  | 'greek'
+  | 'hungarian'
+  | 'romanian'
+  | 'albanian'
+  | 'chinese'
+  | 'japanese'
+  | 'korean'
+  | 'vietnamese'
+  | 'mongolian'
+  | 'south_asian'
+  | 'southeast_asian'
+  | 'west_african'
+  | 'east_central_african'
+  | 'ethiopian_horn'
+  | 'pacific';
+
+interface CultureNamePool {
+  firstMale: string[];
+  firstFemale: string[];
+  last: string[];
+  familyFirst?: boolean;
+}
+
+const CULTURE_NAME_POOLS: Record<CultureNamePoolKey, CultureNamePool> = {
+  turkish: {
+    firstMale: ['Alparslan', 'Barış', 'Cemil', 'Doğan', 'Emre', 'Faruk', 'Gökhan', 'Halil', 'İbrahim', 'Kaan', 'Levent', 'Murat', 'Necdet', 'Oğuz', 'Selim', 'Tarık', 'Uğur', 'Volkan', 'Yavuz', 'Zeki'],
+    firstFemale: ['Aylin', 'Defne', 'Elif', 'Selin', 'Meral', 'Zeynep', 'Nihal', 'Hande', 'Canan', 'Esra'],
+    last: ['Aksoy', 'Albayrak', 'Aydın', 'Başaran', 'Çelik', 'Demirtaş', 'Erdoğan', 'Güneş', 'Karahan', 'Kaya', 'Kılıç', 'Korkmaz', 'Öztürk', 'Sancak', 'Şahin', 'Turan', 'Yalçın', 'Yıldırım'],
+  },
+  turkic_central_asia: {
+    firstMale: ['Nursultan', 'Shavkat', 'Almazbek', 'Serdar', 'Timur', 'Baurzhan', 'Azamat', 'Erlan', 'Rustam', 'Temir', 'Kanat', 'Daniyar', 'Murat', 'Batyr'],
+    firstFemale: ['Dariga', 'Gulnara', 'Aigul', 'Madina', 'Saida', 'Cholpon', 'Dinara'],
+    last: ['Nazarbayev', 'Mirziyoyev', 'Atambayev', 'Berdimuhamedov', 'Tashiyev', 'Suleymenov', 'Kasymov', 'Akhmetov', 'Karimov', 'Orazov', 'Tolegenov', 'Bekov', 'Alimov', 'Sadykov'],
+  },
+  persian: {
+    firstMale: ['Dariush', 'Cyrus', 'Farhad', 'Reza', 'Bahram', 'Mehrdad', 'Hossein', 'Javad', 'Masoud', 'Kaveh', 'Saeed', 'Emomali', 'Rahim', 'Hamid'],
+    firstFemale: ['Shirin', 'Parisa', 'Mitra', 'Nazanin', 'Soraya', 'Laleh', 'Fatemeh'],
+    last: ['Pahlavi', 'Amini', 'Zarif', 'Khatami', 'Shirazi', 'Hedayat', 'Rahmon', 'Kazemi', 'Bakhtiari', 'Tehrani', 'Mansouri', 'Nouri', 'Azizi', 'Farrokhzad'],
+  },
+  arabic_mashriq: {
+    firstMale: ['Tariq', 'Faisal', 'Nasser', 'Karim', 'Zaid', 'Omar', 'Khalid', 'Samir', 'Walid', 'Mustafa', 'Mansour', 'Adel', 'Youssef', 'Rashid'],
+    firstFemale: ['Rania', 'Leila', 'Nadia', 'Huda', 'Salma', 'Amira', 'Samira'],
+    last: ['Al-Mansoor', 'Al-Hashimi', 'El-Masri', 'Al-Hariri', 'Al-Khatib', 'Al-Sabah', 'Al-Saud', 'Al-Qasimi', 'Al-Douri', 'Al-Nasser', 'Al-Tamimi', 'Haddad', 'Farouk', 'Barakat'],
+  },
+  arabic_maghreb: {
+    firstMale: ['Abdelaziz', 'Rachid', 'Yassine', 'Mehdi', 'Karim', 'Mourad', 'Brahim', 'Tarek', 'Hicham', 'Nabil', 'Sami', 'Lotfi'],
+    firstFemale: ['Khadija', 'Fatima', 'Amina', 'Soraya', 'Meriem', 'Nawal'],
+    last: ['Benali', 'Benslimane', 'El-Fassi', 'Benjelloun', 'Bourguiba', 'Belhaj', 'Zitouni', 'Amrani', 'Chraibi', 'Khelifi', 'Mansouri', 'Bouazizi'],
+  },
+  israeli: {
+    firstMale: ['Ehud', 'Yitzhak', 'Avi', 'Noam', 'Gideon', 'Dov', 'Yair', 'Amir', 'Eitan', 'Shimon'],
+    firstFemale: ['Tzipi', 'Merav', 'Ayelet', 'Orna', 'Dalia', 'Yael'],
+    last: ['Rabin', 'Livni', 'Barak', 'Shamir', 'Herzog', 'Ben-Ami', 'Edelstein', 'Galant', 'Ashkenazi', 'Dayan'],
+  },
+  caucasian: {
+    firstMale: ['Levan', 'Giorgi', 'Irakli', 'Zurab', 'Davit', 'Tigran', 'Armen', 'Vardan', 'Sargis', 'Hayk', 'Mikheil'],
+    firstFemale: ['Nino', 'Salome', 'Tamar', 'Ketevan', 'Anahit', 'Lilit'],
+    last: ['Kipiani', 'Chavchavadze', 'Maisuradze', 'Gogoladze', 'Sargsyan', 'Petrosyan', 'Grigoryan', 'Melikyan', 'Beridze', 'Abashidze'],
+  },
+  germanic: {
+    firstMale: ['Friedrich', 'Lukas', 'Heinrich', 'Wolfgang', 'Stefan', 'Matthias', 'Klaus', 'Martin', 'Sebastian', 'Tobias', 'Alexander', 'Christian'],
+    firstFemale: ['Ursula', 'Annalena', 'katrin', 'Franziska', 'Sabine', 'Heike', 'Claudia'],
+    last: ['Weber', 'Hoffmann', 'Schäfer', 'Bauer', 'Richter', 'Wagner', 'Becker', 'Klein', 'Wolf', 'Neumann', 'Zimmermann', 'Krüger', 'Baumann', 'Hartmann'],
+  },
+  dutch: {
+    firstMale: ['Willem', 'Pieter', 'Hendrik', 'Jeroen', 'Bram', 'Klaas', 'Dirk', 'Bart', 'Sander', 'Maarten'],
+    firstFemale: ['Sophie', 'Anouk', 'Sigrid', 'Marjolijn', 'Femke', 'Lotte'],
+    last: ['Van Dijk', 'De Vries', 'Bakker', 'Jansen', 'Visser', 'Smit', 'Meijer', 'De Boer', 'Van den Berg', 'Peeters', 'Maes', 'Vermeulen'],
+  },
+  french: {
+    firstMale: ['Jean-Baptiste', 'Henri', 'François', 'Laurent', 'Olivier', 'Philippe', 'Antoine', 'Édouard', 'Sébastien', 'Thierry', 'Pascal', 'Nicolas'],
+    firstFemale: ['Claire', 'Valérie', 'Élisabeth', 'Camille', 'Ségolène', 'Sophie', 'Hélène'],
+    last: ['Delacroix', 'Moreau', 'Lefèvre', 'Rousseau', 'Beaumont', 'Girard', 'Chevalier', 'Mercier', 'Lemaire', 'Fontaine', 'Marchand', 'Vasseur'],
+  },
+  anglo: {
+    firstMale: ['Arthur', 'Edward', 'James', 'William', 'Robert', 'Thomas', 'George', 'Henry', 'Charles', 'Richard', 'Michael', 'David'],
+    firstFemale: ['Margaret', 'Eleanor', 'Claire', 'Victoria', 'Sarah', 'Catherine', 'Rachel'],
+    last: ['Bennett', 'Whitaker', 'Ashford', 'Harrison', 'Crawford', 'Mitchell', 'Sterling', 'Donovan', 'Caldwell', 'Campbell', 'Hamilton', 'Fletcher'],
+  },
+  iberian: {
+    firstMale: ['Alejandro', 'Carlos', 'Javier', 'Fernando', 'Mateo', 'Pablo', 'Rafael', 'Ignacio', 'Rodrigo', 'Álvaro', 'Diego'],
+    firstFemale: ['Carmen', 'Isabel', 'Beatriz', 'Lucía', 'Elena', 'Pilar'],
+    last: ['Serrano', 'Mendoza', 'Navarro', 'Ortega', 'Delgado', 'Herrera', 'Domínguez', 'Vázquez', 'Castillo', 'Morales', 'Iglesias', 'Pardo'],
+  },
+  latam_spanish: {
+    firstMale: ['Mateo', 'Sebastián', 'Emiliano', 'Andrés', 'Rodrigo', 'Patricio', 'Esteban', 'Mauricio', 'Hernán', 'Gonzalo', 'Guillermo', 'Ernesto'],
+    firstFemale: ['Valeria', 'Camila', 'Sofía', 'Mariana', 'Gabriela', 'Patricia'],
+    last: ['Vargas', 'Salazar', 'Montoya', 'Echeverría', 'Rojas', 'Cárdenas', 'Alvarado', 'Peñaloza', 'Quintero', 'Figueroa', 'Ibarra', 'Pacheco'],
+  },
+  lusophone: {
+    firstMale: ['João', 'Henrique', 'Gonçalo', 'Tiago', 'Diogo', 'Afonso', 'Eduardo', 'Marcelo', 'Vasco', 'Duarte', 'António', 'Bernardo'],
+    firstFemale: ['Beatriz', 'Inês', 'Mariana', 'Catarina', 'Sofia', 'Teresa'],
+    last: ['Almeida', 'Ferreira', 'Monteiro', 'Oliveira', 'Cardoso', 'Ribeiro', 'Teixeira', 'Nogueira', 'Carvalho', 'Sousa', 'Mendes', 'Barbosa'],
+  },
+  italian: {
+    firstMale: ['Marco', 'Lorenzo', 'Matteo', 'Alessandro', 'Federico', 'Gianluca', 'Niccolò', 'Pietro', 'Enrico', 'Claudio', 'Roberto'],
+    firstFemale: ['Chiara', 'Federica', 'Elena', 'Giulia', 'Beatrice', 'Alessandra'],
+    last: ['Moretti', 'Conti', 'Bellini', 'Ferrara', 'Marchetti', 'Lombardi', 'Visconti', 'Rinaldi', 'De Luca', 'Galli', 'Fontana', 'Leone'],
+  },
+  east_slavic: {
+    firstMale: ['Viktor', 'Aleksey', 'Sergey', 'Nikolay', 'Andrey', 'Mikhail', 'Dmitri', 'Pavel', 'Oleg', 'Igor', 'Boris', 'Artem'],
+    firstFemale: ['Svetlana', 'Natalia', 'Tatiana', 'Irina', 'Oksana', 'Elena'],
+    last: ['Volkov', 'Morozov', 'Sokolov', 'Lebedev', 'Kozlov', 'Kovalenko', 'Bondarenko', 'Shevchenko', 'Melnyk', 'Orlov', 'Pavlov', 'Kuznetsov'],
+  },
+  west_slavic: {
+    firstMale: ['Marek', 'Tomasz', 'Krzysztof', 'Jan', 'Piotr', 'Jakub', 'Václav', 'Ondřej', 'Michal', 'Lukáš', 'Martin'],
+    firstFemale: ['Katarzyna', 'Agnieszka', 'Zuzana', 'Klára', 'Petra', 'Magdalena'],
+    last: ['Nowak', 'Kowalski', 'Wiśniewski', 'Novák', 'Dvořák', 'Svoboda', 'Kováč', 'Zieliński', 'Kaminski', 'Černý', 'Horák', 'Procházka'],
+  },
+  south_slavic: {
+    firstMale: ['Marko', 'Nikola', 'Dragan', 'Luka', 'Ivan', 'Zoran', 'Stefan', 'Goran', 'Miroslav', 'Boris', 'Petar', 'Dejan'],
+    firstFemale: ['Jelena', 'Milica', 'Ana', 'Vesna', 'Marija', 'Ivana'],
+    last: ['Kovačević', 'Petrović', 'Marković', 'Horvat', 'Babić', 'Novak', 'Georgiev', 'Dimitrov', 'Nikolić', 'Stojanović', 'Popović', 'Vuković'],
+  },
+  baltic: {
+    firstMale: ['Mindaugas', 'Vytautas', 'Darius', 'Jānis', 'Māris', 'Andris', 'Tõnis', 'Margus', 'Kaspars', 'Gediminas'],
+    firstFemale: ['Rasa', 'Laima', 'Ilze', 'Dace', 'Katri', 'Kadri'],
+    last: ['Kazlauskas', 'Petrauskas', 'Jankauskas', 'Bērziņš', 'Kalniņš', 'Ozoliņš', 'Tamm', 'Saar', 'Kask', 'Mägi'],
+  },
+  nordic: {
+    firstMale: ['Henrik', 'Sven', 'Anders', 'Mikkel', 'Lars', 'Mads', 'Eirik', 'Olli', 'Pekka', 'Jón', 'Magnus', 'Fredrik'],
+    firstFemale: ['Astrid', 'Freja', 'Ingrid', 'Sanna', 'Katrin', 'Signe'],
+    last: ['Lindqvist', 'Sørensen', 'Johansson', 'Bergström', 'Nyström', 'Møller', 'Halvorsen', 'Virtanen', 'Korhonen', 'Jónsson', 'Lindholm', 'Hansen'],
+  },
+  greek: {
+    firstMale: ['Nikos', 'Kostas', 'Georgios', 'Dimitris', 'Panagiotis', 'Vasilis', 'Stavros', 'Alexandros', 'Christos', 'Evangelos'],
+    firstFemale: ['Eleni', 'Sofia', 'Maria', 'Katerina', 'Ioanna', 'Dora'],
+    last: ['Papadopoulos', 'Nikolaidis', 'Georgiou', 'Karamanlis', 'Venizelos', 'Vlahos', 'Anagnostopoulos', 'Economou', 'Makris', 'Pappas'],
+  },
+  hungarian: {
+    firstMale: ['István', 'Zoltán', 'Attila', 'Gábor', 'László', 'Tamás', 'Balázs', 'Ferenc', 'János', 'Miklós'],
+    firstFemale: ['Katalin', 'Ágnes', 'Eszter', 'Judit', 'Réka', 'Zsuzsanna'],
+    last: ['Kovács', 'Nagy', 'Szabó', 'Tóth', 'Varga', 'Kiss', 'Molnár', 'Németh', 'Farkas', 'Balogh'],
+  },
+  romanian: {
+    firstMale: ['Mihai', 'Andrei', 'Alexandru', 'Radu', 'Ștefan', 'Vlad', 'Cristian', 'Bogdan', 'Nicolae', 'Florin'],
+    firstFemale: ['Ioana', 'Andreea', 'Raluca', 'Simona', 'Gabriela', 'Alina'],
+    last: ['Popescu', 'Ionescu', 'Popa', 'Dumitru', 'Stan', 'Stoica', 'Gheorghe', 'Rusu', 'Munteanu', 'Marin'],
+  },
+  albanian: {
+    firstMale: ['Arben', 'Ilir', 'Bujar', 'Fatos', 'Besnik', 'Kujtim', 'Dritan', 'Erion', 'Shkëlzen', 'Lulzim'],
+    firstFemale: ['Lindita', 'Mimoza', 'Teuta', 'Elona', 'Albana', 'Blerta'],
+    last: ['Hoxha', 'Basha', 'Krasniqi', 'Gashi', 'Berisha', 'Shehu', 'Frashëri', 'Kelmendi', 'Xhafa', 'Dervishi'],
+  },
+  chinese: {
+    firstMale: ['Wei', 'Ming', 'Jun', 'Qiang', 'Zhiyuan', 'Jianhua', 'Wenbo', 'Haoran', 'Chunlei', 'Guoliang'],
+    firstFemale: ['Fang', 'Lihua', 'Jing', 'Xiaoyan', 'Meiling', 'Ying'],
+    last: ['Zhang', 'Wang', 'Li', 'Chen', 'Liu', 'Yang', 'Zhao', 'Huang', 'Zhou', 'Wu', 'Sun', 'Xu'],
+    familyFirst: true,
+  },
+  japanese: {
+    firstMale: ['Kenji', 'Takashi', 'Hiroshi', 'Shinji', 'Taro', 'Koichi', 'Daisuke', 'Masato', 'Kazuo', 'Yoshihiro'],
+    firstFemale: ['Yuriko', 'Sanae', 'Keiko', 'Aiko', 'Haruka', 'Naoko'],
+    last: ['Takahashi', 'Sato', 'Suzuki', 'Tanaka', 'Watanabe', 'Kobayashi', 'Nakamura', 'Yamamoto', 'Kato', 'Yoshida'],
+  },
+  korean: {
+    firstMale: ['Min-ho', 'Seung-hwan', 'Jae-hyun', 'Dong-wook', 'Young-soo', 'Hyun-woo', 'Tae-young', 'Sang-hoon', 'Kyung-soo', 'Jin-woo'],
+    firstFemale: ['Ji-hyun', 'Eun-jung', 'Hye-jin', 'Soo-yeon', 'Mi-young', 'Yeon-hee'],
+    last: ['Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Kang', 'Cho', 'Yoon', 'Jang', 'Lim'],
+    familyFirst: true,
+  },
+  vietnamese: {
+    firstMale: ['Văn Hùng', 'Minh Tuấn', 'Quốc Bảo', 'Hải Nam', 'Đức Thắng', 'Thanh Tùng', 'Hoàng Long', 'Quang Huy', 'Anh Dũng', 'Xuân Phúc'],
+    firstFemale: ['Thị Lan', 'Thu Hương', 'Ngọc Ánh', 'Minh Châu', 'Thanh Hà', 'Kim Ngân'],
+    last: ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Vũ', 'Đặng', 'Bùi', 'Đỗ', 'Ngô'],
+    familyFirst: true,
+  },
+  mongolian: {
+    firstMale: ['Batbayar', 'Ganbaatar', 'Enkhbat', 'Munkhbat', 'Tuvshinbayar', 'Sukhbaatar', 'Batzorig', 'Otgonbayar', 'Temuulen', 'Altangerel'],
+    firstFemale: ['Oyunchimeg', 'Narantsetseg', 'Altantsetseg', 'Enkhtuya', 'Sarantuya'],
+    last: ['Damdin', 'Dorj', 'Gombo', 'Namsrai', 'Tseren', 'Chuluun', 'Bold', 'Erdenebat', 'Lkhagva', 'Purev'],
+  },
+  south_asian: {
+    firstMale: ['Rajesh', 'Vikram', 'Arjun', 'Siddharth', 'Rohan', 'Anil', 'Deepak', 'Tariq', 'Imran', 'Kamran', 'Prakash', 'Suresh'],
+    firstFemale: ['Priya', 'Ananya', 'Sunita', 'Kavita', 'Ayesha', 'Nusrat'],
+    last: ['Sharma', 'Patel', 'Verma', 'Mehta', 'Kapoor', 'Desai', 'Nair', 'Rao', 'Khan', 'Qureshi', 'Chowdhury', 'Rahman'],
+  },
+  southeast_asian: {
+    firstMale: ['Budi', 'Agus', 'Hendra', 'Wijaya', 'Somchai', 'Niran', 'Thaksin', 'Kyaw', 'Htun', 'Ramon', 'Rafael', 'Danilo'],
+    firstFemale: ['Siti', 'Sri', 'Ratna', 'Siriporn', 'Khin', 'Marisol'],
+    last: ['Santoso', 'Wibowo', 'Pratama', 'Kusuma', 'Charoenpura', 'Sukhum', 'Aung', 'Win', 'Santos', 'Reyes', 'Bautista', 'Mendoza'],
+  },
+  west_african: {
+    firstMale: ['Kwame', 'Kofi', 'Chukwuemeka', 'Tunde', 'Babacar', 'Moussa', 'Ibrahima', 'Sékou', 'Ousmane', 'Amadou', 'Koffi', 'Bakary'],
+    firstFemale: ['Amina', 'Ngozi', 'Fatoumata', 'Mariama', 'Adjoa', 'Kadiatou'],
+    last: ['Mensah', 'Adeyemi', 'Okafor', 'Diallo', 'Ndiaye', 'Touré', 'Traoré', 'Keïta', 'Coulibaly', 'Cissé', 'Boateng', 'Ouattara'],
+  },
+  east_central_african: {
+    firstMale: ['Joseph', 'Samuel', 'Daniel', 'Patrick', 'Emmanuel', 'Juma', 'Amani', 'Tendai', 'Thabo', 'Sipho', 'Chisomo', 'Jean-Paul'],
+    firstFemale: ['Grace', 'Wanjiku', 'Neema', 'Nomsa', 'Chantal', 'Esther'],
+    last: ['Kenyatta', 'Odinga', 'Moyo', 'Ndlovu', 'Dlamini', 'Kamau', 'Mwangi', 'Phiri', 'Banda', 'Nkurunziza', 'Mukasa', 'Kagame'],
+  },
+  ethiopian_horn: {
+    firstMale: ['Dawit', 'Haile', 'Tadesse', 'Abebe', 'Girma', 'Yohannes', 'Bereket', 'Mohamed', 'Abdi', 'Farah', 'Hassan', 'Ismail'],
+    firstFemale: ['Tigist', 'Selamawit', 'Mekdes', 'Halima', 'Fadumo', 'Hawa'],
+    last: ['Tesfaye', 'Bekele', 'Gebre', 'Mekonnen', 'Tadesse', 'Alemu', 'Warsame', 'Gelle', 'Barre', 'Roble', 'Duale', 'Afwerki'],
+  },
+  pacific: {
+    firstMale: ['Tui', 'Semi', 'Mikaele', 'Ratu', 'Pita', 'Kitione', 'Tevita', 'Sione', 'Viliami', 'Manu'],
+    firstFemale: ['Sina', 'Leilani', 'Mere', 'Losa', 'Mele', 'Moana'],
+    last: ['Mara', 'Bavadra', 'Tupou', 'Malielegaoi', 'Vunibaka', 'Koro', 'Naitoko', 'Somare', 'Namaliu', 'Lini'],
+  },
+};
+
+const ISO3_CULTURE_MAP: Record<string, CultureNamePoolKey> = {
+  TUR: 'turkish', AZE: 'turkish',
+  KAZ: 'turkic_central_asia', UZB: 'turkic_central_asia', KGZ: 'turkic_central_asia', TKM: 'turkic_central_asia',
+  IRN: 'persian', AFG: 'persian', TJK: 'persian',
+  EGY: 'arabic_mashriq', SAU: 'arabic_mashriq', IRQ: 'arabic_mashriq', SYR: 'arabic_mashriq',
+  JOR: 'arabic_mashriq', LBN: 'arabic_mashriq', PSE: 'arabic_mashriq', YEM: 'arabic_mashriq',
+  OMN: 'arabic_mashriq', ARE: 'arabic_mashriq', QAT: 'arabic_mashriq', KWT: 'arabic_mashriq',
+  BHR: 'arabic_mashriq', SDN: 'arabic_mashriq',
+  MAR: 'arabic_maghreb', DZA: 'arabic_maghreb', TUN: 'arabic_maghreb', LBY: 'arabic_maghreb', MRT: 'arabic_maghreb',
+  ISR: 'israeli',
+  GEO: 'caucasian', ARM: 'caucasian',
+  DEU: 'germanic', AUT: 'germanic', CHE: 'germanic', LIE: 'germanic', LUX: 'germanic',
+  NLD: 'dutch', BEL: 'dutch', SUR: 'dutch',
+  FRA: 'french', MCO: 'french', HTI: 'french',
+  USA: 'anglo', GBR: 'anglo', CAN: 'anglo', AUS: 'anglo', NZL: 'anglo', IRL: 'anglo',
+  JAM: 'anglo', BHS: 'anglo', BRB: 'anglo', BLZ: 'anglo', TTO: 'anglo', GUY: 'anglo',
+  LCA: 'anglo', GRD: 'anglo', VCT: 'anglo', ATG: 'anglo', DMA: 'anglo', KNA: 'anglo', MLT: 'anglo',
+  ESP: 'iberian', AND: 'iberian',
+  MEX: 'latam_spanish', COL: 'latam_spanish', ARG: 'latam_spanish', PER: 'latam_spanish',
+  VEN: 'latam_spanish', CHL: 'latam_spanish', ECU: 'latam_spanish', GTM: 'latam_spanish',
+  CUB: 'latam_spanish', BOL: 'latam_spanish', DOM: 'latam_spanish', HND: 'latam_spanish',
+  PRY: 'latam_spanish', SLV: 'latam_spanish', NIC: 'latam_spanish', CRI: 'latam_spanish',
+  PAN: 'latam_spanish', URY: 'latam_spanish',
+  BRA: 'lusophone', PRT: 'lusophone', AGO: 'lusophone', MOZ: 'lusophone',
+  CPV: 'lusophone', GNB: 'lusophone', STP: 'lusophone', TLS: 'lusophone',
+  ITA: 'italian', SMR: 'italian', VAT: 'italian',
+  RUS: 'east_slavic', UKR: 'east_slavic', BLR: 'east_slavic',
+  POL: 'west_slavic', CZE: 'west_slavic', SVK: 'west_slavic',
+  SRB: 'south_slavic', HRV: 'south_slavic', BIH: 'south_slavic', SVN: 'south_slavic',
+  MKD: 'south_slavic', MNE: 'south_slavic', BGR: 'south_slavic',
+  LTU: 'baltic', LVA: 'baltic', EST: 'baltic',
+  SWE: 'nordic', NOR: 'nordic', DNK: 'nordic', FIN: 'nordic', ISL: 'nordic',
+  GRC: 'greek', CYP: 'greek',
+  HUN: 'hungarian', ROU: 'romanian', MDA: 'romanian', ALB: 'albanian',
+  CHN: 'chinese', SGP: 'chinese',
+  JPN: 'japanese',
+  KOR: 'korean', PRK: 'korean',
+  VNM: 'vietnamese',
+  MNG: 'mongolian',
+  IND: 'south_asian', PAK: 'south_asian', BGD: 'south_asian', NPL: 'south_asian',
+  LKA: 'south_asian', BTN: 'south_asian', MDV: 'south_asian',
+  IDN: 'southeast_asian', MYS: 'southeast_asian', BRN: 'southeast_asian', PHL: 'southeast_asian',
+  THA: 'southeast_asian', MMR: 'southeast_asian', KHM: 'southeast_asian', LAO: 'southeast_asian',
+  NGA: 'west_african', GHA: 'west_african', CIV: 'west_african', SEN: 'west_african',
+  MLI: 'west_african', BFA: 'west_african', NER: 'west_african', GIN: 'west_african',
+  BEN: 'west_african', TGO: 'west_african', SLE: 'west_african', LBR: 'west_african',
+  GMB: 'west_african', CMR: 'west_african', GNQ: 'west_african', GAB: 'west_african',
+  COG: 'west_african', TCD: 'west_african', CAF: 'west_african',
+  COD: 'east_central_african', TZA: 'east_central_african', KEN: 'east_central_african',
+  UGA: 'east_central_african', ZAF: 'east_central_african', MWI: 'east_central_african',
+  ZMB: 'east_central_african', ZWE: 'east_central_african', RWA: 'east_central_african',
+  BDI: 'east_central_african', SSD: 'east_central_african', NAM: 'east_central_african',
+  BWA: 'east_central_african', LSO: 'east_central_african', SWZ: 'east_central_african',
+  MDG: 'east_central_african', MUS: 'east_central_african', SYC: 'east_central_african', COM: 'east_central_african',
+  ETH: 'ethiopian_horn', ERI: 'ethiopian_horn', SOM: 'ethiopian_horn', DJI: 'ethiopian_horn',
+  PNG: 'pacific', FJI: 'pacific', SLB: 'pacific', VUT: 'pacific', WSM: 'pacific',
+  KIR: 'pacific', FSM: 'pacific', TON: 'pacific', MHL: 'pacific', PLW: 'pacific', NRU: 'pacific', TUV: 'pacific',
+};
+
+export function resolveCulturePoolKey(opts?: {
+  countryId?: string;
+  region?: string;
+  civilizationId?: string;
+}): CultureNamePoolKey {
+  if (opts?.countryId) {
+    const stripped = opts.countryId
+      .replace(/^(REB|PUP|VAS)_/, '')
+      .split('_')[0]
+      .toUpperCase();
+    if (ISO3_CULTURE_MAP[stripped]) return ISO3_CULTURE_MAP[stripped];
+  }
+  switch (opts?.civilizationId) {
+    case 'ottoman':
+    case 'anatolian_seljuk':
+    case 'great_seljuk':
+      return 'turkish';
+    case 'karahanid':
+    case 'khwarazm':
+    case 'uyghur':
+    case 'timur':
+    case 'ghaznavid':
+      return 'turkic_central_asia';
+    case 'china':
+      return 'chinese';
+    case 'hint':
+    case 'mughal':
+      return 'south_asian';
+    case 'babylon':
+    case 'sumer':
+      return 'arabic_mashriq';
+    case 'maya':
+    case 'aztec':
+      return 'latam_spanish';
+    case 'khazar':
+    case 'golden_horde':
+      return 'east_slavic';
+    default:
+      break;
+  }
+  switch (opts?.region) {
+    case 'mena':
+      return 'arabic_mashriq';
+    case 'latam':
+      return 'latam_spanish';
+    case 'africa':
+      return 'west_african';
+    case 'asia':
+      return 'southeast_asian';
+    case 'west':
+    default:
+      return 'anglo';
+  }
+}
+
+export function generateRandomPartyLeaderName(opts?: {
+  countryId?: string;
+  region?: string;
+  civilizationId?: string;
+  gender?: 'male' | 'female';
+  exclude?: string[];
+}): string {
+  const poolKey = resolveCulturePoolKey(opts);
+  const pool = CULTURE_NAME_POOLS[poolKey];
+  const exclude = new Set(
+    (opts?.exclude || [])
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const firstPool =
+    opts?.gender === 'female'
+      ? pool.firstFemale
+      : opts?.gender === 'male'
+        ? pool.firstMale
+        : [...pool.firstMale, ...pool.firstMale, ...pool.firstFemale];
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const first = firstPool[Math.floor(Math.random() * firstPool.length)];
+    const last = pool.last[Math.floor(Math.random() * pool.last.length)];
+    const rawFirst = first.charAt(0).toUpperCase() + first.slice(1);
+    const candidate = pool.familyFirst ? `${last} ${rawFirst}` : `${rawFirst} ${last}`;
     if (!exclude.has(candidate.toLowerCase())) {
       return candidate;
     }
   }
-  return `${RANDOM_FIRST_NAMES[0]} ${RANDOM_LAST_NAMES[0]}`;
+  const fallbackFirst = pool.firstMale[0];
+  const fallbackLast = pool.last[0];
+  return pool.familyFirst ? `${fallbackLast} ${fallbackFirst}` : `${fallbackFirst} ${fallbackLast}`;
+}
+
+/**
+ * Collects all player-created party leader names (and active custom leader name)
+ * so dynamic randomization during coups, civil wars, and splits never overwrites
+ * or reuses names created by the player.
+ */
+export function getExcludedPlayerLeaderNames(
+  state: Pick<GameState, 'playerCountryId' | 'countries' | 'characters'>
+): string[] {
+  const excluded = new Set<string>();
+  const playerCountry = state.countries[state.playerCountryId];
+  if (playerCountry) {
+    const activeLeader = state.characters[playerCountry.leaderId]?.name;
+    if (activeLeader && playerCountry.parties.some((p) => p.isPlayerCreated)) {
+      excluded.add(activeLeader.trim());
+    }
+    for (const p of playerCountry.parties) {
+      if (p.isPlayerCreated && p.leaderName?.trim()) {
+        excluded.add(p.leaderName.trim());
+      }
+    }
+  }
+  for (const c of Object.values(state.countries)) {
+    for (const p of c.parties || []) {
+      if (p.isPlayerCreated && p.leaderName?.trim()) {
+        excluded.add(p.leaderName.trim());
+      }
+    }
+  }
+  return Array.from(excluded);
+}
+
+function generateDeterministicCulturalName(
+  iso3: string,
+  scenarioId: ScenarioId,
+  slot: number,
+  region?: string,
+  civilizationId?: string
+): string {
+  const poolKey = resolveCulturePoolKey({ countryId: iso3, region, civilizationId });
+  const pool = CULTURE_NAME_POOLS[poolKey];
+  const seedStr = `${iso3}_${scenarioId}_${slot}`;
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const idxA = Math.abs(h) % pool.firstMale.length;
+  const idxB = Math.abs(h >> 7) % pool.last.length;
+  const first = pool.firstMale[idxA];
+  const last = pool.last[idxB];
+  const rawFirst = first.charAt(0).toUpperCase() + first.slice(1);
+  return pool.familyFirst ? `${last} ${rawFirst}` : `${rawFirst} ${last}`;
 }
 
 export function getRealCountryParties(
@@ -1446,35 +2119,57 @@ export function getRealCountryParties(
   countryNameTR: string,
   scenarioId: ScenarioId,
   customRulingParty?: string,
-  customRulingLeader?: string
+  customRulingLeader?: string,
+  region?: string,
+  civilizationId?: string
 ): PoliticalParty[] {
-  const baseTemplates = REAL_COUNTRY_PARTIES[iso3] || [
+  const histSet = HISTORICAL_PARTIES_BY_SCENARIO[scenarioId]?.[iso3];
+  const baseTemplates: PartyTemplate[] = histSet || REAL_COUNTRY_PARTIES[iso3] || [
     { name: `${countryNameTR} Demokratik Birliği`, ideology: 'center' as const, popularity: 42 },
     { name: `${countryNameTR} Halk Partisi`, ideology: 'socialist' as const, popularity: 25 },
     { name: `${countryNameTR} Ulusal İttifakı`, ideology: 'nationalist' as const, popularity: 19 },
     { name: `${countryNameTR} Reform Hareketi`, ideology: 'liberal' as const, popularity: 14 },
   ];
 
-  const histRuling = HISTORICAL_RULING_OVERRIDES[scenarioId]?.[iso3];
-  const realLeaders = REAL_PARTY_LEADERS[iso3];
+  const isHistoricalScenario = scenarioId !== '2026';
+  const histLead = HISTORICAL_COUNTRY_LEADERS[scenarioId]?.[iso3];
+  const realLeaders = !isHistoricalScenario ? REAL_PARTY_LEADERS[iso3] : undefined;
+  const usedLeaders: string[] = [];
+  if (customRulingLeader?.trim()) usedLeaders.push(customRulingLeader.trim());
 
   return baseTemplates.map((tpl, idx) => {
-    const defaultLeader = tpl.leaderName || realLeaders?.[idx] || generateRandomPartyLeaderName();
-    if (idx === 0 && customRulingParty) {
+    const defaultLeader =
+      tpl.leaderName ||
+      (idx === 0 && histLead ? histLead : undefined) ||
+      realLeaders?.[idx] ||
+      (isHistoricalScenario
+        ? generateDeterministicCulturalName(iso3, scenarioId, idx, region, civilizationId)
+        : generateRandomPartyLeaderName({ countryId: iso3, region, civilizationId, exclude: usedLeaders }));
+
+    if (idx === 0 && (customRulingParty || customRulingLeader)) {
+      const lead =
+        customRulingLeader?.trim() ||
+        (customRulingParty
+          ? generateRandomPartyLeaderName({ countryId: iso3, region, civilizationId, exclude: usedLeaders })
+          : defaultLeader);
+      usedLeaders.push(lead);
       return {
         id: `P_${iso3}_${idx}`,
-        name: customRulingParty,
-        leaderName: customRulingLeader || generateRandomPartyLeaderName(),
+        name: customRulingParty || tpl.name,
+        leaderName: lead,
+        isPlayerCreated: Boolean(customRulingParty || customRulingLeader),
         ideology: tpl.ideology,
         popularity: tpl.popularity ?? 42,
         isRuling: true,
         isBanned: false,
       };
     }
+
+    usedLeaders.push(defaultLeader);
     return {
       id: `P_${iso3}_${idx}`,
-      name: idx === 0 && histRuling ? histRuling.name : tpl.name,
-      leaderName: idx === 0 && histRuling ? histRuling.leaderName : defaultLeader,
+      name: tpl.name,
+      leaderName: defaultLeader,
       ideology: tpl.ideology,
       popularity: tpl.popularity ?? (idx === 0 ? 42 : idx === 1 ? 24 : idx === 2 ? 19 : 15),
       isRuling: idx === 0,
@@ -1595,13 +2290,42 @@ export function generateRandomPartyName(opts?: {
   return `${PREFIXES_CUSTOM[0]} ${CORES_CUSTOM[0]} ${SUFFIXES_CUSTOM[0]}`;
 }
 
-export function buildDynamicPartiesSet(
-  countryId: string,
-  rulingName: string,
-  government: GovernmentType,
-  kind: 'custom' | 'civil_war' | 'coup' | 'split',
-  rulingLeaderName?: string
+export interface RandomizePoliticalShiftOptions {
+  countryId: string;
+  government: GovernmentType;
+  kind: 'custom' | 'civil_war' | 'coup' | 'split';
+  rulingPartyName?: string;
+  rulingLeaderName?: string;
+  isPlayerCreatedRuling?: boolean;
+  region?: string;
+  civilizationId?: string;
+  existingParties?: PoliticalParty[];
+  excludeLeaderNames?: string[];
+  preservePlayerCreatedParties?: boolean;
+}
+
+/**
+ * Randomizes political party names and culturally authentic leader names upon
+ * coups, civil wars, internal regime shifts, or country splits while preserving
+ * and excluding any existing player-created party leader names.
+ */
+export function randomizePartiesOnPoliticalShift(
+  opts: RandomizePoliticalShiftOptions
 ): PoliticalParty[] {
+  const {
+    countryId,
+    government,
+    kind,
+    rulingPartyName,
+    rulingLeaderName,
+    isPlayerCreatedRuling = false,
+    region,
+    civilizationId,
+    existingParties = [],
+    excludeLeaderNames = [],
+    preservePlayerCreatedParties = true,
+  } = opts;
+
   const rulingIdeology: PoliticalParty['ideology'] =
     government === 'absolute_monarchy' || government === 'monarchy'
       ? 'religious'
@@ -1609,27 +2333,131 @@ export function buildDynamicPartiesSet(
         ? 'nationalist'
         : 'center';
 
-  const used = [rulingName];
-  const opp1 = generateRandomPartyName({ kind: 'custom', exclude: used });
-  used.push(opp1);
-  const opp2 = generateRandomPartyName({ kind, exclude: used });
-  used.push(opp2);
-  const opp3 = generateRandomPartyName({ kind: 'custom', exclude: used });
+  const preservedPlayerParty = preservePlayerCreatedParties
+    ? existingParties.find((p) => p.isPlayerCreated)
+    : undefined;
 
-  const usedLeaders: string[] = [];
-  const lead0 =
-    rulingLeaderName?.trim() || generateRandomPartyLeaderName({ exclude: usedLeaders });
-  usedLeaders.push(lead0);
-  const lead1 = generateRandomPartyLeaderName({ exclude: usedLeaders });
-  usedLeaders.push(lead1);
-  const lead2 = generateRandomPartyLeaderName({ exclude: usedLeaders });
-  usedLeaders.push(lead2);
-  const lead3 = generateRandomPartyLeaderName({ exclude: usedLeaders });
+  const excludedLeaders = new Set<string>(
+    excludeLeaderNames.map((n) => n.trim()).filter(Boolean)
+  );
+  for (const p of existingParties) {
+    if (p.isPlayerCreated && p.leaderName?.trim()) {
+      excludedLeaders.add(p.leaderName.trim());
+    }
+  }
+
+  const usedNames: string[] = [];
+  if (preservedPlayerParty?.name) usedNames.push(preservedPlayerParty.name);
+
+  const resolvedRulingName =
+    rulingPartyName?.trim() ||
+    generateRandomPartyName({ kind, government, exclude: usedNames });
+  usedNames.push(resolvedRulingName);
+
+  const opp1 = generateRandomPartyName({ kind: 'custom', exclude: usedNames });
+  usedNames.push(opp1);
+  const opp2 = generateRandomPartyName({ kind, exclude: usedNames });
+  usedNames.push(opp2);
+  const opp3 = generateRandomPartyName({ kind: 'custom', exclude: usedNames });
+
+  const usedLeaderNames = Array.from(excludedLeaders);
+  const nextLeader = (): string => {
+    const name = generateRandomPartyLeaderName({
+      countryId,
+      region,
+      civilizationId,
+      exclude: usedLeaderNames,
+    });
+    usedLeaderNames.push(name);
+    return name;
+  };
+
+  const lead0 = rulingLeaderName?.trim() || nextLeader();
+  if (!usedLeaderNames.includes(lead0)) usedLeaderNames.push(lead0);
+
+  const lead1 =
+    preservedPlayerParty && preservedPlayerParty.name !== resolvedRulingName
+      ? preservedPlayerParty.leaderName || nextLeader()
+      : nextLeader();
+  if (!usedLeaderNames.includes(lead1)) usedLeaderNames.push(lead1);
+
+  const opp1Name =
+    preservedPlayerParty && preservedPlayerParty.name !== resolvedRulingName
+      ? preservedPlayerParty.name
+      : opp1;
+  const opp1IsPlayer = Boolean(
+    preservedPlayerParty && preservedPlayerParty.name !== resolvedRulingName
+  );
+
+  const lead2 = nextLeader();
+  const lead3 = nextLeader();
 
   return [
-    { id: `P_${countryId}_0`, name: rulingName, leaderName: lead0, ideology: rulingIdeology, popularity: 46, isRuling: true, isBanned: false },
-    { id: `P_${countryId}_1`, name: opp1, leaderName: lead1, ideology: 'liberal', popularity: 23, isRuling: false, isBanned: false },
-    { id: `P_${countryId}_2`, name: opp2, leaderName: lead2, ideology: 'socialist', popularity: 18, isRuling: false, isBanned: false },
-    { id: `P_${countryId}_3`, name: opp3, leaderName: lead3, ideology: 'nationalist', popularity: 13, isRuling: false, isBanned: false },
+    {
+      id: `P_${countryId}_0`,
+      name: resolvedRulingName,
+      leaderName: lead0,
+      isPlayerCreated: isPlayerCreatedRuling,
+      ideology: rulingIdeology,
+      popularity: 46,
+      isRuling: true,
+      isBanned: false,
+    },
+    {
+      id: `P_${countryId}_1`,
+      name: opp1Name,
+      leaderName: lead1,
+      isPlayerCreated: opp1IsPlayer || undefined,
+      ideology: opp1IsPlayer ? preservedPlayerParty!.ideology : 'liberal',
+      popularity: 23,
+      isRuling: false,
+      isBanned: false,
+    },
+    {
+      id: `P_${countryId}_2`,
+      name: opp2,
+      leaderName: lead2,
+      ideology: 'socialist',
+      popularity: 18,
+      isRuling: false,
+      isBanned: false,
+    },
+    {
+      id: `P_${countryId}_3`,
+      name: opp3,
+      leaderName: lead3,
+      ideology: 'nationalist',
+      popularity: 13,
+      isRuling: false,
+      isBanned: false,
+    },
   ];
+}
+
+export function buildDynamicPartiesSet(
+  countryId: string,
+  rulingName: string,
+  government: GovernmentType,
+  kind: 'custom' | 'civil_war' | 'coup' | 'split',
+  rulingLeaderName?: string,
+  opts?: {
+    region?: string;
+    civilizationId?: string;
+    excludeLeaderNames?: string[];
+    existingParties?: PoliticalParty[];
+    isPlayerCreatedRuling?: boolean;
+  }
+): PoliticalParty[] {
+  return randomizePartiesOnPoliticalShift({
+    countryId,
+    government,
+    kind,
+    rulingPartyName: rulingName,
+    rulingLeaderName,
+    isPlayerCreatedRuling: opts?.isPlayerCreatedRuling,
+    region: opts?.region,
+    civilizationId: opts?.civilizationId,
+    existingParties: opts?.existingParties,
+    excludeLeaderNames: opts?.excludeLeaderNames,
+  });
 }

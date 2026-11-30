@@ -1,13 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, ShieldAlert, Crown, BookOpen, ScrollText, Users, Dices } from 'lucide-react';
 import { GameState, GovernmentType, Language, PeaceOfferTerms, War, WarJustificationId } from '../types/game';
 import { PortraitAvatar } from './PortraitAvatar';
 import { GOVERNMENTS, RELIGIONS } from '../data/factionsAndLore';
-import { generateRandomPartyName } from '../data/politicalParties';
+import {
+  generateRandomPartyLeaderName,
+  generateRandomPartyName,
+  getExcludedPlayerLeaderNames,
+} from '../data/politicalParties';
 import { GLOSSARY_ITEMS } from '../i18n/translations';
 import { setChildEducation } from '../engine/dynasty';
 import { legitimizeSecretChild } from '../engine/intrigue';
+import { resolveCoupMiniGameOutcome } from '../engine/politics';
+import { getFamilyRelationLabelTR, getLivingFamilyCandidates } from '../engine/state';
 import { PeaceNegotiationModal, WarDeclarationModal, WarScreenModal } from './WarAndPeaceModals';
+import { CoupMiniGameModal } from './CoupMiniGameModal';
 
 interface ModalProps {
   state: GameState;
@@ -24,14 +31,31 @@ interface ModalProps {
   onResolveRegency: (regent: 'cleric' | 'economist' | 'marshal', praetorian: boolean) => void;
   onResolveForeignCoup: (
     mode: 'transform' | 'split',
-    config: { name: string; partyName: string; leaderName: string; government: GovernmentType; religionId: string; color: string }
+    config: {
+      name: string;
+      partyName: string;
+      leaderName: string;
+      leaderCharId?: string;
+      government: GovernmentType;
+      religionId: string;
+      color: string;
+    }
   ) => void;
-  onResolveOccupation: (policy: 'reconcile' | 'assimilate' | 'martial' | 'vassal') => void;
+  onResolveOccupation: (
+    policy: 'reconcile' | 'assimilate' | 'martial' | 'vassal',
+    vassalConfig?: { name?: string; leaderCharId?: string; leaderName?: string; color?: string }
+  ) => void;
   onResolveExile: (hostId: string) => void;
   onRespondUltimatum: (ultId: string, resp: 'accept' | 'reject' | 'guarantor', guarantorId?: string) => void;
   activePeaceWar: War | null;
+  peaceAnnexIds?: number[];
+  onChangePeaceAnnexIds?: (ids: number[]) => void;
+  peaceMapPickMode?: boolean;
+  onTogglePeaceMapPickMode?: (active: boolean) => void;
   onClosePeace: () => void;
   showFamilyTree: boolean;
+  familyTreeCountryId?: string | null;
+  onChangeFamilyTreeCountry?: (countryId: string) => void;
   onCloseFamilyTree: () => void;
   showChronicle: boolean;
   onCloseChronicle: () => void;
@@ -57,8 +81,14 @@ export const GameModals: React.FC<ModalProps> = ({
   onResolveExile,
   onRespondUltimatum,
   activePeaceWar,
+  peaceAnnexIds,
+  onChangePeaceAnnexIds,
+  peaceMapPickMode,
+  onTogglePeaceMapPickMode,
   onClosePeace,
   showFamilyTree,
+  familyTreeCountryId,
+  onChangeFamilyTreeCountry,
   onCloseFamilyTree,
   showChronicle,
   onCloseChronicle,
@@ -76,17 +106,47 @@ export const GameModals: React.FC<ModalProps> = ({
   const [coupMode, setCoupMode] = useState<'transform' | 'split'>('transform');
   const [pupName, setPupName] = useState('Yeni Halk Cumhuriyeti');
   const [pupParty, setPupParty] = useState(() => generateRandomPartyName({ kind: 'coup' }));
-  const [pupLeader, setPupLeader] = useState('General Demir');
+  const [pupLeader, setPupLeader] = useState(() => generateRandomPartyLeaderName());
+  const [pupLeaderCharId, setPupLeaderCharId] = useState<string>('');
   const [pupGov, setPupGov] = useState<GovernmentType>('one_party');
   const [pupRel, setPupRel] = useState('islam');
   const [pupColor, setPupColor] = useState('#14b8a6');
 
+  // Post-war Vassal builder state
+  const [vasSetupOpen, setVasSetupOpen] = useState(false);
+  const [vasName, setVasName] = useState('');
+  const [vasLeaderCharId, setVasLeaderCharId] = useState('');
+  const [vasLeaderCustomName, setVasLeaderCustomName] = useState('');
+
+  const familyCandidates = useMemo(
+    () => getLivingFamilyCandidates(state, state.playerCountryId),
+    [state, state.playerCountryId]
+  );
+
   const foreignCoupTargetId = state.pendingModals.foreignCoupSuccess?.targetCountryId;
   useEffect(() => {
     if (foreignCoupTargetId) {
+      const targetC = state.countries[foreignCoupTargetId];
+      setPupLeaderCharId('');
       setPupParty(generateRandomPartyName({ kind: coupMode === 'split' ? 'split' : 'coup', government: pupGov }));
+      setPupLeader(
+        generateRandomPartyLeaderName({
+          countryId: foreignCoupTargetId,
+          region: targetC?.region,
+          civilizationId: targetC?.civilizationId,
+          exclude: getExcludedPlayerLeaderNames(state),
+        })
+      );
     }
   }, [foreignCoupTargetId]);
+
+  const occKey = state.pendingModals.occupationChoice?.provinceIds.join(',') || '';
+  useEffect(() => {
+    setVasSetupOpen(false);
+    setVasName('');
+    setVasLeaderCharId('');
+    setVasLeaderCustomName('');
+  }, [occKey]);
 
   // Regency state
   const [praetorian, setPraetorian] = useState(true);
@@ -94,6 +154,24 @@ export const GameModals: React.FC<ModalProps> = ({
 
   return (
     <>
+      {/* 0. Instability Coup Balance-of-Power Mini-Game */}
+      {state.pendingModals.coupMiniGame && (
+        <CoupMiniGameModal
+          state={state}
+          onComplete={(outcome, finalBalance, usedFactionId) => {
+            const next = structuredClone(state);
+            const newsItem = resolveCoupMiniGameOutcome(
+              next,
+              next.playerCountryId,
+              outcome,
+              finalBalance,
+              usedFactionId
+            );
+            if (newsItem) next.news.unshift(newsItem);
+            onUpdateState(next);
+          }}
+        />
+      )}
       {/* 1. Intrigue Dual-Portrait Result Modal */}
       {state.pendingModals.intrigueResult && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -223,6 +301,10 @@ export const GameModals: React.FC<ModalProps> = ({
         <PeaceNegotiationModal
           state={state}
           war={resolvedPeaceWar}
+          controlledAnnexIds={peaceAnnexIds}
+          onChangeAnnexIds={onChangePeaceAnnexIds}
+          mapPickMode={peaceMapPickMode}
+          onToggleMapPickMode={onTogglePeaceMapPickMode}
           victoryNotice={
             state.pendingModals.peaceVictory?.warId === resolvedPeaceWar.id
               ? state.pendingModals.peaceVictory.reason
@@ -296,7 +378,32 @@ export const GameModals: React.FC<ModalProps> = ({
                   <Dices className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <input value={pupLeader} onChange={(e) => setPupLeader(e.target.value)} placeholder="Kukla Lider Adı" className="bg-slate-950 border border-slate-700 rounded px-2.5 py-2" />
+              <div className="flex gap-1">
+                <input
+                  value={pupLeader}
+                  onChange={(e) => setPupLeader(e.target.value)}
+                  placeholder="Kukla Lider Adı (Boşsa rastgele)"
+                  className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-2"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetC = foreignCoupTargetId ? state.countries[foreignCoupTargetId] : undefined;
+                    setPupLeader(
+                      generateRandomPartyLeaderName({
+                        countryId: foreignCoupTargetId,
+                        region: targetC?.region,
+                        civilizationId: targetC?.civilizationId,
+                        exclude: getExcludedPlayerLeaderNames(state),
+                      })
+                    );
+                  }}
+                  title="Rastgele Lider Adı Üret"
+                  className="px-2 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <input type="color" value={pupColor} onChange={(e) => setPupColor(e.target.value)} className="w-full h-9 bg-slate-950 border border-slate-700 rounded p-1" />
               <select value={pupGov} onChange={(e) => setPupGov(e.target.value as GovernmentType)} className="bg-slate-950 border border-slate-700 rounded px-2.5 py-2">
                 {GOVERNMENTS.map((g) => <option key={g.id} value={g.id}>{g.nameTR}</option>)}
@@ -305,12 +412,32 @@ export const GameModals: React.FC<ModalProps> = ({
                 {RELIGIONS.map((r) => <option key={r.id} value={r.id}>{r.nameTR}</option>)}
               </select>
             </div>
+            {familyCandidates.length > 0 && (
+              <div className="space-y-1 text-xs">
+                <label className="text-[11px] text-amber-300 font-medium">
+                  Aileden / Hanedandan Lider Ata (İsteğe Bağlı)
+                </label>
+                <select
+                  value={pupLeaderCharId}
+                  onChange={(e) => setPupLeaderCharId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-2 text-slate-100"
+                >
+                  <option value="">Yukarıdaki İsmi / Rastgele Lideri Kullan</option>
+                  {familyCandidates.map(({ char, label }) => (
+                    <option key={char.id} value={char.id}>
+                      {char.name} ({label} · {char.age} yaş)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               onClick={() =>
                 onResolveForeignCoup(coupMode, {
                   name: pupName,
                   partyName: pupParty,
-                  leaderName: pupLeader,
+                  leaderName: pupLeaderCharId ? '' : pupLeader,
+                  leaderCharId: pupLeaderCharId || undefined,
                   government: pupGov,
                   religionId: pupRel,
                   color: pupColor,
@@ -344,10 +471,52 @@ export const GameModals: React.FC<ModalProps> = ({
                 <div className="font-semibold text-blue-400">3. Askeri Sıkıyönetim & Tahkimat</div>
                 <div className="text-slate-400">İsyanı ezer, her ile +1 savunma hattı kurar (-%25 vergi).</div>
               </button>
-              <button onClick={() => onResolveOccupation('vassal')} className="p-3 text-left rounded bg-slate-950 hover:bg-slate-800 border border-slate-800">
+              <button onClick={() => setVasSetupOpen((v) => !v)} className="p-3 text-left rounded bg-slate-950 hover:bg-slate-800 border border-indigo-500/40">
                 <div className="font-semibold text-indigo-400">4. Bağımlı Kukla / Vasal Devlet Kur</div>
-                <div className="text-slate-400">Toprakları sadık bir vasal devlete devreder.</div>
+                <div className="text-slate-400">Toprakları sadık bir vasal devlete devreder ve başına aile bireyi atayabilirsiniz.</div>
               </button>
+              {vasSetupOpen && (
+                <div className="p-3 rounded bg-indigo-950/35 border border-indigo-500/50 space-y-2">
+                  <input
+                    value={vasName}
+                    onChange={(e) => setVasName(e.target.value)}
+                    placeholder="Vasal Devlet Adı (Boşsa bölge adından)"
+                    className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                  />
+                  <select
+                    value={vasLeaderCharId}
+                    onChange={(e) => setVasLeaderCharId(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                  >
+                    <option value="">Rastgele / Özel Lider Ata</option>
+                    {familyCandidates.map(({ char, label }) => (
+                      <option key={char.id} value={char.id}>
+                        {char.name} ({label} · {char.age} yaş)
+                      </option>
+                    ))}
+                  </select>
+                  {!vasLeaderCharId && (
+                    <input
+                      value={vasLeaderCustomName}
+                      onChange={(e) => setVasLeaderCustomName(e.target.value)}
+                      placeholder="Lider Adı (Boşsa kültüre göre üretilir)"
+                      className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                    />
+                  )}
+                  <button
+                    onClick={() =>
+                      onResolveOccupation('vassal', {
+                        name: vasName.trim() || undefined,
+                        leaderCharId: vasLeaderCharId || undefined,
+                        leaderName: vasLeaderCharId ? undefined : vasLeaderCustomName.trim() || undefined,
+                      })
+                    }
+                    className="w-full py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+                  >
+                    Vasal Devleti Kur
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -405,31 +574,175 @@ export const GameModals: React.FC<ModalProps> = ({
         </div>
       )}
 
-      {/* 8. Visual Family Tree Modal */}
-      {showFamilyTree && playerC && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-lg max-w-4xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="font-display text-lg text-amber-400 flex items-center gap-2">
-                <Users className="w-5 h-5" />
-                Hanedan & Soy Ağacı ({playerC.nameTR})
-              </h3>
-              <button onClick={onCloseFamilyTree} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            </div>
+      {/* 8. Visual Multi-Generation Family Tree Modal */}
+      {showFamilyTree && playerC && (() => {
+        const treeC = (familyTreeCountryId && state.countries[familyTreeCountryId]) || playerC;
+        const isOwnTree = treeC.id === playerC.id;
+        const leader = state.characters[treeC.leaderId];
+        const spouse = leader?.spouseId ? state.characters[leader.spouseId] : null;
+        const father = leader?.fatherId ? state.characters[leader.fatherId] : null;
+        const mother = leader?.motherId ? state.characters[leader.motherId] : null;
+        const grandparents = [
+          father?.fatherId ? { label: 'Baba Tarafı Dede', char: state.characters[father.fatherId] } : null,
+          father?.motherId ? { label: 'Baba Tarafı Babaanne', char: state.characters[father.motherId] } : null,
+          mother?.fatherId ? { label: 'Anne Tarafı Dede', char: state.characters[mother.fatherId] } : null,
+          mother?.motherId ? { label: 'Anne Tarafı Anneanne', char: state.characters[mother.motherId] } : null,
+        ].filter((g): g is { label: string; char: NonNullable<typeof leader> } => Boolean(g?.char));
+        const extendedRelatives = Object.values(state.characters).filter(
+          (ch) =>
+            (ch.countryId === treeC.id || ch.originCountryId === treeC.id) &&
+            (ch.familyRelation === 'uncle_paternal' ||
+              ch.familyRelation === 'aunt_paternal' ||
+              ch.familyRelation === 'uncle_maternal' ||
+              ch.familyRelation === 'aunt_maternal')
+        );
+        const children = (leader?.childrenIds || []).map((id) => state.characters[id]).filter(Boolean);
+        const sortedCountries = Object.values(state.countries)
+          .filter((c) => !c.isExileMode && !c.id.startsWith('REB_'))
+          .sort((a, b) => {
+            if (a.id === playerC.id) return -1;
+            if (b.id === playerC.id) return 1;
+            const aHasFam = Boolean(
+              state.characters[a.leaderId]?.spouseId ||
+              state.characters[a.leaderId]?.fatherId ||
+              (state.characters[a.leaderId]?.childrenIds?.length || 0) > 0
+            );
+            const bHasFam = Boolean(
+              state.characters[b.leaderId]?.spouseId ||
+              state.characters[b.leaderId]?.fatherId ||
+              (state.characters[b.leaderId]?.childrenIds?.length || 0) > 0
+            );
+            if (aHasFam !== bHasFam) return aHasFam ? -1 : 1;
+            return a.globalRank - b.globalRank;
+          });
 
-            {(() => {
-              const leader = state.characters[playerC.leaderId];
-              const spouse = leader?.spouseId ? state.characters[leader.spouseId] : null;
-              const children = (leader?.childrenIds || []).map((id) => state.characters[id]).filter(Boolean);
-              return (
-                <div className="space-y-6">
-                  {/* Parents Row */}
-                  <div className="flex items-center justify-center gap-6">
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-slate-700 rounded-lg max-w-4xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                <h3 className="font-display text-lg text-amber-400 flex items-center gap-2">
+                  <Users className="w-5 h-5" />
+                  Hanedan & Soy Ağacı ({treeC.nameTR})
+                </h3>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={treeC.id}
+                    onChange={(e) => onChangeFamilyTreeCountry?.(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 max-w-[230px]"
+                  >
+                    {sortedCountries.map((c) => {
+                      const l = state.characters[c.leaderId];
+                      const hasFam = Boolean(l?.spouseId || l?.fatherId || (l?.childrenIds?.length || 0) > 0);
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.id === playerC.id ? '★ ' : ''}#{c.globalRank} {c.nameTR} {hasFam ? `(${l?.name})` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <button onClick={onCloseFamilyTree} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+                </div>
+              </div>
+
+              <div className="space-y-5">
+                {/* Grandparents Generation */}
+                {grandparents.length > 0 && (
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400 mb-2 text-center">
+                      Büyükbabalar & Büyükanneler
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                      {grandparents.map((gp) => (
+                        <div key={gp.char.id} className="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center gap-2">
+                          <PortraitAvatar character={gp.char} size={40} />
+                          <div className="min-w-0 text-[11px]">
+                            <div className="font-semibold text-slate-200 truncate">{gp.char.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{gp.label}</div>
+                            <div className="text-[10px] text-slate-500 font-mono-num">
+                              Yaş {gp.char.age} {gp.char.isAlive ? '' : '· Vefat'}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Parents Generation (Father & Mother of Leader) */}
+                {(father || mother) && (
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400 mb-2 text-center">
+                      Anne & Baba
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-4">
+                      {father && (
+                        <div className="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center gap-2.5 w-60">
+                          <PortraitAvatar character={father} size={48} />
+                          <div className="min-w-0 text-xs">
+                            <div className="font-semibold text-slate-100 truncate">{father.name}</div>
+                            <div className="text-[11px] text-slate-400">
+                              Baba · Yaş {father.age} {father.isAlive ? '' : '(Vefat)'}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {mother && (
+                        <div className="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center gap-2.5 w-60">
+                          <PortraitAvatar character={mother} size={48} />
+                          <div className="min-w-0 text-xs">
+                            <div className="font-semibold text-slate-100 truncate">{mother.name}</div>
+                            <div className="text-[11px] text-slate-400">
+                              Anne · Yaş {mother.age} {mother.isAlive ? '' : '(Vefat)'}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Extended Relatives (Amcalar, Halalar, Dayılar, Teyzeler) */}
+                {extendedRelatives.length > 0 && (
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400 mb-2 text-center">
+                      Amcalar, Halalar, Dayılar & Teyzeler ({extendedRelatives.length})
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                      {extendedRelatives.map((rel) => {
+                        const ruledCountry =
+                          rel.countryId !== treeC.id ? state.countries[rel.countryId] : null;
+                        return (
+                          <div key={rel.id} className="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center gap-2.5">
+                            <PortraitAvatar character={rel} size={44} />
+                            <div className="min-w-0 text-xs">
+                              <div className="font-semibold text-slate-100 truncate">{rel.name}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {getFamilyRelationLabelTR(rel, leader)} · Yaş {rel.age} {rel.isAlive ? '' : '· Vefat'}
+                              </div>
+                              {ruledCountry && (
+                                <div className="text-[10px] text-indigo-300 font-medium truncate">
+                                  {ruledCountry.nameTR} Lideri
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Current Leader & Spouse Generation */}
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-amber-400 mb-2 text-center">
+                    Devlet Lideri & Eşi
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-6">
                     {leader && (
-                      <div className="p-3 rounded bg-slate-950 border border-amber-500/60 flex items-center gap-3 w-64">
+                      <div className="p-3 rounded bg-slate-950 border border-amber-500/60 flex items-center gap-3 w-72">
                         <PortraitAvatar character={leader} size={60} />
-                        <div className="text-xs">
-                          <div className="font-semibold text-amber-300">{leader.name}</div>
+                        <div className="text-xs min-w-0">
+                          <div className="font-semibold text-amber-300 truncate">{leader.name}</div>
                           <div className="text-slate-400">Lider · Yaş {leader.age}</div>
                           <div className="text-[11px] text-slate-500 font-mono-num">
                             Yön:{leader.stats.management} Ask:{leader.stats.military} Fin:{leader.stats.finance}
@@ -437,34 +750,44 @@ export const GameModals: React.FC<ModalProps> = ({
                         </div>
                       </div>
                     )}
-                    {spouse && (
-                      <div className="p-3 rounded bg-slate-950 border border-slate-700 flex items-center gap-3 w-64">
+                    {spouse ? (
+                      <div className="p-3 rounded bg-slate-950 border border-slate-700 flex items-center gap-3 w-72">
                         <PortraitAvatar character={spouse} size={60} />
-                        <div className="text-xs">
-                          <div className="font-semibold text-slate-100">{spouse.name}</div>
+                        <div className="text-xs min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">{spouse.name}</div>
                           <div className="text-slate-400">Eş · Yaş {spouse.age} {spouse.isAlive ? '' : '(Vefat)'}</div>
                         </div>
                       </div>
+                    ) : (
+                      <div className="p-3 rounded bg-slate-950/60 border border-slate-800/80 text-xs text-slate-500 w-72 text-center">
+                        Kayıtlı Eş Bulunmuyor
+                      </div>
                     )}
                   </div>
+                </div>
 
-                  {/* Children Row */}
-                  <div>
-                    <div className="text-xs uppercase tracking-wider text-slate-400 mb-2 text-center">
-                      Çocuklar & Varisler ({children.length})
+                {/* Children Row */}
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-slate-400 mb-2 text-center">
+                    Çocuklar & Varisler ({children.length})
+                  </div>
+                  {children.length === 0 ? (
+                    <div className="text-center text-xs text-slate-500 py-3 rounded bg-slate-950/50 border border-slate-800/70">
+                      Kayıtlı çocuk veya varis bulunmuyor.
                     </div>
+                  ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {children.map((ch) => (
                         <div key={ch.id} className={`p-3 rounded bg-slate-950 border ${ch.isSecret ? 'border-purple-500/50' : 'border-slate-800'} flex items-center gap-3`}>
                           <PortraitAvatar character={ch} size={56} />
-                          <div className="flex-1 text-xs space-y-1">
-                            <div className="flex justify-between">
-                              <span className="font-semibold text-slate-100">
+                          <div className="flex-1 min-w-0 text-xs space-y-1">
+                            <div className="flex justify-between gap-2">
+                              <span className="font-semibold text-slate-100 truncate">
                                 {ch.name} {ch.role === 'heir' ? '★ Varis' : ''}
                               </span>
-                              <span className="text-slate-400 font-mono-num">Yaş {ch.age}</span>
+                              <span className="text-slate-400 font-mono-num shrink-0">Yaş {ch.age}</span>
                             </div>
-                            {ch.isSecret && (
+                            {isOwnTree && ch.isSecret && (
                               <div className="flex items-center justify-between text-[11px] text-purple-300">
                                 <span>Gizli Çocuk (Gizlilik %{ch.secrecy})</span>
                                 <button
@@ -479,7 +802,7 @@ export const GameModals: React.FC<ModalProps> = ({
                                 </button>
                               </div>
                             )}
-                            {ch.age < 18 && (
+                            {isOwnTree && ch.age < 18 && (
                               <select
                                 value={ch.education || 'economics'}
                                 onChange={(e) => {
@@ -499,13 +822,13 @@ export const GameModals: React.FC<ModalProps> = ({
                         </div>
                       ))}
                     </div>
-                  </div>
+                  )}
                 </div>
-              );
-            })()}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 9. Reign Chronicle & History Replay Modal */}
       {showChronicle && (

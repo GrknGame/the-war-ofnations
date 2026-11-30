@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Compass,
   Flag,
+  MapPin,
   Scale,
   Shield,
   Swords,
@@ -18,6 +19,7 @@ import {
   WarJustificationId,
 } from '../types/game';
 import { WAR_JUSTIFICATIONS } from '../engine/diplomacy';
+import { getLivingFamilyCandidates } from '../engine/state';
 import {
   computeWarFrontlines,
   evaluatePeaceOffer,
@@ -461,6 +463,10 @@ interface PeaceNegotiationModalProps {
   state: GameState;
   war: War;
   victoryNotice?: string;
+  controlledAnnexIds?: number[];
+  onChangeAnnexIds?: (ids: number[]) => void;
+  mapPickMode?: boolean;
+  onToggleMapPickMode?: (active: boolean) => void;
   onAcceptPeace: (warId: string, terms: PeaceOfferTerms) => void;
   onClose: () => void;
 }
@@ -469,6 +475,10 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
   state,
   war,
   victoryNotice,
+  controlledAnnexIds,
+  onChangeAnnexIds,
+  mapPickMode = false,
+  onToggleMapPickMode,
   onAcceptPeace,
   onClose,
 }) => {
@@ -494,9 +504,15 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
   );
 
   // 10 Peace Terms State
-  const [annexProvinceIds, setAnnexProvinceIds] = useState<number[]>(() =>
+  const [localAnnexIds, setLocalAnnexIds] = useState<number[]>(() =>
     occupiedByMeProvs.slice(0, 6).map((p) => p.id)
   );
+  const annexProvinceIds = controlledAnnexIds ?? localAnnexIds;
+  const updateAnnexIds = (updater: number[] | ((prev: number[]) => number[])) => {
+    const nextVal = typeof updater === 'function' ? updater(annexProvinceIds) : updater;
+    if (onChangeAnnexIds) onChangeAnnexIds(nextVal);
+    else setLocalAnnexIds(nextVal);
+  };
   const [returnProvinceIds, setReturnProvinceIds] = useState<number[]>([]);
   const [reparations, setReparations] = useState(perspectiveScore >= 30 ? 5000 : 0);
   const [payResource, setPayResource] = useState<Exclude<ResourceType, 'industry'>>('oil');
@@ -507,6 +523,18 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
   const [nonAggressionPact, setNonAggressionPact] = useState(true);
   const [regimeChange, setRegimeChange] = useState(false);
   const [unconditionalSurrender, setUnconditionalSurrender] = useState(perspectiveScore >= 80);
+
+  const familyCandidates = useMemo(
+    () => getLivingFamilyCandidates(state, playerId),
+    [state, playerId]
+  );
+  const [splitCountryEnabled, setSplitCountryEnabled] = useState(false);
+  const [splitCountryName, setSplitCountryName] = useState(
+    () => `Doğu ${enemyMain?.nameTR || 'Cumhuriyeti'}`
+  );
+  const [splitLeaderCharId, setSplitLeaderCharId] = useState<string>('');
+  const [splitLeaderCustomName, setSplitLeaderCustomName] = useState<string>('');
+  const [splitColor, setSplitColor] = useState('#6366f1');
 
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
   const [tab, setTab] = useState<'annex' | 'return' | 'treaty'>('annex');
@@ -523,6 +551,14 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
       nonAggressionPact,
       regimeChange,
       unconditionalSurrender,
+      splitIntoPuppet: splitCountryEnabled
+        ? {
+            name: splitCountryName.trim() || `Doğu ${enemyMain?.nameTR || 'Vasal'}`,
+            leaderCharId: splitLeaderCharId || undefined,
+            leaderName: splitLeaderCharId ? undefined : splitLeaderCustomName.trim() || undefined,
+            color: splitColor,
+          }
+        : undefined,
     }),
     [
       annexProvinceIds,
@@ -537,6 +573,12 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
       nonAggressionPact,
       regimeChange,
       unconditionalSurrender,
+      splitCountryEnabled,
+      splitCountryName,
+      splitLeaderCharId,
+      splitLeaderCustomName,
+      splitColor,
+      enemyMain?.nameTR,
     ]
   );
 
@@ -554,6 +596,50 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
     setRejectionMessage(null);
     onAcceptPeace(war.id, currentTerms);
   };
+
+  if (mapPickMode && onToggleMapPickMode) {
+    return (
+      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-auto max-w-[95vw] w-[660px] bg-slate-950/95 border border-amber-500/80 rounded-lg shadow-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="min-w-0">
+          <div className="font-display font-bold text-amber-400 flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
+            <span>Haritadan İşgal / İlhak Edilecek Toprakları Seçin ({annexProvinceIds.length} il)</span>
+          </div>
+          <div className="text-[11px] font-mono-num text-slate-300 mt-0.5 flex flex-wrap items-center gap-3">
+            <span>Teklif Ağırlığı: <b className="text-amber-300">{evaluation.offerCost}</b></span>
+            <span>Düşman Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b></span>
+            <span>
+              Dünya Kabul Edilebilirliği:{' '}
+              <b className={evaluation.worldAcceptancePct > 100 ? 'text-rose-400' : 'text-emerald-400'}>
+                %{evaluation.worldAcceptancePct}
+              </b>
+              {evaluation.worldAcceptancePct > 100 ? ' · İlk 15 Güç Savaş Açabilir!' : ''}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onToggleMapPickMode(false)}
+            className="px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold whitespace-nowrap shrink-0"
+          >
+            Barış Masasına Dön
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onToggleMapPickMode(false);
+              onClose();
+            }}
+            className="p-1 text-slate-400 hover:text-white"
+            title="Barış Masasını Kapat"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -582,31 +668,47 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
           </div>
         )}
 
-        {/* AI Acceptance Gauge */}
-        <div className="px-5 py-2.5 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num">
-          <div className="flex items-center gap-4">
-            <span>
-              Teklif Ağırlığı: <b className="text-amber-300">{evaluation.offerCost}</b>
-            </span>
-            <span>
-              Düşman Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b>
+        {/* AI Acceptance & World Acceptance Gauge */}
+        <div className="px-5 py-2.5 bg-slate-900/70 border-b border-slate-800 space-y-1 text-xs font-mono-num">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>
+                Teklif Ağırlığı: <b className="text-amber-300">{evaluation.offerCost}</b>
+              </span>
+              <span>
+                Düşman Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b>
+              </span>
+              <span>
+                Dünya Kabul Edilebilirliği:{' '}
+                <b className={evaluation.worldAcceptancePct > 100 ? 'text-rose-400' : 'text-emerald-400'}>
+                  %{evaluation.worldAcceptancePct}
+                </b>
+              </span>
+            </div>
+            <span
+              className={`font-semibold flex items-center gap-1 ${
+                evaluation.accepted ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {evaluation.accepted ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Kabul Edilecek
+                </>
+              ) : (
+                <>
+                  <XCircle className="w-3.5 h-3.5" /> Reddedilme Riski Yüksek
+                </>
+              )}
             </span>
           </div>
-          <span
-            className={`font-semibold flex items-center gap-1 ${
-              evaluation.accepted ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {evaluation.accepted ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" /> Kabul Edilecek
-              </>
-            ) : (
-              <>
-                <XCircle className="w-3.5 h-3.5" /> Reddedilme Riski Yüksek
-              </>
-            )}
-          </span>
+          {evaluation.worldAcceptancePct > 100 && (
+            <div className="text-[11px] font-sans text-rose-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>
+                Dünya Kabul Edilebilirliği %100 sınırını aştı! Antlaşma imzalanırsa dünyadaki ilk 15 gücün size savaş açma olasılığı çok yüksek.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Tab Bar */}
@@ -641,16 +743,29 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
         <div className="p-5 flex-1 overflow-y-auto text-xs space-y-3">
           {tab === 'annex' && (
             <div className="space-y-2">
-              <div className="flex justify-between items-center text-slate-400">
+              <div className="flex flex-wrap justify-between items-center gap-2 text-slate-400">
                 <span>İşgal ettiğiniz veya talep ettiğiniz düşman illerini seçin:</span>
-                {occupiedByMeProvs.length > 0 && (
-                  <button
-                    onClick={() => setAnnexProvinceIds(occupiedByMeProvs.map((p) => p.id))}
-                    className="text-amber-400 hover:underline"
-                  >
-                    Tüm İşgal Edilenleri Seç ({occupiedByMeProvs.length})
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {onToggleMapPickMode && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleMapPickMode(true)}
+                      className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      Haritadan Toprak Seç
+                    </button>
+                  )}
+                  {occupiedByMeProvs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updateAnnexIds(occupiedByMeProvs.map((p) => p.id))}
+                      className="text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                    >
+                      Tüm İşgal Edilenleri Seç ({occupiedByMeProvs.length})
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[300px] overflow-y-auto pr-1">
                 {enemyProvs.map((p) => {
@@ -671,7 +786,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                           checked={checked}
                           onChange={() => {
                             setReturnProvinceIds((r) => r.filter((x) => x !== p.id));
-                            setAnnexProvinceIds((prev) =>
+                            updateAnnexIds((prev) =>
                               prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
                             );
                           }}
@@ -851,6 +966,66 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                     <div className="text-[11px] text-slate-400">%75-80+ savaş skorunda tüm talepleri zorunlu kılar.</div>
                   </div>
                 </label>
+              </div>
+
+              {/* 11. Split Defeated Country in Two & Install Relative/Dynasty Ruler */}
+              <div className="p-3 rounded bg-indigo-950/35 border border-indigo-500/45 space-y-2">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={splitCountryEnabled}
+                    onChange={(e) => setSplitCountryEnabled(e.target.checked)}
+                    className="mt-0.5 accent-indigo-400"
+                  />
+                  <div>
+                    <div className="font-semibold text-indigo-300">
+                      11. Savaştan Sonra Ülkeyi İkiye Böl (Yeni Kukla Devlet Kur)
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Düşman topraklarının yarısından yeni bir uydu devlet çıkarır ve başına hayattaki akrabalarınızdan (Amca, Dayı, Çocuk vb.) birini atayabilirsiniz.
+                    </div>
+                  </div>
+                </label>
+
+                {splitCountryEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <input
+                      value={splitCountryName}
+                      onChange={(e) => setSplitCountryName(e.target.value)}
+                      placeholder="Yeni Devletin Adı"
+                      className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400 shrink-0">Harita Rengi:</span>
+                      <input
+                        type="color"
+                        value={splitColor}
+                        onChange={(e) => setSplitColor(e.target.value)}
+                        className="h-8 flex-1 bg-slate-950 border border-slate-700 rounded p-0.5"
+                      />
+                    </div>
+                    <select
+                      value={splitLeaderCharId}
+                      onChange={(e) => setSplitLeaderCharId(e.target.value)}
+                      className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                    >
+                      <option value="">Rastgele / Özel Lider Ata</option>
+                      {familyCandidates.map(({ char, label }) => (
+                        <option key={char.id} value={char.id}>
+                          {char.name} ({label} · {char.age} yaş)
+                        </option>
+                      ))}
+                    </select>
+                    {!splitLeaderCharId && (
+                      <input
+                        value={splitLeaderCustomName}
+                        onChange={(e) => setSplitLeaderCustomName(e.target.value)}
+                        placeholder="Yeni Lider Adı (Boşsa yerel kültüre göre üretilir)"
+                        className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

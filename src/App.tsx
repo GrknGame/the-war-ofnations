@@ -30,6 +30,7 @@ import { SetupModal } from './components/SetupModal';
 import { WorldMapCanvas, EditLabelTarget } from './components/WorldMapCanvas';
 import { GameHUD, HudTab } from './components/GameHUD';
 import { GameModals } from './components/Modals';
+import { NewspaperOverlay } from './components/NewspaperOverlay';
 import { ScenarioEditorModal } from './components/ScenarioEditorModal';
 import { LabelCoord, resetAllMapLabelsInDatabase, saveMapLabelsToDatabase } from './network/mapLabelsApi';
 
@@ -63,6 +64,8 @@ export default function App() {
   const [hudToast, setHudToast] = useState<{ msg: string; seq: number } | null>(null);
   const [focusProvinceRequest, setFocusProvinceRequest] = useState<{ id: number; seq: number } | null>(null);
   const [focusCountryRequest, setFocusCountryRequest] = useState<{ iso3: string; seq: number } | null>(null);
+  const [newspaperOpen, setNewspaperOpen] = useState(false);
+  const [diplomacyFocusReq, setDiplomacyFocusReq] = useState<{ id: string; seq: number } | null>(null);
 
   // Modals & Editors
   const [peaceWarId, setPeaceWarId] = useState<string | null>(null);
@@ -71,6 +74,7 @@ export default function App() {
   const [activeClashBattleId, setActiveClashBattleId] = useState<string | null>(null);
   const seenPlayerBattleIdsRef = useRef<Set<string>>(new Set());
   const [showFamilyTree, setShowFamilyTree] = useState(false);
+  const [familyTreeCountryId, setFamilyTreeCountryId] = useState<string | null>(null);
   const [showChronicle, setShowChronicle] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
@@ -436,6 +440,7 @@ export default function App() {
         setShowChronicle(false);
         setShowFamilyTree(false);
         setShowEditor(false);
+        setNewspaperOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -636,6 +641,7 @@ export default function App() {
           armyMoveTargetMode={armyMoveTargetMode}
           armyInspectorOpen={armyInspectorOpen}
           externalToast={hudToast}
+          diplomacyCountryTarget={diplomacyFocusReq}
           chatMessages={chatMessages}
           onSetTab={setActiveTab}
           onSetMapMode={setMapMode}
@@ -681,8 +687,15 @@ export default function App() {
           activeClashBattleId={activeClashBattleId}
           onOpenClashBattle={(batId) => setActiveClashBattleId(batId)}
           onCloseClashBattle={() => setActiveClashBattleId(null)}
-          onOpenFamilyTree={() => setShowFamilyTree(true)}
+          onOpenFamilyTree={(cId) => {
+            setFamilyTreeCountryId(cId || gameState.playerCountryId);
+            setShowFamilyTree(true);
+          }}
           onOpenChronicle={() => setShowChronicle(true)}
+          onOpenNewspaper={() => {
+            gameAudio.click();
+            setNewspaperOpen((p) => !p);
+          }}
           onOpenGuide={() => setShowGuide(true)}
           onOpenEditor={() => setShowEditor(true)}
           onSendChat={(text) => mpClient.sendChat(text)}
@@ -691,6 +704,7 @@ export default function App() {
             setLobby(null);
             setLabelEditorOpen(false);
             setArmyInspectorOpen(false);
+            setNewspaperOpen(false);
             setSelectedArmyIds([]);
             seenPlayerBattleIdsRef.current.clear();
             setActiveClashBattleId(null);
@@ -714,6 +728,23 @@ export default function App() {
           onResetEditLabel={handleResetEditLabel}
           onSaveLabelsDatabase={handleSaveLabelsDatabase}
           onResetAllLabels={handleResetAllLabels}
+        />
+
+        <NewspaperOverlay
+          state={gameState}
+          isOpen={newspaperOpen}
+          onToggleOpen={() => {
+            gameAudio.click();
+            setNewspaperOpen((p) => !p);
+          }}
+          onClose={() => setNewspaperOpen(false)}
+          onFocusCountry={(iso3) => setFocusCountryRequest((prev) => ({ iso3, seq: (prev?.seq || 0) + 1 }))}
+          onFocusProvince={(pid) => setFocusProvinceRequest((prev) => ({ id: pid, seq: (prev?.seq || 0) + 1 }))}
+          onOpenDiplomacyWith={(cId) => {
+            setNewspaperOpen(false);
+            setActiveTab('diplomacy');
+            setDiplomacyFocusReq((prev) => ({ id: cId, seq: (prev?.seq || 0) + 1 }));
+          }}
         />
 
         <GameModals
@@ -762,11 +793,11 @@ export default function App() {
             next.news.unshift(newsItem);
             handleUpdateState(next);
           }}
-          onResolveOccupation={(policy) => {
+          onResolveOccupation={(policy, vassalConfig) => {
             const occ = gameState.pendingModals.occupationChoice;
             if (!occ) return;
             const next = structuredClone(gameState);
-            applyOccupationPolicy(next, occ.countryId, occ.provinceIds, policy);
+            applyOccupationPolicy(next, occ.countryId, occ.provinceIds, policy, vassalConfig);
             handleUpdateState(next);
           }}
           onResolveExile={(hostId) => {
@@ -782,7 +813,12 @@ export default function App() {
           activePeaceWar={activePeaceWar}
           onClosePeace={() => setPeaceWarId(null)}
           showFamilyTree={showFamilyTree}
-          onCloseFamilyTree={() => setShowFamilyTree(false)}
+          familyTreeCountryId={familyTreeCountryId}
+          onChangeFamilyTreeCountry={setFamilyTreeCountryId}
+          onCloseFamilyTree={() => {
+            setShowFamilyTree(false);
+            setFamilyTreeCountryId(null);
+          }}
           showChronicle={showChronicle}
           onCloseChronicle={() => setShowChronicle(false)}
           showGuide={showGuide}

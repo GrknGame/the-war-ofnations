@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Dices, Search, ArrowLeft, Play } from 'lucide-react';
+import { Dices, Search, ArrowLeft, Play, Users, Plus, Trash2 } from 'lucide-react';
 import {
   CIVILIZATIONS,
   GOVERNMENTS,
@@ -8,12 +8,18 @@ import {
   RELIGIONS,
   SCENARIOS,
 } from '../data/factionsAndLore';
-import { GameSetupOptions, WorldMapRaw } from '../engine/state';
+import { CustomExtendedRelative, GameSetupOptions, WorldMapRaw } from '../engine/state';
 import { GovernmentType, Language, PortraitDNA, ScenarioId } from '../types/game';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PortraitAvatar } from './PortraitAvatar';
 import { generateRandomDNA } from '../visuals/portrait';
-import { generateRandomPartyName } from '../data/politicalParties';
+import {
+  generateRandomPartyLeaderName,
+  generateRandomPartyName,
+  getRealCountryParties,
+  getScenarioRealLeaderName,
+} from '../data/politicalParties';
+import { getRealLeaderFamily } from '../data/realLeaderFamilies';
 
 interface Props {
   mapData: WorldMapRaw;
@@ -38,6 +44,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
   const [useHistoricalLeader, setUseHistoricalLeader] = useState(true);
   const [customCountryName, setCustomCountryName] = useState('');
+  const [partyMode, setPartyMode] = useState<'existing' | 'new'>('existing');
+  const [selectedExistingPartyId, setSelectedExistingPartyId] = useState<string>('');
   const [customPartyName, setCustomPartyName] = useState('');
   const [leaderName, setLeaderName] = useState('Alparslan Demir');
   const [leaderAge, setLeaderAge] = useState(42);
@@ -48,6 +56,60 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [traits, setTraits] = useState<string[]>(['charismatic_orator', 'econ_professor']);
   const [dna, setDna] = useState<PortraitDNA>(generateRandomDNA('male', 'suit'));
 
+  // Custom ancestry builder (available only when creating a custom leader)
+  const [ancestryEnabled, setAncestryEnabled] = useState(false);
+  const [fatherName, setFatherName] = useState('');
+  const [fatherAge, setFatherAge] = useState(68);
+  const [fatherAlive, setFatherAlive] = useState(true);
+  const [motherName, setMotherName] = useState('');
+  const [motherAge, setMotherAge] = useState(65);
+  const [motherAlive, setMotherAlive] = useState(true);
+  const [paternalGF, setPaternalGF] = useState('');
+  const [paternalGM, setPaternalGM] = useState('');
+  const [maternalGF, setMaternalGF] = useState('');
+  const [maternalGM, setMaternalGM] = useState('');
+  const [extendedRelatives, setExtendedRelatives] = useState<CustomExtendedRelative[]>([]);
+
+  const scenarioParties = useMemo(
+    () =>
+      getRealCountryParties(
+        countryId,
+        selectedMeta?.nameTR || countryId,
+        scenarioId,
+        undefined,
+        undefined,
+        selectedMeta?.region,
+        civilizationId
+      ),
+    [countryId, selectedMeta, scenarioId, civilizationId]
+  );
+
+  const activeExistingPartyId = useMemo(() => {
+    if (scenarioParties.some((p) => p.id === selectedExistingPartyId)) {
+      return selectedExistingPartyId;
+    }
+    return scenarioParties[0]?.id || '';
+  }, [scenarioParties, selectedExistingPartyId]);
+
+  const realLeaderName = useMemo(
+    () =>
+      histPreset?.name ||
+      getScenarioRealLeaderName(countryId, scenarioId, selectedMeta?.region, civilizationId),
+    [histPreset?.name, countryId, scenarioId, selectedMeta?.region, civilizationId]
+  );
+
+  const realLeaderAge = histPreset?.age || 44 + ((selectedMeta?.rank || 1) % 15);
+  const realLeaderDna = useMemo(
+    () =>
+      histPreset?.dna ||
+      generateRandomDNA('male', selectedMeta?.gov === 'military_dict' ? 'military' : 'suit'),
+    [histPreset?.dna, countryId, scenarioId, selectedMeta?.gov]
+  );
+  const realFamilyPreview = useMemo(
+    () => getRealLeaderFamily(realLeaderName, scenarioId),
+    [realLeaderName, scenarioId]
+  );
+
   const handleSelectCountry = (iso3: string) => {
     setCountryId(iso3);
     const meta = mapData.countries.find((c) => c.iso3 === iso3);
@@ -57,7 +119,48 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
       setGovernment(meta.gov);
       setCustomCountryName('');
       setCustomPartyName('');
+      setSelectedExistingPartyId('');
+      setLeaderName(
+        generateRandomPartyLeaderName({
+          countryId: iso3,
+          region: meta.region,
+          civilizationId: meta.civ,
+          gender,
+        })
+      );
     }
+  };
+
+  const handleFillCulturalAncestry = () => {
+    const used: string[] = [];
+    const pick = (g: 'male' | 'female') => {
+      const n = generateRandomPartyLeaderName({
+        countryId,
+        region: selectedMeta?.region,
+        civilizationId,
+        gender: g,
+        exclude: used,
+      });
+      used.push(n);
+      return n;
+    };
+    setFatherName(pick('male'));
+    setMotherName(pick('female'));
+    setPaternalGF(pick('male'));
+    setPaternalGM(pick('female'));
+    setMaternalGF(pick('male'));
+    setMaternalGM(pick('female'));
+    setExtendedRelatives((prev) =>
+      prev.length > 0
+        ? prev.map((rel) => ({
+            ...rel,
+            name: pick(rel.relation.startsWith('uncle') ? 'male' : 'female'),
+          }))
+        : [
+            { relation: 'uncle_paternal', name: pick('male'), age: Math.max(36, fatherAge - 4), isAlive: true },
+            { relation: 'uncle_maternal', name: pick('male'), age: Math.max(35, motherAge - 3), isAlive: true },
+          ]
+    );
   };
 
   const filteredCountries = useMemo(() => {
@@ -90,12 +193,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
       <header className="px-6 py-4 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
         <button
           onClick={onCancel}
-          className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1.5"
+          className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           {t.back}
         </button>
-        <h2 className="font-display text-lg text-amber-400 tracking-wide">
+        <h2 className="font-display text-lg text-amber-400 tracking-wide truncate px-3">
           {t.newGame} — {selectedMeta?.nameTR}
         </h2>
         <button
@@ -103,9 +206,15 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             onStart({
               scenarioId,
               countryId,
-              useHistoricalLeader: Boolean(histPreset && useHistoricalLeader),
+              useHistoricalLeader,
               customCountryName: customCountryName.trim() || undefined,
-              customPartyName: customPartyName.trim() || undefined,
+              partyMode: useHistoricalLeader ? undefined : partyMode,
+              selectedExistingPartyId:
+                !useHistoricalLeader && partyMode === 'existing' ? activeExistingPartyId : undefined,
+              customPartyName:
+                !useHistoricalLeader && partyMode === 'new'
+                  ? customPartyName.trim() || undefined
+                  : undefined,
               leaderName,
               leaderAge,
               gender,
@@ -114,9 +223,28 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               government,
               traits,
               dna: { ...dna, gender },
+              customAncestry:
+                !useHistoricalLeader && ancestryEnabled
+                  ? {
+                      enabled: true,
+                      fatherName: fatherName.trim() || undefined,
+                      fatherAge,
+                      fatherAlive,
+                      motherName: motherName.trim() || undefined,
+                      motherAge,
+                      motherAlive,
+                      paternalGrandfatherName: paternalGF.trim() || undefined,
+                      paternalGrandmotherName: paternalGM.trim() || undefined,
+                      maternalGrandfatherName: maternalGF.trim() || undefined,
+                      maternalGrandmotherName: maternalGM.trim() || undefined,
+                      extendedRelatives: extendedRelatives
+                        .filter((r) => r.name.trim().length > 0)
+                        .map((r) => ({ ...r, name: r.name.trim() })),
+                    }
+                  : undefined,
             })
           }
-          className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm flex items-center gap-2"
+          className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm flex items-center gap-2 whitespace-nowrap shrink-0"
         >
           <Play className="w-4 h-4 fill-current" />
           {t.startGame}
@@ -167,7 +295,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <button
                   key={k}
                   onClick={() => setRegionFilter(k)}
-                  className={`px-2 py-0.5 rounded text-[11px] ${
+                  className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap shrink-0 ${
                     regionFilter === k ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'
                   }`}
                 >
@@ -197,38 +325,60 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </div>
         </div>
 
-        {/* Column 2: Leader & Portrait Customizer */}
+        {/* Column 2: Leader, Party & Custom Ancestry Customizer */}
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">Lider & Devlet Kimliği</span>
-              {histPreset && (
-                <div className="flex rounded overflow-hidden border border-slate-700 text-[11px]">
-                  <button
-                    onClick={() => setUseHistoricalLeader(true)}
-                    className={`px-2 py-1 ${useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
-                  >
-                    {t.historicalLeader}
-                  </button>
-                  <button
-                    onClick={() => setUseHistoricalLeader(false)}
-                    className={`px-2 py-1 ${!useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
-                  >
-                    {t.customLeader}
-                  </button>
-                </div>
-              )}
+              <div className="flex rounded overflow-hidden border border-slate-700 text-[11px] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setUseHistoricalLeader(true)}
+                  className={`px-2 py-1 whitespace-nowrap shrink-0 ${useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
+                >
+                  {scenarioId === '2026' ? 'Gerçek Lider' : t.historicalLeader}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUseHistoricalLeader(false)}
+                  className={`px-2 py-1 whitespace-nowrap shrink-0 ${!useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
+                >
+                  {t.customLeader}
+                </button>
+              </div>
             </div>
 
-            {histPreset && useHistoricalLeader ? (
-              <div className="p-3 rounded bg-slate-950 border border-slate-800 flex items-center gap-3">
-                <PortraitAvatar dna={histPreset.dna} age={histPreset.age} size={76} />
-                <div>
-                  <div className="font-semibold text-slate-100">{histPreset.name}</div>
-                  <div className="text-xs text-slate-400">Yaş {histPreset.age} · Tarihi Lider</div>
-                  <div className="text-[11px] text-amber-400 mt-1">
-                    Askeri {histPreset.stats.military || 32} · Diplomasi {histPreset.stats.diplomacy || 32}
+            {useHistoricalLeader ? (
+              <div className="space-y-2.5">
+                <div className="p-3 rounded bg-slate-950 border border-slate-800 flex items-center gap-3">
+                  <PortraitAvatar dna={realLeaderDna} age={realLeaderAge} size={76} />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-100 truncate">{realLeaderName}</div>
+                    <div className="text-xs text-slate-400">
+                      Yaş {realLeaderAge} · {scenarioId} Dönemi Gerçek Lideri
+                    </div>
+                    <div className="text-[11px] text-amber-400 mt-1 truncate">
+                      İktidar: {scenarioParties[0]?.name}
+                    </div>
+                    {realFamilyPreview && (
+                      <div className="text-[10px] text-emerald-400 mt-0.5 truncate">
+                        Aile: {realFamilyPreview.spouse ? `Eş (${realFamilyPreview.spouse.name})` : 'Hanedan kayıtlı'}
+                        {realFamilyPreview.children?.length ? ` · ${realFamilyPreview.children.length} Çocuk` : ''}
+                      </div>
+                    )}
                   </div>
+                </div>
+
+                <div className="p-2.5 rounded bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    {scenarioId} Dönemi Muhalefet & Partiler
+                  </div>
+                  {scenarioParties.slice(1).map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                      <span className="truncate">{p.name}</span>
+                      <span className="text-amber-300 shrink-0 truncate max-w-[45%]">{p.leaderName}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             ) : (
@@ -236,12 +386,31 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <div className="flex items-center gap-3">
                   <PortraitAvatar dna={{ ...dna, gender }} age={leaderAge} size={76} />
                   <div className="flex-1 space-y-1.5">
-                    <input
-                      value={leaderName}
-                      onChange={(e) => setLeaderName(e.target.value)}
-                      placeholder={t.leaderName}
-                      className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
-                    />
+                    <div className="flex gap-1">
+                      <input
+                        value={leaderName}
+                        onChange={(e) => setLeaderName(e.target.value)}
+                        placeholder={t.leaderName}
+                        className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLeaderName(
+                            generateRandomPartyLeaderName({
+                              countryId,
+                              region: selectedMeta?.region,
+                              civilizationId,
+                              gender,
+                            })
+                          )
+                        }
+                        title="Rastgele Lider Adı Üret"
+                        className="px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <div className="flex gap-2">
                       <input
                         type="number"
@@ -260,6 +429,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         <option value="female">{t.female}</option>
                       </select>
                       <button
+                        type="button"
                         onClick={() => setDna(generateRandomDNA(gender, dna.outfit))}
                         className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-400"
                         title="Rastgele Portre"
@@ -334,40 +504,283 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     <option value="cunning">Kurnaz Bakış</option>
                   </select>
                 </div>
+
+                {/* Party Selection Mode: Existing vs New Party */}
+                <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">Siyasi Parti Tercihi</span>
+                    <div className="flex rounded overflow-hidden border border-slate-700 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setPartyMode('existing')}
+                        className={`px-2 py-0.5 whitespace-nowrap shrink-0 ${partyMode === 'existing' ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-400'}`}
+                      >
+                        Var Olan Parti
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPartyMode('new')}
+                        className={`px-2 py-0.5 whitespace-nowrap shrink-0 ${partyMode === 'new' ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-400'}`}
+                      >
+                        Yeni Parti Kur
+                      </button>
+                    </div>
+                  </div>
+
+                  {partyMode === 'existing' ? (
+                    <select
+                      value={activeExistingPartyId}
+                      onChange={(e) => setSelectedExistingPartyId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                    >
+                      {scenarioParties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Lider: {p.leaderName})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="flex gap-1">
+                      <input
+                        value={customPartyName}
+                        onChange={(e) => setCustomPartyName(e.target.value)}
+                        placeholder="Yeni Parti Adı (Boşsa rastgele)"
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomPartyName(
+                            generateRandomPartyName({ kind: 'custom', government })
+                          )
+                        }
+                        title="Rastgele Siyasi Parti Adı Üret"
+                        className="px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Ancestry Builder (only for custom leaders) */}
+                <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-amber-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={ancestryEnabled}
+                        onChange={(e) => setAncestryEnabled(e.target.checked)}
+                        className="accent-amber-500"
+                      />
+                      <Users className="w-3.5 h-3.5" />
+                      Geçmiş Soyağacını Oluştur
+                    </label>
+                    {ancestryEnabled && (
+                      <button
+                        type="button"
+                        onClick={handleFillCulturalAncestry}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                      >
+                        <Dices className="w-3 h-3" />
+                        Otomatik Doldur
+                      </button>
+                    )}
+                  </div>
+
+                  {ancestryEnabled && (
+                    <div className="space-y-2 pt-1 text-[11px]">
+                      <div className="grid grid-cols-12 gap-1.5 items-center">
+                        <input
+                          value={fatherName}
+                          onChange={(e) => setFatherName(e.target.value)}
+                          placeholder="Baba Adı"
+                          className="col-span-6 bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                        <input
+                          type="number"
+                          min={35}
+                          max={105}
+                          value={fatherAge}
+                          onChange={(e) => setFatherAge(Number(e.target.value))}
+                          className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
+                          title="Baba Yaşı"
+                        />
+                        <label className="col-span-4 flex items-center gap-1 text-[10px] text-slate-300 justify-end cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={fatherAlive}
+                            onChange={(e) => setFatherAlive(e.target.checked)}
+                            className="accent-emerald-500"
+                          />
+                          Hayatta
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-12 gap-1.5 items-center">
+                        <input
+                          value={motherName}
+                          onChange={(e) => setMotherName(e.target.value)}
+                          placeholder="Anne Adı"
+                          className="col-span-6 bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                        <input
+                          type="number"
+                          min={35}
+                          max={105}
+                          value={motherAge}
+                          onChange={(e) => setMotherAge(Number(e.target.value))}
+                          className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
+                          title="Anne Yaşı"
+                        />
+                        <label className="col-span-4 flex items-center gap-1 text-[10px] text-slate-300 justify-end cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={motherAlive}
+                            onChange={(e) => setMotherAlive(e.target.checked)}
+                            className="accent-emerald-500"
+                          />
+                          Hayatta
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          value={paternalGF}
+                          onChange={(e) => setPaternalGF(e.target.value)}
+                          placeholder="Baba Tarafı Dede"
+                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                        <input
+                          value={paternalGM}
+                          onChange={(e) => setPaternalGM(e.target.value)}
+                          placeholder="Baba Tarafı Babaanne"
+                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                        <input
+                          value={maternalGF}
+                          onChange={(e) => setMaternalGF(e.target.value)}
+                          placeholder="Anne Tarafı Dede"
+                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                        <input
+                          value={maternalGM}
+                          onChange={(e) => setMaternalGM(e.target.value)}
+                          placeholder="Anne Tarafı Anneanne"
+                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                        />
+                      </div>
+
+                      {/* Extended Relatives: Amca, Hala, Dayı, Teyze */}
+                      <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            Amca, Hala, Dayı & Teyzeler
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtendedRelatives((prev) => [
+                                ...prev,
+                                {
+                                  relation: prev.length % 2 === 0 ? 'uncle_paternal' : 'uncle_maternal',
+                                  name: '',
+                                  age: 54,
+                                  isAlive: true,
+                                },
+                              ])
+                            }
+                            className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Akraba Ekle
+                          </button>
+                        </div>
+                        {extendedRelatives.map((rel, idx) => (
+                          <div key={idx} className="grid grid-cols-12 gap-1 items-center">
+                            <select
+                              value={rel.relation}
+                              onChange={(e) =>
+                                setExtendedRelatives((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, relation: e.target.value as CustomExtendedRelative['relation'] }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="col-span-3 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-slate-200"
+                            >
+                              <option value="uncle_paternal">Amca</option>
+                              <option value="aunt_paternal">Hala</option>
+                              <option value="uncle_maternal">Dayı</option>
+                              <option value="aunt_maternal">Teyze</option>
+                            </select>
+                            <input
+                              value={rel.name}
+                              onChange={(e) =>
+                                setExtendedRelatives((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                                )
+                              }
+                              placeholder="Ad Soyad"
+                              className="col-span-4 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
+                            />
+                            <input
+                              type="number"
+                              min={18}
+                              max={95}
+                              value={rel.age}
+                              onChange={(e) =>
+                                setExtendedRelatives((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, age: Number(e.target.value) } : item))
+                                )
+                              }
+                              className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1 py-1 font-mono-num text-[11px]"
+                              title="Yaş"
+                            />
+                            <label className="col-span-2 flex items-center gap-1 text-[10px] text-slate-300 justify-center cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={rel.isAlive}
+                                onChange={(e) =>
+                                  setExtendedRelatives((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, isAlive: e.target.checked } : item))
+                                  )
+                                }
+                                className="accent-emerald-500"
+                              />
+                              Hayatta
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setExtendedRelatives((prev) => prev.filter((_, i) => i !== idx))}
+                              className="col-span-1 flex justify-center text-slate-500 hover:text-rose-400"
+                              title="Kaldır"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                        {extendedRelatives.length > 0 && (
+                          <div className="text-[10px] text-slate-500">
+                            Hayatta seçtiğiniz akrabalar oyun içinde devlet kademelerinde görev alabilir ve kuracağınız kukla devletlerin başına geçebilir.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="pt-1">
               <input
                 value={customCountryName}
                 onChange={(e) => setCustomCountryName(e.target.value)}
                 placeholder={`${t.countryName} (${selectedMeta?.nameTR})`}
-                className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
               />
-              <div className="flex gap-1">
-                <input
-                  value={customPartyName}
-                  onChange={(e) => setCustomPartyName(e.target.value)}
-                  placeholder={
-                    !useHistoricalLeader || customCountryName.trim()
-                      ? `${t.rulingParty} (Boşsa rastgele)`
-                      : `${t.rulingParty}`
-                  }
-                  className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCustomPartyName(
-                      generateRandomPartyName({ kind: 'custom', government })
-                    )
-                  }
-                  title="Rastgele Siyasi Parti Adı Üret"
-                  className="px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
-                >
-                  <Dices className="w-3.5 h-3.5" />
-                </button>
-              </div>
             </div>
           </div>
 

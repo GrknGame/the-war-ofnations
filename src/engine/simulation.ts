@@ -1,7 +1,7 @@
 import { GameState, NewsItem, WarJustificationId } from '../types/game';
 import { formatGameDate, processDynastyYearly } from './dynasty';
 import { processEconomyMonthly } from './economy';
-import { processPoliticsDaily } from './politics';
+import { processPoliticsDaily, settleSponsoredCivilWarPartition } from './politics';
 import {
   applyPeaceTreaty,
   computeWarFrontlines,
@@ -40,6 +40,7 @@ export function advanceGameDay(prevState: GameState): GameState {
     contracts: [...prevState.contracts],
     ultimatums: [...prevState.ultimatums],
     intrigues: [...prevState.intrigues],
+    navalWarnings: (prevState.navalWarnings || []).map((w) => ({ ...w })),
     news: [...prevState.news],
     historyLog: [...prevState.historyLog],
     customEvents: prevState.customEvents.map((e) => ({ ...e })),
@@ -287,6 +288,16 @@ function runAiMonthlyDecisions(state: GameState) {
     // AI vs AI war peace check when prolonged or decisive
     const playerInvolved =
       war.attackers.includes(state.playerCountryId) || war.defenders.includes(state.playerCountryId);
+    if (war.isFactionCivilWar && !playerInvolved && state.day - war.startDay >= 45) {
+      const civId = [...war.attackers, ...war.defenders].find((id) => id.startsWith('CIV_'));
+      const heldCount = civId
+        ? Object.values(state.provinces).filter((p) => p.owner === civId || p.occupiedBy === civId).length
+        : 0;
+      if (heldCount >= 1 && (war.warScore >= 5 || state.day - war.startDay >= 90)) {
+        settleSponsoredCivilWarPartition(state, war.id, { makeVassal: true });
+        continue;
+      }
+    }
     if (!playerInvolved && state.day - war.startDay > 90) {
       const attackerWon = war.warScore >= 0;
       const winnerId = attackerWon ? war.attackers[0] : war.defenders[0];
