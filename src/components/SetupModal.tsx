@@ -362,7 +362,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     </div>
                     {realFamilyPreview && (
                       <div className="text-[10px] text-emerald-400 mt-0.5 truncate">
-                        Aile: {realFamilyPreview.spouse ? `Eş (${realFamilyPreview.spouse.name})` : 'Hanedan kayıtlı'}
+                        Aile: {realFamilyPreview.spouse ? `Eş (${realFamilyPreview.spouse.name})` : 'Aile kayıtlı'}
                         {realFamilyPreview.children?.length ? ` · ${realFamilyPreview.children.length} Çocuk` : ''}
                       </div>
                     )}

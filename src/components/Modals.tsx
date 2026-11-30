@@ -12,6 +12,11 @@ import { GLOSSARY_ITEMS } from '../i18n/translations';
 import { setChildEducation } from '../engine/dynasty';
 import { legitimizeSecretChild } from '../engine/intrigue';
 import { resolveCoupMiniGameOutcome } from '../engine/politics';
+import {
+  computeCharacterRelation,
+  initiateCharacterAffairIntrigue,
+  performCharacterDiplomacyAction,
+} from '../engine/relations';
 import { getFamilyRelationLabelTR, getLivingFamilyCandidates } from '../engine/state';
 import { PeaceNegotiationModal, WarDeclarationModal, WarScreenModal } from './WarAndPeaceModals';
 import { CoupMiniGameModal } from './CoupMiniGameModal';
@@ -101,6 +106,7 @@ export const GameModals: React.FC<ModalProps> = ({
     ? state.wars[state.pendingModals.peaceVictory.warId] || null
     : null;
   const resolvedPeaceWar = activePeaceWar || victoryWar;
+  const [familyActionNote, setFamilyActionNote] = useState<{ text: string; caught: boolean } | null>(null);
 
   // Foreign Coup Regime Builder state
   const [coupMode, setCoupMode] = useState<'transform' | 'split'>('transform');
@@ -415,7 +421,7 @@ export const GameModals: React.FC<ModalProps> = ({
             {familyCandidates.length > 0 && (
               <div className="space-y-1 text-xs">
                 <label className="text-[11px] text-amber-300 font-medium">
-                  Aileden / Hanedandan Lider Ata (İsteğe Bağlı)
+                  Aileden / Yakın Çevreden Lider Ata (İsteğe Bağlı)
                 </label>
                 <select
                   value={pupLeaderCharId}
@@ -597,6 +603,75 @@ export const GameModals: React.FC<ModalProps> = ({
               ch.familyRelation === 'aunt_maternal')
         );
         const children = (leader?.childrenIds || []).map((id) => state.characters[id]).filter(Boolean);
+        const viewerLeader = state.characters[playerC.leaderId];
+        const actChar = (targetId: string, action: 'gift' | 'talk' | 'bond' | 'pressure') => {
+          if (!viewerLeader) return;
+          const next = structuredClone(state);
+          const res = performCharacterDiplomacyAction(next, playerC.id, viewerLeader.id, targetId, action);
+          setFamilyActionNote({ text: res.msg, caught: false });
+          onUpdateState(next);
+        };
+        const actAffair = (targetId: string) => {
+          if (!viewerLeader) return;
+          const next = structuredClone(state);
+          const res = initiateCharacterAffairIntrigue(next, playerC.id, viewerLeader.id, targetId);
+          setFamilyActionNote({ text: res.msg, caught: Boolean(res.caught) });
+          onUpdateState(next);
+        };
+        const renderPersonControls = (targetChar: NonNullable<typeof leader>) => {
+          if (!viewerLeader || !targetChar.isAlive || targetChar.id === viewerLeader.id) return null;
+          const relVal = computeCharacterRelation(state, viewerLeader, targetChar).total;
+          const canAffair =
+            targetChar.countryId !== playerC.id &&
+            targetChar.id !== treeC.leaderId &&
+            targetChar.age >= 18;
+          const affairActive = Boolean(viewerLeader.affairPartnerIds?.includes(targetChar.id));
+          return (
+            <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5 text-[10px]">
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className={`font-mono-num font-semibold ${
+                    relVal >= 25 ? 'text-emerald-400' : relVal <= -25 ? 'text-rose-400' : 'text-amber-300'
+                  }`}
+                >
+                  İlişki {relVal > 0 ? `+${relVal}` : relVal}
+                </span>
+                <div className="flex flex-wrap gap-1 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'gift')}
+                    className="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 whitespace-nowrap shrink-0"
+                  >
+                    Hediye
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'talk')}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    Görüş
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'bond')}
+                    className="px-1.5 py-0.5 rounded bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 whitespace-nowrap shrink-0"
+                  >
+                    Yakınlaş
+                  </button>
+                  {canAffair && (
+                    <button
+                      type="button"
+                      onClick={() => actAffair(targetChar.id)}
+                      className="px-1.5 py-0.5 rounded bg-purple-900/70 hover:bg-purple-800 border border-purple-500/40 text-purple-200 whitespace-nowrap shrink-0"
+                    >
+                      {affairActive ? 'Gizli İlişki +' : 'Gizli İlişki'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        };
         const sortedCountries = Object.values(state.countries)
           .filter((c) => !c.isExileMode && !c.id.startsWith('REB_'))
           .sort((a, b) => {
@@ -622,7 +697,7 @@ export const GameModals: React.FC<ModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
                 <h3 className="font-display text-lg text-amber-400 flex items-center gap-2">
                   <Users className="w-5 h-5" />
-                  Hanedan & Soy Ağacı ({treeC.nameTR})
+                  Kişi & Soy Ağacı ({treeC.nameTR})
                 </h3>
                 <div className="flex items-center gap-2">
                   <select
@@ -640,9 +715,21 @@ export const GameModals: React.FC<ModalProps> = ({
                       );
                     })}
                   </select>
-                  <button onClick={onCloseFamilyTree} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+                  <button onClick={() => { setFamilyActionNote(null); onCloseFamilyTree(); }} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
                 </div>
               </div>
+
+              {familyActionNote && (
+                <div
+                  className={`p-2.5 rounded border text-xs ${
+                    familyActionNote.caught
+                      ? 'bg-rose-950/70 border-rose-500/60 text-rose-200'
+                      : 'bg-purple-950/60 border-purple-500/50 text-purple-200'
+                  }`}
+                >
+                  {familyActionNote.text}
+                </div>
+              )}
 
               <div className="space-y-5">
                 {/* Grandparents Generation */}
@@ -737,25 +824,27 @@ export const GameModals: React.FC<ModalProps> = ({
                   <div className="text-[11px] uppercase tracking-wider text-amber-400 mb-2 text-center">
                     Devlet Lideri & Eşi
                   </div>
-                  <div className="flex flex-wrap items-center justify-center gap-6">
+                    <div className="flex flex-wrap items-center justify-center gap-6">
                     {leader && (
-                      <div className="p-3 rounded bg-slate-950 border border-amber-500/60 flex items-center gap-3 w-72">
+                      <div className="p-3 rounded bg-slate-950 border border-amber-500/60 flex items-center gap-3 w-80">
                         <PortraitAvatar character={leader} size={60} />
-                        <div className="text-xs min-w-0">
+                        <div className="text-xs min-w-0 flex-1">
                           <div className="font-semibold text-amber-300 truncate">{leader.name}</div>
                           <div className="text-slate-400">Lider · Yaş {leader.age}</div>
                           <div className="text-[11px] text-slate-500 font-mono-num">
                             Yön:{leader.stats.management} Ask:{leader.stats.military} Fin:{leader.stats.finance}
                           </div>
+                          {renderPersonControls(leader)}
                         </div>
                       </div>
                     )}
                     {spouse ? (
-                      <div className="p-3 rounded bg-slate-950 border border-slate-700 flex items-center gap-3 w-72">
+                      <div className="p-3 rounded bg-slate-950 border border-slate-700 flex items-center gap-3 w-80">
                         <PortraitAvatar character={spouse} size={60} />
-                        <div className="text-xs min-w-0">
+                        <div className="text-xs min-w-0 flex-1">
                           <div className="font-semibold text-slate-100 truncate">{spouse.name}</div>
                           <div className="text-slate-400">Eş · Yaş {spouse.age} {spouse.isAlive ? '' : '(Vefat)'}</div>
+                          {renderPersonControls(spouse)}
                         </div>
                       </div>
                     ) : (
@@ -785,18 +874,22 @@ export const GameModals: React.FC<ModalProps> = ({
                               <span className="font-semibold text-slate-100 truncate">
                                 {ch.name} {ch.role === 'heir' ? '★ Varis' : ''}
                               </span>
-                              <span className="text-slate-400 font-mono-num shrink-0">Yaş {ch.age}</span>
+                              <span className="text-slate-400 font-mono-num shrink-0">
+                                Yaş {ch.age}{ch.isIllegitimate ? ' · Gayriresmi' : ''}
+                              </span>
                             </div>
                             {isOwnTree && ch.isSecret && (
                               <div className="flex items-center justify-between text-[11px] text-purple-300">
-                                <span>Gizli Çocuk (Gizlilik %{ch.secrecy})</span>
+                                <span>
+                                  {ch.isIllegitimate ? 'Gayriresmi Gizli Çocuk' : 'Gizli Çocuk'} (Gizlilik %{ch.secrecy})
+                                </span>
                                 <button
                                   onClick={() => {
                                     const next = structuredClone(state);
                                     legitimizeSecretChild(next, playerC.id, ch.id);
                                     onUpdateState(next);
                                   }}
-                                  className="px-2 py-0.5 rounded bg-purple-600 text-white"
+                                  className="px-2 py-0.5 rounded bg-purple-600 text-white whitespace-nowrap shrink-0"
                                 >
                                   Resmen Tanı
                                 </button>
@@ -818,6 +911,7 @@ export const GameModals: React.FC<ModalProps> = ({
                                 <option value="spoiled">Şımarık Saray Yaşamı</option>
                               </select>
                             )}
+                            {renderPersonControls(ch)}
                           </div>
                         </div>
                       ))}

@@ -11,7 +11,7 @@ import {
 } from './types/game';
 import { GameSetupOptions, WorldMapRaw, createInitialGameState, loadWorldMapData } from './engine/state';
 import { advanceGameDay } from './engine/simulation';
-import { applyOccupationPolicy, applyPeaceTreaty, orderArmyMove } from './engine/military';
+import { airStrikeProvince, applyOccupationPolicy, applyPeaceTreaty, orderArmyMove } from './engine/military';
 import { declareWar, resolveForeignCoupRegime, respondUltimatum } from './engine/diplomacy';
 import { resolveExileChoice, resolveRegencyChoice } from './engine/politics';
 import {
@@ -60,6 +60,7 @@ export default function App() {
   const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
   const [selectedArmyIds, setSelectedArmyIds] = useState<string[]>([]);
   const [armyMoveTargetMode, setArmyMoveTargetMode] = useState(false);
+  const [airStrikeTargetMode, setAirStrikeTargetMode] = useState(false);
   const [armyInspectorOpen, setArmyInspectorOpen] = useState(false);
   const [hudToast, setHudToast] = useState<{ msg: string; seq: number } | null>(null);
   const [focusProvinceRequest, setFocusProvinceRequest] = useState<{ id: number; seq: number } | null>(null);
@@ -69,6 +70,8 @@ export default function App() {
 
   // Modals & Editors
   const [peaceWarId, setPeaceWarId] = useState<string | null>(null);
+  const [peaceAnnexIds, setPeaceAnnexIds] = useState<number[]>([]);
+  const [peaceMapPickMode, setPeaceMapPickMode] = useState(false);
   const [pendingWarTargetId, setPendingWarTargetId] = useState<string | null>(null);
   const [warScreenId, setWarScreenId] = useState<string | null>(null);
   const [activeClashBattleId, setActiveClashBattleId] = useState<string | null>(null);
@@ -241,8 +244,35 @@ export default function App() {
   useEffect(() => {
     if (selectedArmyIds.length === 0) {
       setArmyInspectorOpen(false);
+      setAirStrikeTargetMode(false);
     }
   }, [selectedArmyIds.length]);
+
+  const resolvedPeaceWarId =
+    peaceWarId || gameState?.pendingModals.peaceVictory?.warId || null;
+
+  useEffect(() => {
+    setPeaceMapPickMode(false);
+    if (!resolvedPeaceWarId || !gameState) {
+      setPeaceAnnexIds([]);
+      return;
+    }
+    const w = gameState.wars[resolvedPeaceWarId];
+    if (!w) {
+      setPeaceAnnexIds([]);
+      return;
+    }
+    const isAtk = w.attackers.includes(gameState.playerCountryId);
+    const mySide = isAtk ? w.attackers : w.defenders;
+    const enemyIds = isAtk ? w.defenders : w.attackers;
+    const preselected = Object.values(gameState.provinces)
+      .filter((p) => enemyIds.includes(p.owner) && p.occupiedBy && mySide.includes(p.occupiedBy))
+      .sort((a, b) => b.victoryPoints - a.victoryPoints)
+      .slice(0, 6)
+      .map((p) => p.id);
+    setPeaceAnnexIds(preselected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedPeaceWarId]);
 
   const handleSetSpeed = useCallback(
     (s: GameSpeed) => {
@@ -432,6 +462,8 @@ export default function App() {
       else if (e.key === 'Escape') {
         setActiveTab(null);
         setArmyMoveTargetMode(false);
+        setAirStrikeTargetMode(false);
+        setPeaceMapPickMode(false);
         setArmyInspectorOpen(false);
         setPendingWarTargetId(null);
         setWarScreenId(null);
@@ -561,6 +593,16 @@ export default function App() {
 
   if (view === 'game' && gameState) {
     const activePeaceWar = peaceWarId ? gameState.wars[peaceWarId] || null : null;
+    const effectivePeaceWar =
+      activePeaceWar ||
+      (gameState.pendingModals.peaceVictory
+        ? gameState.wars[gameState.pendingModals.peaceVictory.warId] || null
+        : null);
+    const peacePickEnemyIds = effectivePeaceWar
+      ? effectivePeaceWar.attackers.includes(gameState.playerCountryId)
+        ? effectivePeaceWar.defenders
+        : effectivePeaceWar.attackers
+      : [];
 
     return (
       <div className="relative w-screen h-screen overflow-hidden bg-[#07111f] text-slate-100">
@@ -572,6 +614,10 @@ export default function App() {
           selectedCountryId={selectedCountryId}
           selectedArmyIds={selectedArmyIds}
           armyMoveTargetMode={armyMoveTargetMode}
+          airStrikeTargetMode={airStrikeTargetMode}
+          peaceMapPickMode={peaceMapPickMode && Boolean(effectivePeaceWar)}
+          peacePickEnemyIds={peacePickEnemyIds}
+          peaceSelectedProvinceIds={peaceAnnexIds}
           armyInspectorOpen={armyInspectorOpen}
           sensitivity={settings.sensitivity}
           lowSpecMode={settings.lowSpecMode}
@@ -601,6 +647,7 @@ export default function App() {
           onSelectArmies={(ids, armMoveMode = false) => {
             setSelectedArmyIds(ids);
             setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
+            setAirStrikeTargetMode(false);
             if (ids.length === 0) setArmyInspectorOpen(false);
           }}
           onToggleArmyInspector={() => {
@@ -623,6 +670,26 @@ export default function App() {
             setHudToast({ msg: res.msg, seq: Date.now() });
             setArmyMoveTargetMode(false);
           }}
+          onAirStrikeOrder={(targetProvinceId) => {
+            const latest = stateRef.current;
+            if (!latest) return;
+            const next = structuredClone(latest);
+            const res = airStrikeProvince(next, next.playerCountryId, targetProvinceId, selectedArmyIds[0]);
+            if (res.ok) {
+              stateRef.current = next;
+              handleUpdateState(next);
+            }
+            setHudToast({ msg: res.msg, seq: Date.now() });
+            setAirStrikeTargetMode(false);
+          }}
+          onTogglePeaceProvince={(pid) => {
+            gameAudio.click();
+            setPeaceAnnexIds((prev) =>
+              prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid]
+            );
+          }}
+          onOpenWarScreen={(wId) => setWarScreenId(wId)}
+          onOpenPeace={(wId) => setPeaceWarId(wId)}
           onCancelArmyMoveTargetMode={() => setArmyMoveTargetMode(false)}
           onOpenClashBattle={(batId) => {
             gameAudio.click();
@@ -639,6 +706,7 @@ export default function App() {
           selectedCountryId={selectedCountryId}
           selectedArmyIds={selectedArmyIds}
           armyMoveTargetMode={armyMoveTargetMode}
+          airStrikeTargetMode={airStrikeTargetMode}
           armyInspectorOpen={armyInspectorOpen}
           externalToast={hudToast}
           diplomacyCountryTarget={diplomacyFocusReq}
@@ -659,7 +727,14 @@ export default function App() {
             setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
             if (ids.length === 0) setArmyInspectorOpen(false);
           }}
-          onToggleArmyMoveTargetMode={() => setArmyMoveTargetMode((p) => !p)}
+          onToggleArmyMoveTargetMode={() => {
+            setAirStrikeTargetMode(false);
+            setArmyMoveTargetMode((p) => !p);
+          }}
+          onToggleAirStrikeTargetMode={() => {
+            setArmyMoveTargetMode(false);
+            setAirStrikeTargetMode((p) => !p);
+          }}
           onToggleArmyInspector={() => {
             gameAudio.click();
             setArmyInspectorOpen((prev) => !prev);
@@ -811,7 +886,14 @@ export default function App() {
             handleUpdateState(next);
           }}
           activePeaceWar={activePeaceWar}
-          onClosePeace={() => setPeaceWarId(null)}
+          peaceAnnexIds={peaceAnnexIds}
+          onChangePeaceAnnexIds={setPeaceAnnexIds}
+          peaceMapPickMode={peaceMapPickMode}
+          onTogglePeaceMapPickMode={setPeaceMapPickMode}
+          onClosePeace={() => {
+            setPeaceMapPickMode(false);
+            setPeaceWarId(null);
+          }}
           showFamilyTree={showFamilyTree}
           familyTreeCountryId={familyTreeCountryId}
           onChangeFamilyTreeCountry={setFamilyTreeCountryId}

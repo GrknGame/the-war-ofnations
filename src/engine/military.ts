@@ -13,7 +13,7 @@ import {
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { declareWar } from './diplomacy';
-import { getCountryModifiers } from './state';
+import { getCountryModifiers, recomputeGlobalRanks } from './state';
 import { generateRandomDNA } from '../visuals/portrait';
 import {
   generateRandomPartyLeaderName,
@@ -352,7 +352,7 @@ export function canEnterProvince(state: GameState, countryId: string, prov: Prov
 }
 
 export function isCoastalWatersProvince(p: Province): boolean {
-  return p.terrain === 'coastal' || (p.buildings.port || 0) > 0 || Boolean(p.strait);
+  return p.terrain === 'coastal' || Boolean(p.strait);
 }
 
 export function isHostileController(state: GameState, countryId: string, targetId: string): boolean {
@@ -370,6 +370,7 @@ export function recruitUnit(
   const c = state.countries[countryId];
   const p = state.provinces[provinceId];
   const spec = UNIT_COSTS[unitType];
+  if (!spec) return { ok: false, msg: 'Geçersiz birlik türü.' };
   if (!c || !p || getProvinceController(p) !== countryId) {
     return { ok: false, msg: 'Sadece kontrol ettiğiniz toprakta birlik kurabilirsiniz.' };
   }
@@ -378,7 +379,7 @@ export function recruitUnit(
     return { ok: false, msg: `Silahsızlandırma antlaşması sürüyor (${c.demilitarizedUntilDay - state.day} gün kaldı).` };
   }
   if (isNavalUnit(unitType) && !isCoastalWatersProvince(p)) {
-    return { ok: false, msg: 'Deniz birimi için kıyı ili, boğaz veya Askeri Liman gerekir.' };
+    return { ok: false, msg: 'Deniz birimi sadece kıyı veya boğaz illerinde kurulabilir.' };
   }
   if (isAirUnit(unitType) && !p.buildings.airbase) {
     if (unitType === 'bomber' || unitType === 'air_transport_heavy') {
@@ -1327,14 +1328,21 @@ export function recalculateWarScore(state: GameState, war: War) {
 function findSafeRetreatProvince(state: GameState, army: ArmyUnit, avoidProvId: number): number | null {
   const curP = state.provinces[army.provinceId];
   if (!curP) return null;
+  const navalOnly = isNavalUnit(army.unitType);
   for (const nId of curP.neighbors) {
     if (nId === avoidProvId) continue;
     const np = state.provinces[nId];
     if (!np) continue;
+    if (navalOnly && !isCoastalWatersProvince(np)) continue;
     const ctrl = getProvinceController(np);
     if (ctrl === army.ownerId || np.owner === army.ownerId) return nId;
   }
-  const ownAny = Object.values(state.provinces).find((p) => getProvinceController(p) === army.ownerId && p.id !== avoidProvId);
+  const ownAny = Object.values(state.provinces).find(
+    (p) =>
+      getProvinceController(p) === army.ownerId &&
+      p.id !== avoidProvId &&
+      (!navalOnly || isCoastalWatersProvince(p))
+  );
   return ownAny ? ownAny.id : null;
 }
 
@@ -1355,6 +1363,25 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
     if (army.equipment === undefined) army.equipment = 100;
     if (army.training === undefined) army.training = UNIT_COSTS[army.unitType].baseTraining;
+
+    // Safeguard: Naval fleets must strictly remain in coastal/port/strait waters, never inland
+    if (isNavalUnit(army.unitType)) {
+      const curCheck = state.provinces[army.provinceId];
+      if (curCheck && !isCoastalWatersProvince(curCheck)) {
+        const seaFallback = Object.values(state.provinces).find(
+          (p) => getProvinceController(p) === army.ownerId && isCoastalWatersProvince(p)
+        );
+        if (seaFallback) {
+          army.provinceId = seaFallback.id;
+          army.targetProvinceId = null;
+          army.routeQueue = [];
+          army.moveProgress = 0;
+        } else {
+          delete state.armies[army.id];
+          continue;
+        }
+      }
+    }
 
     const ownerC = state.countries[army.ownerId];
     const supplied = army.isRebelMilitia ? true : hasSupplyConnection(state, army);
@@ -1893,6 +1920,17 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         issuedDay: state.day,
         deadlineDay,
       });
+      const watersC = state.countries[watersOwnerId];
+      if (watersC) {
+        if (!watersC.diplomaticIncidents) watersC.diplomaticIncidents = [];
+        watersC.diplomaticIncidents.push({
+          day: state.day,
+          type: 'naval_trespass',
+          actorId: army.ownerId,
+          penalty: 16,
+          label: `${p.name} karasuları ihlali`,
+        });
+      }
       if (army.ownerId === state.playerCountryId || watersOwnerId === state.playerCountryId) {
         const ownerName = state.countries[watersOwnerId]?.nameTR || watersOwnerId;
         const tresName = state.countries[army.ownerId]?.nameTR || army.ownerId;
@@ -3225,11 +3263,18 @@ export function applyPeaceTreaty(
       winnerC.relations[pupId] = { ...state.countries[pupId].relations[winnerId] };
       if (loserC) loserC.relations[pupId] = { ...state.countries[pupId].relations[primaryLoserId] };
 
-      for (const sp of splitProvs) {
+      for (let idx = 0; idx < splitProvs.length; idx++) {
+        const sp = splitProvs[idx];
         sp.owner = pupId;
         sp.occupiedBy = null;
         sp.occupationProgress = 0;
         sp.loyalty = 70;
+        sp.isCapital = idx === 0;
+      }
+      state.countries[pupId].population = Math.max(100000, splitProvs.reduce((s, p) => s + p.population, 0));
+      state.countries[pupId].initialProvinceCount = Math.max(1, splitProvs.length);
+      if (baseC.basePowerScore) {
+        state.countries[pupId].basePowerScore = Math.round(baseC.basePowerScore * 0.45);
       }
       splitCreatedNotice = ` ${splitName} (${pupLeaderName} yönetiminde) yeni vasal devlet olarak kuruldu!`;
     }
@@ -3243,8 +3288,10 @@ export function applyPeaceTreaty(
   }
 
   const ownedBorderCache: Record<string, number | null> = {};
-  const findNearestHomeProv = (ownerId: string, fromX: number, fromY: number): number | null => {
-    const owned = Object.values(state.provinces).filter((p) => p.owner === ownerId);
+  const findNearestHomeProv = (ownerId: string, fromX: number, fromY: number, navalOnly: boolean): number | null => {
+    const owned = Object.values(state.provinces).filter(
+      (p) => p.owner === ownerId && (!navalOnly || isCoastalWatersProvince(p))
+    );
     if (owned.length === 0) return null;
     let best: Province = owned[0];
     let bestD = Infinity;
@@ -3262,10 +3309,12 @@ export function applyPeaceTreaty(
     army.inBattleId = null;
     const curP = state.provinces[army.provinceId];
     if (!curP) continue;
-    if (!canEnterProvince(state, army.ownerId, curP)) {
+    const navalOnly = isNavalUnit(army.unitType);
+    if (!canEnterProvince(state, army.ownerId, curP) || (navalOnly && !isCoastalWatersProvince(curP))) {
+      const cacheKey = `${army.ownerId}_${curP.id}_${navalOnly ? 'sea' : 'land'}`;
       const fallbackId =
-        ownedBorderCache[`${army.ownerId}_${curP.id}`] ?? findNearestHomeProv(army.ownerId, curP.cx, curP.cy);
-      ownedBorderCache[`${army.ownerId}_${curP.id}`] = fallbackId;
+        ownedBorderCache[cacheKey] ?? findNearestHomeProv(army.ownerId, curP.cx, curP.cy, navalOnly);
+      ownedBorderCache[cacheKey] = fallbackId;
       if (fallbackId !== null) {
         army.provinceId = fallbackId;
       }
@@ -3297,6 +3346,8 @@ export function applyPeaceTreaty(
     body: `${winnerC?.nameTR || winnerId} ile barış imzalandı (${annexedCount} il devredildi).${splitCreatedNotice} Sınırlar yeniden düzenlendi ve toparlanma süreci başladı.`,
     countryId: winnerId,
   });
+
+  recomputeGlobalRanks(state);
 
   if (winnerC?.isPlayer && terms.annexProvinceIds.length > 0 && !terms.splitIntoPuppet) {
     state.pendingModals.occupationChoice = {
@@ -3500,9 +3551,21 @@ export function applyOccupationPolicy(
       },
     };
     c.relations[vasId] = { ...state.countries[vasId].relations[countryId] };
-    for (const pid of provinceIds) {
-      if (state.provinces[pid]) state.provinces[pid].owner = vasId;
+    for (let idx = 0; idx < provinceIds.length; idx++) {
+      const pr = state.provinces[provinceIds[idx]];
+      if (pr) {
+        pr.owner = vasId;
+        pr.occupiedBy = null;
+        pr.isCapital = idx === 0;
+      }
     }
+    if (firstProv) state.countries[vasId].capital = firstProv.name;
+    state.countries[vasId].population = Math.max(
+      100000,
+      provinceIds.reduce((s, pid) => s + (state.provinces[pid]?.population || 0), 0)
+    );
+    state.countries[vasId].initialProvinceCount = Math.max(1, provinceIds.length);
+    recomputeGlobalRanks(state);
   }
 
   state.pendingModals.occupationChoice = undefined;

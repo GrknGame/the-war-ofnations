@@ -477,8 +477,19 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     });
 
 
+    const realPowerBase = opts.scenarioId === '2026' ? REAL_2026_POWER_INDEX[mc.iso3] : undefined;
+    const effectiveTierRank =
+      opts.scenarioId === '2026'
+        ? get2026PowerTierRank(mc.iso3, mc.population, ownedIds.length)
+        : mc.rank;
     const startTreasury = Math.round(
-      Math.max(8500, Math.min(280000, (mc.population / 2200) * (mc.rank <= 15 ? 1.8 : 1)))
+      Math.max(
+        8500,
+        Math.min(
+          280000,
+          (realPowerBase ? realPowerBase * 24 : mc.population / 2200) * (effectiveTierRank <= 15 ? 1.35 : 1)
+        )
+      )
     );
 
     countries[mc.iso3] = {
@@ -516,15 +527,22 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       techProgress: 0,
       nextElectionDay: 365 * 5,
       ohalUntilDay: 0,
-      powerScore: Math.max(10, Math.round(mc.population / 500000 + ownedIds.length * 8)),
-      globalRank: mc.rank,
+      powerScore: realPowerBase ?? Math.max(20, Math.round((mc.population / 550000) + ownedIds.length * 10)),
+      basePowerScore: realPowerBase,
+      initialProvinceCount: Math.max(1, ownedIds.length),
+      globalRank: effectiveTierRank,
       economy: {
         treasury: startTreasury,
         secretTreasury: Math.round(startTreasury * 0.12) + secretVaultBonus,
         annualDiverted: 0,
+        secretOil: 0,
+        secretFood: 0,
+        annualDivertedOil: 0,
+        annualDivertedFood: 0,
+        diversionScandals: 0,
         debt: 0,
-        interestRate: mc.rank <= 15 ? 6.5 : 11.5,
-        inflation: mc.rank <= 15 ? 4.2 : 9.5,
+        interestRate: effectiveTierRank <= 15 ? 6.5 : 11.5,
+        inflation: effectiveTierRank <= 15 ? 4.2 : 9.5,
         taxRate: 22,
         spending: {
           military: 50,
@@ -534,15 +552,15 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           media: 30,
         },
         resources: {
-          oil: mc.rank <= 20 ? 180 : 60,
-          gold: mc.rank <= 20 ? 90 : 30,
+          oil: effectiveTierRank <= 20 ? 180 : 60,
+          gold: effectiveTierRank <= 20 ? 90 : 30,
           silver: 80,
           food: 160 + ownedIds.length * 8,
           iron: 120,
           coal: 110,
           timber: 120,
-          uranium: mc.rank <= 10 ? 25 : 4,
-          lithium: mc.rank <= 20 ? 30 : 5,
+          uranium: effectiveTierRank <= 10 ? 25 : 4,
+          lithium: effectiveTierRank <= 20 ? 30 : 5,
         },
         monthlyIncome: Math.round(startTreasury * 0.12),
         monthlyExpense: Math.round(startTreasury * 0.08),
@@ -555,7 +573,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         economistSkill: 32,
         marshalId: histGens[0]?.id || null,
         marshalSkill: 35,
-        securityChiefSkill: mc.rank <= 15 ? 48 : 28,
+        securityChiefSkill: effectiveTierRank <= 15 ? 48 : 28,
       },
       factions,
       parties,
@@ -565,6 +583,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       straitsTollMultiplier: 1.0,
       damCutoffActive: false,
       warExhaustion: 0,
+      activeEnvoyTargets: [],
+      diplomaticIncidents: [],
       warStats: {
         warsFought: 0,
         warsWon: 0,
@@ -592,7 +612,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     // Spawn starting military units (Capital + major powers get extra divisions)
     const capId = ownedIds.find((pid) => provinces[pid].isCapital) || ownedIds[0];
     if (capId !== undefined) {
-      const unitSlots = mc.rank <= 10 ? 4 : mc.rank <= 35 ? 2 : 1;
+      const unitSlots = effectiveTierRank <= 10 ? 4 : effectiveTierRank <= 35 ? 2 : 1;
       for (let u = 0; u < unitSlots; u++) {
         const targetPid = ownedIds[(u * 3) % ownedIds.length] || capId;
         const uType = u === 1 && opts.scenarioId !== '1914' ? 'armor' : u === 2 ? 'artillery' : 'infantry';
@@ -609,11 +629,11 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           moveProgress: 0,
           stance: 'defend',
           unitType: uType,
-          manpower: mc.rank <= 15 ? 16000 : 11000,
+          manpower: effectiveTierRank <= 15 ? 16000 : 11000,
           morale: 85,
           supply: 100,
           equipment: 100,
-          training: mc.rank <= 15 ? 82 : 70,
+          training: effectiveTierRank <= 15 ? 82 : 70,
           generalId: histGens[u]?.id || null,
         };
       }
@@ -634,6 +654,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     armies,
     battles: {},
     wars: {},
+    coalitions: [],
     contracts: [],
     ultimatums: [],
     intrigues: [],
@@ -792,6 +813,83 @@ function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
   }
 }
 
+const REAL_2026_POWER_INDEX: Record<string, number> = {
+  USA: 10000,
+  CHN: 9250,
+  RUS: 7750,
+  IND: 7300,
+  KOR: 6450,
+  GBR: 6320,
+  FRA: 6180,
+  JPN: 6040,
+  TUR: 5880,
+  ITA: 5520,
+  BRA: 5250,
+  DEU: 5120,
+  PAK: 4780,
+  IDN: 4620,
+  ISR: 4450,
+  IRN: 4280,
+  AUS: 4100,
+  ESP: 3960,
+  EGY: 3820,
+  UKR: 3680,
+  POL: 3520,
+  SAU: 3400,
+  VNM: 3260,
+  CAN: 3150,
+  THA: 3000,
+  DZA: 2860,
+  ARG: 2740,
+  NGA: 2620,
+  MEX: 2520,
+  GRC: 2420,
+  SWE: 2320,
+  SGP: 2260,
+  NLD: 2200,
+  NOR: 2120,
+  ARE: 2050,
+  CHE: 1980,
+  MYS: 1920,
+  PRK: 1860,
+  IRQ: 1780,
+  ZAF: 1720,
+  COL: 1660,
+  ROU: 1600,
+  AZE: 1550,
+  KAZ: 1500,
+  BEL: 1460,
+  AUT: 1420,
+  CZE: 1380,
+  FIN: 1340,
+  PHL: 1300,
+  BGD: 1260,
+  PRT: 1220,
+  CHL: 1180,
+  PER: 1140,
+  MAR: 1100,
+  HUN: 1060,
+  DNK: 1030,
+  QAT: 1000,
+  UZB: 960,
+  ETH: 890,
+  SYR: 850,
+  SRB: 820,
+  BLR: 790,
+  SVK: 750,
+  BGR: 720,
+  HRV: 690,
+};
+
+const REAL_2026_RANK_ORDER = Object.keys(REAL_2026_POWER_INDEX);
+
+function get2026PowerTierRank(iso3: string, population: number, provCount: number): number {
+  const idx = REAL_2026_RANK_ORDER.indexOf(iso3);
+  if (idx >= 0) return idx + 1;
+  const approx = Math.round((Math.log10(Math.max(50000, population)) - 4.7) * 18 + Math.min(20, provCount));
+  return Math.max(66, Math.min(195, 160 - approx));
+}
+
 export function recomputeGlobalRanks(state: GameState) {
   const list = Object.values(state.countries).filter((c) => !c.isExileMode && !c.id.startsWith('REB_'));
   const provCounts: Record<string, number> = {};
@@ -800,15 +898,42 @@ export function recomputeGlobalRanks(state: GameState) {
   }
   const armyPower: Record<string, number> = {};
   for (const a of Object.values(state.armies)) {
-    armyPower[a.ownerId] = (armyPower[a.ownerId] || 0) + a.manpower / 1000;
+    const typeMult =
+      a.unitType === 'carrier'
+        ? 2.2
+        : a.unitType === 'bomber' || a.unitType === 'air'
+        ? 1.7
+        : a.unitType === 'armor' || a.unitType === 'navy'
+        ? 1.45
+        : 1.0;
+    armyPower[a.ownerId] = (armyPower[a.ownerId] || 0) + (a.manpower / 1000) * typeMult;
   }
+
+  const isModern2026 = state.scenarioId === '2026';
 
   for (const c of list) {
     const pCount = provCounts[c.id] || 0;
+    if (pCount === 0) {
+      c.powerScore = 0;
+      continue;
+    }
     const mPow = armyPower[c.id] || 0;
-    const techPow = c.completedTechs.length * 40;
-    const econPow = Math.max(0, c.economy.treasury / 2500 + c.economy.monthlyIncome / 120);
-    c.powerScore = Math.round(pCount * 12 + mPow * 2.5 + techPow + econPow);
+    const techPow = c.completedTechs.length * 65;
+    const econPow = Math.max(0, c.economy.treasury / 2200 + c.economy.monthlyIncome / 110);
+
+    if (isModern2026) {
+      const baseIndex =
+        c.basePowerScore ??
+        REAL_2026_POWER_INDEX[c.id] ??
+        Math.round(
+          Math.max(40, (Math.log10(Math.max(50000, c.population)) - 4.7) * 180 + Math.sqrt(pCount) * 28)
+        );
+      const initProvs = Math.max(1, c.initialProvinceCount || pCount);
+      const territoryFactor = Math.max(0.28, Math.min(2.6, 0.55 + 0.45 * (pCount / initProvs)));
+      c.powerScore = Math.round(baseIndex * territoryFactor + mPow * 3.8 + techPow + econPow);
+    } else {
+      c.powerScore = Math.round(Math.sqrt(pCount) * 45 + pCount * 6 + mPow * 3.2 + techPow + econPow);
+    }
   }
 
   list.sort((a, b) => b.powerScore - a.powerScore);

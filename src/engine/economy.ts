@@ -10,6 +10,7 @@ import {
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { getCountryModifiers } from './state';
+import { adjustCharacterRelation } from './relations';
 
 export type TradableResource = Exclude<ResourceType, 'industry'>;
 
@@ -335,6 +336,8 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
     // Reset annual trackers every 12 months (on day % 360)
     if (state.day > 0 && state.day % 360 < 30) {
       country.economy.annualDiverted = 0;
+      country.economy.annualDivertedOil = 0;
+      country.economy.annualDivertedFood = 0;
       country.economy.printedMoneyThisYear = 0;
     }
   }
@@ -342,25 +345,173 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
   return news;
 }
 
+export function getPersonalDiversionCaps(c: Country): {
+  moneyCap: number;
+  oilCap: number;
+  foodCap: number;
+} {
+  const annualRevenue = Math.max(8000, (c.economy.monthlyIncome || 1500) * 12);
+  const moneyCap = Math.max(2000, Math.round(annualRevenue * 0.2));
+  const oilBase = Math.max(150, (c.economy.resources.oil || 0) + (c.economy.annualDivertedOil || 0));
+  const foodBase = Math.max(200, (c.economy.resources.food || 0) + (c.economy.annualDivertedFood || 0));
+  return {
+    moneyCap,
+    oilCap: Math.round(oilBase * 0.2),
+    foodCap: Math.round(foodBase * 0.2),
+  };
+}
+
+export function divertPersonalResource(
+  state: GameState,
+  countryId: string,
+  kind: 'money' | 'oil' | 'food',
+  amount: number,
+  forceExceed = false
+): { ok: boolean; msg: string; scandalTriggered?: boolean } {
+  const c = state.countries[countryId];
+  if (!c || c.isOppositionMode || c.isExileMode) {
+    return { ok: false, msg: 'Kişisel servete aktarım için iktidar yetkisi gerekiyor.' };
+  }
+  if (amount <= 0) return { ok: false, msg: 'Geçersiz miktar.' };
+
+  const caps = getPersonalDiversionCaps(c);
+  const currentYear = 1914 + Math.floor(state.day / 365);
+  const dateStr = formatGameDate(state);
+  let actual = 0;
+  let exceededLimit = false;
+
+  if (kind === 'money') {
+    const remaining = Math.max(0, caps.moneyCap - c.economy.annualDiverted);
+    if (!forceExceed && remaining <= 0) {
+      return {
+        ok: false,
+        msg: `Yıllık %20 güvenli aktarım sınırına ulaşıldı (${caps.moneyCap.toLocaleString('tr-TR')} ${c.currencyCode}). Sınırı aşarsanız yolsuzluk skandalı patlak verir!`,
+      };
+    }
+    actual = forceExceed
+      ? Math.min(amount, Math.max(0, c.economy.treasury))
+      : Math.min(amount, remaining, Math.max(0, c.economy.treasury));
+    if (actual <= 0) return { ok: false, msg: 'Ulusal hazinede yeterli nakit yok.' };
+    c.economy.treasury -= actual;
+    c.economy.secretTreasury += actual;
+    c.economy.annualDiverted += actual;
+    exceededLimit = c.economy.annualDiverted > caps.moneyCap;
+  } else if (kind === 'oil') {
+    const used = c.economy.annualDivertedOil || 0;
+    const remaining = Math.max(0, caps.oilCap - used);
+    if (!forceExceed && remaining <= 0) {
+      return {
+        ok: false,
+        msg: `Yıllık %20 petrol aktarım sınırına ulaşıldı (${caps.oilCap} varil). Sınırı aşarsanız skandal çıkar!`,
+      };
+    }
+    actual = forceExceed
+      ? Math.min(amount, Math.max(0, c.economy.resources.oil))
+      : Math.min(amount, remaining, Math.max(0, c.economy.resources.oil));
+    if (actual <= 0) return { ok: false, msg: 'Ulusal stokta yeterli petrol yok.' };
+    c.economy.resources.oil -= actual;
+    c.economy.secretOil = (c.economy.secretOil || 0) + actual;
+    c.economy.annualDivertedOil = used + actual;
+    exceededLimit = c.economy.annualDivertedOil > caps.oilCap;
+  } else {
+    const used = c.economy.annualDivertedFood || 0;
+    const remaining = Math.max(0, caps.foodCap - used);
+    if (!forceExceed && remaining <= 0) {
+      return {
+        ok: false,
+        msg: `Yıllık %20 gıda aktarım sınırına ulaşıldı (${caps.foodCap} ton). Sınırı aşarsanız halk tepki gösterir!`,
+      };
+    }
+    actual = forceExceed
+      ? Math.min(amount, Math.max(0, c.economy.resources.food))
+      : Math.min(amount, remaining, Math.max(0, c.economy.resources.food));
+    if (actual <= 0) return { ok: false, msg: 'Ulusal stokta yeterli gıda yok.' };
+    c.economy.resources.food -= actual;
+    c.economy.secretFood = (c.economy.secretFood || 0) + actual;
+    c.economy.annualDivertedFood = used + actual;
+    exceededLimit = c.economy.annualDivertedFood > caps.foodCap;
+  }
+
+  c.legitimacy = Math.max(0, c.legitimacy - 1.2);
+
+  if (exceededLimit) {
+    c.economy.diversionScandals = (c.economy.diversionScandals || 0) + 1;
+    c.legitimacy = Math.max(0, c.legitimacy - 12);
+    c.stability = Math.max(0, c.stability - 8);
+    c.unrest = Math.min(100, c.unrest + 12);
+    for (const fac of c.factions) {
+      if (!fac.isPlayerControlled) {
+        fac.loyalty = Math.max(0, fac.loyalty - 10);
+      }
+    }
+    const leader = state.characters[c.leaderId];
+    for (const ch of Object.values(state.characters)) {
+      if (ch.countryId === countryId && ch.isAlive && ch.id !== c.leaderId) {
+        ch.opinionOfLeader = Math.max(-100, ch.opinionOfLeader - 12);
+        if (leader) {
+          adjustCharacterRelation(leader, ch, -10, 'Kişisel Servet Yolsuzluğu Skandalı', currentYear + 4);
+        }
+      }
+    }
+    const labelMap = { money: `${actual.toLocaleString('tr-TR')} ${c.currencyCode}`, oil: `${actual} Petrol`, food: `${actual} Gıda` };
+    state.news.unshift({
+      id: `n_scandal_${state.day}_${Math.floor(Math.random() * 999)}`,
+      day: state.day,
+      dateStr,
+      category: 'politics',
+      isHeadline: true,
+      title: `SKANDAL: ${c.nameTR} Liderinin Kişisel Servet Aktarımı Basına Sızdı!`,
+      body: `${leader?.name || 'Lider'}, yıllık %20 yasal sınırı aşarak devlet kaynaklarından ${labelMap[kind]} tutarını şahsi servetine geçirdi. Halk sokaklara döküldü, muhalefet ve örgütler sert tepki gösterdi (-12 Meşruiyet, +12 Huzursuzluk).`,
+      countryId,
+    });
+    return {
+      ok: true,
+      scandalTriggered: true,
+      msg: `SKANDAL PATLADI! %20 sınırı aşıldığı için ${labelMap[kind]} aktarımı basına sızdı (-12 Meşruiyet, +12 Huzursuzluk).`,
+    };
+  }
+
+  const unitLabel = kind === 'money' ? c.currencyCode : kind === 'oil' ? 'Petrol' : 'Gıda';
+  return { ok: true, msg: `${actual.toLocaleString('tr-TR')} ${unitLabel} kişisel servete aktarıldı.` };
+}
+
+export function injectPersonalResourceToState(
+  state: GameState,
+  countryId: string,
+  kind: 'money' | 'oil' | 'food',
+  amount: number
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (kind === 'money') {
+    const actual = Math.min(amount, Math.max(0, c.economy.secretTreasury));
+    if (actual <= 0) return { ok: false, msg: 'Kişisel kasada yeterli nakit yok.' };
+    c.economy.secretTreasury -= actual;
+    c.economy.treasury += actual;
+    c.legitimacy = Math.min(100, c.legitimacy + 2);
+    return { ok: true, msg: `Kişisel servetten devlet hazinesine +${actual.toLocaleString('tr-TR')} ${c.currencyCode} bağışlandı.` };
+  }
+  if (kind === 'oil') {
+    const actual = Math.min(amount, Math.max(0, c.economy.secretOil || 0));
+    if (actual <= 0) return { ok: false, msg: 'Kişisel stokta petrol yok.' };
+    c.economy.secretOil = (c.economy.secretOil || 0) - actual;
+    c.economy.resources.oil += actual;
+    return { ok: true, msg: `Kişisel stoktan devlet depolarına +${actual} Petrol aktarıldı.` };
+  }
+  const actual = Math.min(amount, Math.max(0, c.economy.secretFood || 0));
+  if (actual <= 0) return { ok: false, msg: 'Kişisel stokta gıda yok.' };
+  c.economy.secretFood = (c.economy.secretFood || 0) - actual;
+  c.economy.resources.food += actual;
+  c.stability = Math.min(100, c.stability + 1.5);
+  return { ok: true, msg: `Kişisel stoktan halka +${actual} Gıda dağıtıldı (+1.5 Refah).` };
+}
+
 export function divertToSecretTreasury(
   state: GameState,
   countryId: string,
   amount: number
 ): { ok: boolean; msg: string } {
-  const c = state.countries[countryId];
-  if (!c || c.isOppositionMode || c.isExileMode) return { ok: false, msg: 'İktidar yetkisi gerekiyor.' };
-  const annualRevenue = Math.max(5000, (c.economy.monthlyIncome || 1500) * 12);
-  const annualCap = Math.round(annualRevenue * 0.2);
-  const remaining = Math.max(0, annualCap - c.economy.annualDiverted);
-  const actual = Math.min(amount, remaining, Math.max(0, c.economy.treasury));
-  if (actual <= 0) {
-    return { ok: false, msg: `Yıllık %20 gizli kasa aktarım sınırına ulaşıldı (${annualCap.toLocaleString()}).` };
-  }
-  c.economy.treasury -= actual;
-  c.economy.secretTreasury += actual;
-  c.economy.annualDiverted += actual;
-  c.legitimacy = Math.max(0, c.legitimacy - 1.5);
-  return { ok: true, msg: `${actual.toLocaleString()} ${c.currencyCode} gizli kasaya aktarıldı.` };
+  return divertPersonalResource(state, countryId, 'money', amount, false);
 }
 
 export function printUnbackedMoney(state: GameState, countryId: string, amount: number): { ok: boolean; msg: string } {
@@ -407,6 +558,9 @@ export function constructBuilding(
   const bDef = BUILDINGS.find((b) => b.id === buildingType);
   if (!c || !p || !bDef || p.owner !== countryId) return { ok: false, msg: 'Geçersiz şehir veya bina.' };
   if (c.isOppositionMode) return { ok: false, msg: 'Muhalefette inşaat yapılamaz.' };
+  if (buildingType === 'port' && p.terrain !== 'coastal' && !p.strait) {
+    return { ok: false, msg: 'Liman sadece kıyı veya boğaz illerine inşa edilebilir.' };
+  }
   if (bDef.dictatorOnly && !['military_dict', 'absolute_monarchy', 'one_party'].includes(c.government)) {
     return { ok: false, msg: 'Bu yapı sadece diktatörlük veya mutlak monarşide inşa edilebilir.' };
   }
@@ -438,6 +592,29 @@ export function createTradeContract(
   if (!seller || !buyer) return { ok: false, msg: 'Ülke bulunamadı.' };
   if (!isBlackMarket && (seller.relations[toId]?.atWar || seller.relations[toId]?.embargo)) {
     return { ok: false, msg: 'Savaşta veya ambargoda normal ticaret yapılamaz (Kaçakçılık kullanın).' };
+  }
+  if (!isBlackMarket) {
+    const partner = seller.isPlayer ? buyer : seller;
+    const actor = seller.isPlayer ? seller : buyer;
+    if (!partner.isPlayer) {
+      const relScore = partner.relations[actor.id]?.score ?? 0;
+      const incPenalty = (partner.diplomaticIncidents || [])
+        .filter((i) => i.actorId === actor.id && state.day - i.day < 365)
+        .reduce((s, i) => s + i.penalty, 0);
+      const effective = relScore - incPenalty * 0.8 + (partner.religionId === actor.religionId ? 5 : 0);
+      if (effective < -15) {
+        return {
+          ok: false,
+          msg: `${partner.nameTR} ticaret teklifini reddetti (İlişki: ${Math.round(relScore)}${incPenalty > 0 ? ', son gerginlikler nedeniyle güvensizlik' : ''}).`,
+        };
+      }
+      if (seller.economy.resources[resource] < amountPerMonth * 1.1 && Math.random() < 0.45) {
+        return {
+          ok: false,
+          msg: `${seller.nameTR} kendi stok açığı nedeniyle bu kaynağın ihracat sözleşmesini reddetti.`,
+        };
+      }
+    }
   }
   if (isBlackMarket) {
     const hasSmuggleHub = Object.values(state.provinces).some(

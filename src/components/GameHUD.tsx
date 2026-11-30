@@ -49,8 +49,10 @@ import {
   computeMonthlyBudget,
   constructBuilding,
   createTradeContract,
-  divertToSecretTreasury,
+  divertPersonalResource,
   generateAdvisorReport,
+  getPersonalDiversionCaps,
+  injectPersonalResourceToState,
   printUnbackedMoney,
   repayDebt,
   takeLoan,
@@ -85,9 +87,7 @@ import {
   getProvinceWeather,
   getUsedNavalTransportLoad,
   isAirTransportUnit,
-  isAirUnit,
   isCoastalWatersProvince,
-  isNavalUnit,
   mergeArmiesInProvince,
   mergeSelectedArmies,
   orderArmyMove,
@@ -99,9 +99,20 @@ import {
 } from '../engine/military';
 import {
   attemptForeignCoup,
+  createCoalition,
+  inviteToCoalition,
+  joinCoalition,
+  launchCoalitionWar,
+  leaveCoalition,
   sendDiplomaticEnvoy,
   sendUltimatum,
+  toggleRelationImprovement,
 } from '../engine/diplomacy';
+import {
+  computeCharacterRelation,
+  initiateCharacterAffairIntrigue,
+  performCharacterDiplomacyAction,
+} from '../engine/relations';
 import { haveSecretAffair, launchIntriguePlot } from '../engine/intrigue';
 import { arrangeMarriage, haveChild } from '../engine/dynasty';
 import { BUILDINGS, CIVILIZATIONS, GOVERNMENTS, RELIGIONS, RESEARCH_TREE } from '../data/factionsAndLore';
@@ -215,7 +226,7 @@ const TUTORIAL_STEPS = [
   '2/18 Sağ üstten oyun hızını (10sn / 5sn / 1sn) yönetebilir veya Space ile duraklatabilirsiniz.',
   '3/18 Haritada istediğiniz bir ile tıklayarak nüfus, kaynak, sadakat ve bina detaylarını inceleyin.',
   '4/18 Ekonomi (E): Vergi oranını ve 5 bütçe harcama kalemini buradan yönetin.',
-  '5/18 Gizli Kasa: Yıllık gelirin %20’sine kadar gizli kasaya aktararak darbe veya iç savaş sigortası oluşturun.',
+  '5/18 Kişisel Servet: Kişi sekmesinden yıllık %20 sınırıyla para, petrol ve gıda aktarabilir; sınırı aşarsanız skandal çıkar.',
   '6/18 Danışmana Sor: Ekonomi sekmesinde tek tıkla bütçe iyileştirme tavsiyeleri alabilirsiniz.',
   '7/18 Siyaset & Örgütler (H): 4 iç örgütü rüşvet/bakanlıkla memnun edin veya Temiz Eller ile tasfiye edin.',
   '8/18 İhanet Alarmı: Örgüt sadakati %40 altına düşerse 30 gün içinde müdahale etmelisiniz.',
@@ -223,11 +234,11 @@ const TUTORIAL_STEPS = [
   '10/18 Seçimler & Muhalefet: Seçimi kaybederseniz Darbe, İç Savaş veya 5 Yıl Bekleme seçebilirsiniz.',
   '11/18 Ordu & Seferberlik (Q): Piyade, Zırhlı, Topçu, Donanma veya SİHA filoları kurun.',
   '12/18 İkmal & Kuşatma: Ordularınızın başkent veya liman bağlantısı kesilirse güç kaybeder.',
-  '13/18 Diplomasi (D): Elçi gönderin, ittifak kurun veya 30 günlük ültimatom çekin.',
+  '13/18 Diplomasi (D): İlişki geliştirmeyi başlatın, ittifak/koalisyon kurun veya ültimatom çekin.',
   '14/18 Dış Darbe & Kukla Rejim: İlk 15 süper güçte darbe zordur; başarılı olursanız ülkeyi bölüp kukla kurun.',
   '15/18 Boğazlar & Su Savaşları: Boğazlardan geçiş ücreti alın, baraj kapaklarıyla komşunuzu susuz bırakın.',
   '16/18 İnşaat & Asimilasyon (S): 12 farklı bina kurun, fethedilen şehirleri asimile edin.',
-  '17/18 Araştırma (R) & Hanedan: Bilimle lider puanlarınızı 100’e çıkarın, evlenin ve varis yetiştirin.',
+  '17/18 Araştırma (R) & Kişi: Bilimle lider puanlarınızı geliştirin, evlenin, varis yetiştirin ve kişisel ilişkiler kurun.',
   '18/18 İstihbarat & Entrika: Karalama, suikast veya gizli aşklarla siyaseti şekillendirin. İyi seferler!',
 ];
 
@@ -323,6 +334,8 @@ export const GameHUD: React.FC<Props> = ({
   const [chatInput, setChatInput] = useState('');
   const [dipSearch, setDipSearch] = useState('');
   const [recruitBranch, setRecruitBranch] = useState<'land' | 'air' | 'navy'>('land');
+  const [coalitionNameInput, setCoalitionNameInput] = useState('');
+  const [personalRelCountryId, setPersonalRelCountryId] = useState('USA');
 
   // Sect / Organization creation & leader assignment state
   const [showFactionCreator, setShowFactionCreator] = useState(false);
@@ -685,9 +698,9 @@ export const GameHUD: React.FC<Props> = ({
       )}
 
       {/* MIDDLE AREA: Left Rail + Drawer + Right Province Inspector */}
-      <div className="flex-1 flex justify-between items-start px-3 py-3 overflow-hidden">
+      <div className="flex-1 min-h-0 flex justify-between items-stretch gap-3 px-3 py-3 overflow-hidden">
         {/* Left Command Rail + Active Drawer */}
-        <div className="pointer-events-auto flex items-start gap-2 max-h-[75vh]">
+        <div className="pointer-events-auto flex items-start gap-2 h-full min-h-0">
           <nav className="bg-slate-950/95 border border-slate-800 rounded-lg p-1.5 flex flex-col gap-1">
             {[
               { id: 'economy', icon: Coins, label: 'Ekonomi (E)' },
@@ -696,7 +709,7 @@ export const GameHUD: React.FC<Props> = ({
               { id: 'diplomacy', icon: Globe, label: 'Diplomasi (D)' },
               { id: 'construction', icon: Hammer, label: 'İnşaat (S)' },
               { id: 'research', icon: FlaskConical, label: 'Bilim (R)' },
-              { id: 'dynasty', icon: Crown, label: 'Hanedan' },
+              { id: 'dynasty', icon: Crown, label: 'Kişi' },
               { id: 'intrigue', icon: EyeOff, label: 'Entrika' },
             ].map((item) => {
               const Icon = item.icon;
@@ -746,7 +759,7 @@ export const GameHUD: React.FC<Props> = ({
 
           {/* Active Management Drawer */}
           {activeTab && (
-            <aside className="w-[380px] max-w-[85vw] max-h-[72vh] overflow-y-auto bg-slate-950/95 border border-slate-800 rounded-lg p-4 space-y-3 text-xs shadow-2xl">
+            <aside className="w-[380px] max-w-[85vw] max-h-full overflow-y-auto bg-slate-950/95 border border-slate-800 rounded-lg p-4 space-y-3 text-xs shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider">
                   {activeTab === 'economy' && 'Ekonomi & Hazine'}
@@ -755,7 +768,7 @@ export const GameHUD: React.FC<Props> = ({
                   {activeTab === 'diplomacy' && 'Dışişleri, Boğazlar & Su Savaşları'}
                   {activeTab === 'construction' && 'Şehir İnşaat & Dönüşüm'}
                   {activeTab === 'research' && 'Bilim & Lider Gelişimi'}
-                  {activeTab === 'dynasty' && 'Hanedan, Evlilik & Varisler'}
+                  {activeTab === 'dynasty' && 'Kişi, Evlilik & Varisler'}
                   {activeTab === 'intrigue' && 'İstihbarat & Gizli Operasyonlar'}
                 </h3>
                 <button onClick={() => onSetTab(null)} className="text-slate-400 hover:text-white">
@@ -853,19 +866,16 @@ export const GameHUD: React.FC<Props> = ({
                     ))}
                   </div>
 
-                  {/* Treasury Actions */}
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
-                    <button onClick={() => mutate((d) => divertToSecretTreasury(d, playerC.id, 3000).msg)} className="p-2 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/25">
-                      Gizli Kasaya Aktar (+3.000)
-                    </button>
+                  {/* Treasury Actions (Personal Wealth Diversion moved to Kişi tab) */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px]">
                     <button onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 12000).msg)} className="p-2 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 hover:bg-rose-500/25">
-                      Para Bas (+12.000 / Enflasyon!)
+                      Para Bas (+12K)
                     </button>
                     <button onClick={() => mutate((d) => { takeLoan(d, playerC.id, 10000); return '10.000 Dış Borç Alındı.'; })} className="p-2 rounded bg-slate-900 border border-slate-700 hover:bg-slate-800">
-                      Kredi Çek (+10.000)
+                      Kredi (+10K)
                     </button>
                     <button onClick={() => mutate((d) => { repayDebt(d, playerC.id, 10000); return 'Borç Ödemesi Yapıldı.'; })} className="p-2 rounded bg-slate-900 border border-slate-700 hover:bg-slate-800">
-                      Borç Öde (10.000)
+                      Borç Öde (10K)
                     </button>
                   </div>
 
@@ -1231,7 +1241,7 @@ export const GameHUD: React.FC<Props> = ({
                             </span>
                           </div>
 
-                          {(f.leaderName || f.isPlayerControlled) && (
+                          {(f.leaderName || f.isPlayerControlled || f.sponsorCountryId) && (
                             <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-1.5">
                               <span>
                                 Lider: <span className="text-slate-200 font-medium">{f.leaderName || 'Belirtilmedi'}</span>
@@ -1240,6 +1250,11 @@ export const GameHUD: React.FC<Props> = ({
                               <span>{facCiv?.nameTR || f.civilizationId || playerC.civilizationId}</span>
                               <span>·</span>
                               <span>{facRel?.nameTR || f.religionId || playerC.religionId}</span>
+                              {f.sponsorCountryId && f.sponsorCountryId !== playerC.id && (
+                                <span className="text-rose-400 font-semibold">
+                                  · Dış Destekli ({state.countries[f.sponsorCountryId]?.nameTR || f.sponsorCountryId})
+                                </span>
+                              )}
                             </div>
                           )}
 
@@ -1807,7 +1822,7 @@ export const GameHUD: React.FC<Props> = ({
                               type="button"
                               onClick={() =>
                                 mutate((d) =>
-                                  assignAirTransportToArmy(d, playerC.id, freeAirTransports[0].id, selectedLandArmy.id)
+                                  assignAirTransportToArmy(d, playerC.id, freeAirTransports[0].id, selectedLandArmy.id).msg
                                 )
                               }
                               className="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold whitespace-nowrap shrink-0"
@@ -2053,7 +2068,21 @@ export const GameHUD: React.FC<Props> = ({
                           </div>
                         )}
                         <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                          <button onClick={() => mutate((d) => sendDiplomaticEnvoy(d, playerC.id, targetC.id, 'improve').msg)} className="p-1.5 rounded bg-slate-800 hover:bg-slate-700">Elçi Gönder (+İlişki)</button>
+                          {(() => {
+                            const isImproving = Boolean(playerC.activeEnvoyTargets?.includes(targetC.id));
+                            return (
+                              <button
+                                onClick={() => mutate((d) => toggleRelationImprovement(d, playerC.id, targetC.id).msg)}
+                                className={`p-1.5 rounded font-medium ${
+                                  isImproving
+                                    ? 'bg-emerald-700/80 hover:bg-emerald-600 text-white border border-emerald-400/50'
+                                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                }`}
+                              >
+                                {isImproving ? 'İlişki Geliştirme Aktif (Durdur)' : 'İlişki Geliştirmeyi Başlat'}
+                              </button>
+                            );
+                          })()}
                           <button onClick={() => mutate((d) => sendDiplomaticEnvoy(d, playerC.id, targetC.id, 'nap').msg)} className="p-1.5 rounded bg-slate-800 hover:bg-slate-700">Saldırmazlık Paktı</button>
                           <button onClick={() => mutate((d) => sendDiplomaticEnvoy(d, playerC.id, targetC.id, 'alliance').msg)} className="p-1.5 rounded bg-emerald-800/60 hover:bg-emerald-700">Askeri İttifak</button>
                           <button onClick={() => mutate((d) => sendDiplomaticEnvoy(d, playerC.id, targetC.id, 'military_access').msg)} className="p-1.5 rounded bg-slate-800 hover:bg-slate-700">Askeri Geçiş İzni</button>
@@ -2095,6 +2124,112 @@ export const GameHUD: React.FC<Props> = ({
                       </div>
                     );
                   })()}
+
+                  {/* Coalitions Management */}
+                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-amber-300">Koalisyonlar ({(state.coalitions || []).length})</span>
+                      {targetC && (
+                        <span className="text-[10px] text-slate-400 truncate">Hedef: {targetC.nameTR}</span>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        value={coalitionNameInput}
+                        onChange={(e) => setCoalitionNameInput(e.target.value)}
+                        placeholder={targetC ? `${targetC.nameTR} Karşıtı Koalisyon` : 'Koalisyon Adı'}
+                        className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!targetC}
+                        onClick={() =>
+                          targetC &&
+                          mutate((d) => {
+                            const res = createCoalition(d, playerC.id, coalitionNameInput, targetC.id);
+                            if (res.ok) setCoalitionNameInput('');
+                            return res.msg;
+                          })
+                        }
+                        className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                      >
+                        Koalisyon Kur
+                      </button>
+                    </div>
+
+                    {(state.coalitions || []).length === 0 ? (
+                      <div className="text-[10px] text-slate-500">
+                        Henüz aktif koalisyon yok. Seçili hedef devlete karşı koalisyon kurup müttefik davet edebilirsiniz.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {(state.coalitions || []).map((coal) => {
+                          const isMember = coal.memberIds.includes(playerC.id);
+                          const isLeader = coal.leaderCountryId === playerC.id;
+                          const targetCoalC = state.countries[coal.targetCountryId];
+                          const canInvite =
+                            isMember &&
+                            targetC &&
+                            targetC.id !== coal.targetCountryId &&
+                            !coal.memberIds.includes(targetC.id);
+                          return (
+                            <div key={coal.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1.5 text-[11px]">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-100 truncate">{coal.name}</div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    Hedef: <span className="text-rose-300">{targetCoalC?.nameTR || coal.targetCountryId}</span> · {coal.memberIds.length} Üye
+                                  </div>
+                                </div>
+                                <span className="text-[10px] text-amber-300 font-mono-num whitespace-nowrap shrink-0">
+                                  {coal.memberIds.slice(0, 3).map((m) => state.countries[m]?.iso2 || m).join(', ')}
+                                  {coal.memberIds.length > 3 ? ` +${coal.memberIds.length - 3}` : ''}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1 text-[10px]">
+                                {!isMember && coal.targetCountryId !== playerC.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => joinCoalition(d, playerC.id, coal.id).msg)}
+                                    className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold whitespace-nowrap shrink-0"
+                                  >
+                                    Katıl
+                                  </button>
+                                )}
+                                {canInvite && targetC && (
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => inviteToCoalition(d, playerC.id, targetC.id, coal.id).msg)}
+                                    className="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold whitespace-nowrap shrink-0"
+                                  >
+                                    {targetC.nameTR} Davet Et
+                                  </button>
+                                )}
+                                {isLeader && (
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => launchCoalitionWar(d, playerC.id, coal.id).msg)}
+                                    className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-semibold whitespace-nowrap shrink-0"
+                                  >
+                                    Koalisyon Savaşı Başlat
+                                  </button>
+                                )}
+                                {isMember && (
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => leaveCoalition(d, playerC.id, coal.id).msg)}
+                                    className="ml-auto px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 whitespace-nowrap shrink-0"
+                                  >
+                                    Ayrıl
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Straits & Water Wars */}
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
@@ -2195,57 +2330,260 @@ export const GameHUD: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* DYNASTY TAB */}
-              {activeTab === 'dynasty' && (
-                <div className="space-y-3">
-                  {leader && (
-                    <div className="p-3 rounded bg-slate-900 border border-slate-800 flex items-center gap-3">
-                      <PortraitAvatar character={leader} size={60} />
-                      <div>
-                        <div className="font-semibold text-amber-300">{leader.name} ({leader.age} yaş)</div>
-                        <div className="text-[11px] text-slate-400 font-mono-num">
-                          Yön {leader.stats.management} · İda {leader.stats.admin} · Ask {leader.stats.military} · Fin {leader.stats.finance} · Dip {leader.stats.diplomacy} · Kur {leader.stats.intrigue}
+              {/* PERSON / KİŞİ, EVLİLİK & VARİSLER TAB */}
+              {activeTab === 'dynasty' && (() => {
+                const caps = getPersonalDiversionCaps(playerC);
+                const relTargetCountry = state.countries[personalRelCountryId] || targetC || playerC;
+                const relTargetLeader = relTargetCountry ? state.characters[relTargetCountry.leaderId] : null;
+                const personPool: Array<{ char: NonNullable<typeof leader>; roleLabel: string }> = [];
+                const seenCharIds = new Set<string>();
+                const pushChar = (ch: typeof leader | undefined | null, roleLabel: string) => {
+                  if (!ch || !ch.isAlive || ch.id === leader?.id || seenCharIds.has(ch.id)) return;
+                  seenCharIds.add(ch.id);
+                  personPool.push({ char: ch, roleLabel });
+                };
+                if (relTargetLeader) {
+                  pushChar(relTargetLeader, relTargetCountry.id === playerC.id ? 'Lider' : 'Devlet Başkanı');
+                  if (relTargetLeader.spouseId) pushChar(state.characters[relTargetLeader.spouseId], 'Lider Eşi');
+                  for (const cid of relTargetLeader.childrenIds || []) {
+                    pushChar(state.characters[cid], 'Liderin Çocuğu');
+                  }
+                }
+                for (const ch of Object.values(state.characters)) {
+                  if (ch.countryId === relTargetCountry.id) {
+                    const isFacLeader = relTargetCountry.factions.some((f) => f.leaderCharId === ch.id);
+                    const rLbl = isFacLeader
+                      ? 'Örgüt Lideri'
+                      : ch.role === 'spouse'
+                      ? 'Eş'
+                      : ch.role === 'heir'
+                      ? 'Varis'
+                      : ch.role === 'general'
+                      ? 'General'
+                      : ch.role === 'marshal'
+                      ? 'Mareşal'
+                      : 'Akraba / Elit';
+                    pushChar(ch, rLbl);
+                  }
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {leader && (
+                      <div className="p-3 rounded bg-slate-900 border border-slate-800 flex items-center gap-3">
+                        <PortraitAvatar character={leader} size={60} />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-amber-300 truncate">{leader.name} ({leader.age} yaş)</div>
+                          <div className="text-[11px] text-slate-400 font-mono-num">
+                            Yön {leader.stats.management} · İda {leader.stats.admin} · Ask {leader.stats.military} · Fin {leader.stats.finance} · Dip {leader.stats.diplomacy} · Kur {leader.stats.intrigue}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {!leader?.spouseId && (
-                    <div className="space-y-1.5">
-                      <div className="font-semibold text-slate-300">Evlilik Seçenekleri</div>
-                      <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'faction').msg)} className="w-full py-1.5 rounded bg-slate-800 hover:bg-slate-700">Örgüt Lideri Ailesiyle Evlen (+35 Sadakat)</button>
-                      <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'oligarch').msg)} className="w-full py-1.5 rounded bg-slate-800 hover:bg-slate-700">Medya & Finans Oligarkıyla Evlen (+25.000 Gizli Kasa)</button>
-                      <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'foreign', targetCountryId).msg)} className="w-full py-1.5 rounded bg-blue-800/60 hover:bg-blue-700">Yabancı Hanedanla Evlen (+45 İlişki)</button>
-                    </div>
-                  )}
-
-                  {leader?.spouseId && (
-                    <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                      <div className="font-semibold text-slate-300">Çocuk & Varis Yetiştir (Max 4)</div>
-                      <input value={childName} onChange={(e) => setChildName(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" />
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <select value={childGender} onChange={(e) => setChildGender(e.target.value as 'male' | 'female')} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
-                          <option value="male">Erkek</option>
-                          <option value="female">Kadın</option>
-                        </select>
-                        <select value={childEdu} onChange={(e) => setChildEdu(e.target.value as typeof childEdu)} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
-                          <option value="military">Askeri Akademi</option>
-                          <option value="economics">Ekonomi</option>
-                          <option value="religious">Din & Diplomasi</option>
-                          <option value="spoiled">Şımarık</option>
-                        </select>
+                    {/* Personal Wealth & Resource Diversion (Money / Oil / Food with 20% threshold) */}
+                    <div className="p-2.5 rounded bg-slate-900 border border-amber-500/35 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-amber-300">Kişisel Servet & Kaynak Aktarımı</span>
+                        <span className="text-[10px] text-slate-400 font-mono-num">Güvenli Sınır: %20/yıl</span>
                       </div>
-                      <button onClick={() => mutate((d) => haveChild(d, playerC.id, childName, childGender, childEdu).msg)} className="w-full py-1.5 rounded bg-emerald-600 text-white font-semibold">
-                        Çocuk Sahibi Ol
-                      </button>
-                    </div>
-                  )}
+                      <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono-num">
+                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Kişisel Para</div>
+                          <div className="text-amber-300 font-bold">{playerC.economy.secretTreasury.toLocaleString('tr-TR')}</div>
+                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDiverted}/{caps.moneyCap}</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Kişisel Petrol</div>
+                          <div className="text-sky-300 font-bold">{(playerC.economy.secretOil || 0).toLocaleString('tr-TR')}</div>
+                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDivertedOil || 0}/{caps.oilCap}</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Kişisel Gıda</div>
+                          <div className="text-emerald-300 font-bold">{(playerC.economy.secretFood || 0).toLocaleString('tr-TR')}</div>
+                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDivertedFood || 0}/{caps.foodCap}</div>
+                        </div>
+                      </div>
 
-                  <button onClick={() => onOpenFamilyTree(playerC.id)} className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold">
-                    Görsel Soy Ağacını Aç
-                  </button>
-                </div>
-              )}
+                      <div className="space-y-1.5 text-[10px]">
+                        {([
+                          { key: 'money', label: 'Para (+2.500)', amt: 2500 },
+                          { key: 'oil', label: 'Petrol (+15)', amt: 15 },
+                          { key: 'food', label: 'Gıda (+15)', amt: 15 },
+                        ] as const).map((item) => (
+                          <div key={item.key} className="grid grid-cols-3 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, false).msg)}
+                              className="py-1 px-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-medium whitespace-nowrap shrink-0"
+                            >
+                              {item.label}
+                            </button>
+                            <button
+                              type="button"
+                              title="%20 yıllık sınırı aşarsanız yolsuzluk skandalı basına yansır!"
+                              onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, true).msg)}
+                              className="py-1 px-1.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-200 font-medium whitespace-nowrap shrink-0"
+                            >
+                              Sınırı Aş!
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => injectPersonalResourceToState(d, playerC.id, item.key, item.amt).msg)}
+                              className="py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
+                            >
+                              Devlete Ver
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        %20 sınırını aşan aktarımlar gazetelere manşet olur; halk meşruiyeti ve kişi ilişkileri düşer.
+                      </div>
+                    </div>
+
+                    {/* Mutual Character-to-Character Relations (Foreign Leaders, Spouses, Children & Domestic Elites) */}
+                    <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sky-300">Kişilerarası İlişkiler (Eş, Çocuk, Lider)</span>
+                      </div>
+                      <select
+                        value={relTargetCountry.id}
+                        onChange={(e) => setPersonalRelCountryId(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+                      >
+                        <option value={playerC.id}>Kendi Ülkem — {playerC.nameTR}</option>
+                        {foreignTargetCountries.slice(0, 60).map((fc) => (
+                          <option key={fc.id} value={fc.id}>
+                            #{fc.globalRank} {fc.nameTR} (Lider, Eş & Çocukları)
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                        {personPool.length === 0 ? (
+                          <div className="text-[10px] text-slate-500">Bu ülkede etkileşim kurulabilecek kayıtlı kişi bulunamadı.</div>
+                        ) : (
+                          personPool.slice(0, 12).map(({ char: ch, roleLabel }) => {
+                            const score = leader ? computeCharacterRelation(state, leader, ch).total : 0;
+                            const isAffairPartner = Boolean(leader?.affairPartnerIds?.includes(ch.id));
+                            const canSecretAffair = Boolean(
+                              leader &&
+                                ch.countryId !== playerC.id &&
+                                ch.id !== relTargetCountry.leaderId &&
+                                ch.age >= 18 &&
+                                ch.isAlive
+                            );
+                            return (
+                              <div key={ch.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <PortraitAvatar character={ch} size={28} />
+                                    <div className="min-w-0">
+                                      <div className="text-[11px] font-semibold text-slate-100 truncate">{ch.name}</div>
+                                      <div className="text-[10px] text-slate-400 truncate">
+                                        {roleLabel} · {ch.age} yaş
+                                        {ch.isIllegitimate ? ' · Gayriresmi' : ''}
+                                        {ch.isSecret ? ' · Gizli' : ''}
+                                        {isAffairPartner ? ' · Gizli İlişki Aktif' : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`font-mono-num text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                                      score >= 25 ? 'text-emerald-400' : score <= -25 ? 'text-rose-400' : 'text-amber-300'
+                                    }`}
+                                  >
+                                    {score > 0 ? `+${score}` : score}
+                                  </span>
+                                </div>
+                                {leader && (
+                                  <div className="space-y-1 text-[10px]">
+                                    <div className="grid grid-cols-4 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => performCharacterDiplomacyAction(d, playerC.id, leader.id, ch.id, 'gift').msg)}
+                                        className="py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 whitespace-nowrap shrink-0"
+                                      >
+                                        Hediye
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => performCharacterDiplomacyAction(d, playerC.id, leader.id, ch.id, 'talk').msg)}
+                                        className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
+                                      >
+                                        Görüş
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => performCharacterDiplomacyAction(d, playerC.id, leader.id, ch.id, 'bond').msg)}
+                                        className="py-1 rounded bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 whitespace-nowrap shrink-0"
+                                      >
+                                        Yakınlaş
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => performCharacterDiplomacyAction(d, playerC.id, leader.id, ch.id, 'pressure').msg)}
+                                        className="py-1 rounded bg-rose-900/50 hover:bg-rose-800 text-rose-200 whitespace-nowrap shrink-0"
+                                      >
+                                        Baskı
+                                      </button>
+                                    </div>
+                                    {canSecretAffair && (
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => initiateCharacterAffairIntrigue(d, playerC.id, leader.id, ch.id).msg)}
+                                        className="w-full py-1 rounded bg-purple-950/80 hover:bg-purple-900 border border-purple-500/40 text-purple-200 font-medium whitespace-nowrap shrink-0"
+                                      >
+                                        {isAffairPartner ? 'Gizli İlişkiyi Sürdür (Gayriresmi Çocuk)' : 'Gizli İlişki (Entrika)'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    {!leader?.spouseId && (
+                      <div className="space-y-1.5">
+                        <div className="font-semibold text-slate-300">Evlilik Seçenekleri</div>
+                        <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'faction').msg)} className="w-full py-1.5 rounded bg-slate-800 hover:bg-slate-700">Örgüt Lideri Ailesiyle Evlen (+35 Sadakat)</button>
+                        <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'oligarch').msg)} className="w-full py-1.5 rounded bg-slate-800 hover:bg-slate-700">Medya & Finans Oligarkıyla Evlen (+25.000 Kişisel Servet)</button>
+                        <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'foreign', targetCountryId).msg)} className="w-full py-1.5 rounded bg-blue-800/60 hover:bg-blue-700">Yabancı Lider Ailesiyle Evlen (+45 İlişki)</button>
+                      </div>
+                    )}
+
+                    {leader?.spouseId && (
+                      <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                        <div className="font-semibold text-slate-300">Çocuk & Varis Yetiştir (Max 4)</div>
+                        <input value={childName} onChange={(e) => setChildName(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select value={childGender} onChange={(e) => setChildGender(e.target.value as 'male' | 'female')} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
+                            <option value="male">Erkek</option>
+                            <option value="female">Kadın</option>
+                          </select>
+                          <select value={childEdu} onChange={(e) => setChildEdu(e.target.value as typeof childEdu)} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
+                            <option value="military">Askeri Akademi</option>
+                            <option value="economics">Ekonomi</option>
+                            <option value="religious">Din & Diplomasi</option>
+                            <option value="spoiled">Şımarık</option>
+                          </select>
+                        </div>
+                        <button onClick={() => mutate((d) => haveChild(d, playerC.id, childName, childGender, childEdu).msg)} className="w-full py-1.5 rounded bg-emerald-600 text-white font-semibold">
+                          Çocuk Sahibi Ol
+                        </button>
+                      </div>
+                    )}
+
+                    <button onClick={() => onOpenFamilyTree(playerC.id)} className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold">
+                      Görsel Soy Ağacını Aç
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* INTRIGUE TAB */}
               {activeTab === 'intrigue' && (
@@ -2340,8 +2678,8 @@ export const GameHUD: React.FC<Props> = ({
           const relScore = relObj?.score ?? 0;
 
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-[75vh] flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
-              <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
+              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Globe className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="font-display font-bold text-amber-400 truncate">Ülke Bilgileri</span>
@@ -2355,7 +2693,7 @@ export const GameHUD: React.FC<Props> = ({
                 </button>
               </div>
 
-              <div className="p-3.5 space-y-3 overflow-y-auto">
+              <div className="flex-1 min-h-0 p-3.5 pb-5 space-y-3 overflow-y-auto">
                 {/* Country Name, Code & Global Rank */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -2549,10 +2887,16 @@ export const GameHUD: React.FC<Props> = ({
                         Diplomaside Aç
                       </button>
                       <button
-                        onClick={() => mutate((d) => sendDiplomaticEnvoy(d, playerC.id, selC.id, 'improve').msg)}
-                        className="py-1.5 rounded bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 font-medium"
+                        onClick={() => mutate((d) => toggleRelationImprovement(d, playerC.id, selC.id).msg)}
+                        className={`py-1.5 px-2 rounded font-medium ${
+                          playerC.activeEnvoyTargets?.includes(selC.id)
+                            ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                            : 'bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100'
+                        }`}
                       >
-                        Elçi Gönder (+İlişki)
+                        {playerC.activeEnvoyTargets?.includes(selC.id)
+                          ? 'İlişki Geliştirme (Durdur)'
+                          : 'İlişki Geliştirmeyi Başlat'}
                       </button>
                     </div>
                     {activeWarWithSel ? (
@@ -2618,9 +2962,9 @@ export const GameHUD: React.FC<Props> = ({
             : null;
 
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-[75vh] flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
               {/* Panel Header */}
-              <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
+              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="font-display font-bold text-amber-400 truncate">
@@ -2641,7 +2985,7 @@ export const GameHUD: React.FC<Props> = ({
               </div>
 
               {/* Sub-tab Switcher */}
-              <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950 text-[11px] font-semibold">
+              <div className="shrink-0 grid grid-cols-2 border-b border-slate-800 bg-slate-950 text-[11px] font-semibold">
                 <button
                   disabled={!selectedProv}
                   onClick={() => setProvInspectorTab('detail')}
@@ -2667,7 +3011,7 @@ export const GameHUD: React.FC<Props> = ({
 
               {/* TAB 1: SELECTED PROVINCE DETAILED STATS */}
               {activeSubTab === 'detail' && selectedProv && (
-                <div className="p-3.5 space-y-3 overflow-y-auto">
+                <div className="flex-1 min-h-0 p-3.5 pb-5 space-y-3 overflow-y-auto">
                   {/* Title & Territorial Status */}
                   <div className="flex justify-between items-start gap-2">
                     <div>
@@ -3055,7 +3399,7 @@ export const GameHUD: React.FC<Props> = ({
 
               {/* TAB 2: COUNTRY PROVINCE & STATE STATISTICS LIST */}
               {activeSubTab === 'list' && (
-                <div className="p-3 space-y-2.5 overflow-y-auto">
+                <div className="flex-1 min-h-0 p-3 pb-5 space-y-2.5 overflow-y-auto">
                   <div className="text-[11px] font-semibold text-slate-200 flex items-center justify-between">
                     <span>{statsCountry?.nameTR || 'Ülke'} — İl & Eyalet Raporu</span>
                     <span className="font-mono-num text-amber-400">{countryProvTotals.count} İl</span>

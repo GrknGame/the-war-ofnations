@@ -1,6 +1,6 @@
 import { Character, GameState, IntriguePlot, NewsItem } from '../types/game';
 import { formatGameDate, getCurrentYear } from './dynasty';
-import { addCharacterMemory } from './relations';
+import { addCharacterMemory, exposeForeignAffairScandal } from './relations';
 import { generateChildDNA, generateRandomDNA } from '../visuals/portrait';
 
 export function launchIntriguePlot(
@@ -210,24 +210,34 @@ export function processIntriguesDaily(state: GameState): NewsItem[] {
     if (!ch.isAlive || !ch.isSecret || ch.secrecy === undefined) continue;
     const c = state.countries[ch.countryId];
     if (!c) continue;
-    if (Math.random() < 0.03) {
-      ch.secrecy = Math.max(0, ch.secrecy - (c.mediaControl < 40 ? 4 : 1));
+    const isForeignAffairChild = Boolean(ch.isIllegitimate && ch.biologicalParentCountryId);
+    if (Math.random() < (isForeignAffairChild ? 0.045 : 0.03)) {
+      ch.secrecy = Math.max(0, ch.secrecy - (c.mediaControl < 40 ? 4 : 1.5));
     }
-    if (ch.secrecy <= 15) {
+    if (ch.secrecy <= 18) {
+      if (isForeignAffairChild) {
+        const p1 = ch.realFatherId ? state.characters[ch.realFatherId] : undefined;
+        const p2 = ch.realMotherId ? state.characters[ch.realMotherId] : undefined;
+        const ownParent = p1?.countryId === c.id ? p1 : p2?.countryId === c.id ? p2 : state.characters[c.leaderId];
+        const foreignParent = p1?.id === ownParent?.id ? p2 : p1;
+        if (ownParent && foreignParent) {
+          exposeForeignAffairScandal(state, c.id, ownParent, foreignParent, ch);
+          continue;
+        }
+      }
       ch.isSecret = false;
       c.legitimacy = Math.max(0, c.legitimacy - 18);
       c.stability = Math.max(0, c.stability - 10);
-      if (c.isPlayer) {
-        news.push({
-          id: `n_scandal_${state.day}_${ch.id}`,
-          day: state.day,
-          dateStr,
-          category: 'intrigue',
-          title: `SKANDAL: Gizli İlişki ve Çocuk (${ch.name}) İfşa Oldu!`,
-          body: `Basın gizli varis haberini manşete taşıdı (-18 Meşruiyet, -10 Refah).`,
-          countryId: c.id,
-        });
-      }
+      news.push({
+        id: `n_scandal_${state.day}_${ch.id}`,
+        day: state.day,
+        dateStr,
+        category: 'intrigue',
+        isHeadline: true,
+        title: `SKANDAL: Gizli İlişki ve Çocuk (${ch.name}) İfşa Oldu!`,
+        body: `Basın gizli varis haberini manşete taşıdı (-18 Meşruiyet, -10 Refah).`,
+        countryId: c.id,
+      });
     }
   }
 

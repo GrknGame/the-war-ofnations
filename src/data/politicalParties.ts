@@ -12,10 +12,22 @@ export interface PartyTemplate {
  */
 export const REAL_COUNTRY_PARTIES: Record<string, PartyTemplate[]> = {
   TUR: [
-    { name: 'Adalet ve Kalkınma Partisi (AK Parti)', ideology: 'religious', popularity: 38 },
-    { name: 'Cumhuriyet Halk Partisi (CHP)', ideology: 'socialist', popularity: 34 },
-    { name: 'Milliyetçi Hareket Partisi (MHP)', ideology: 'nationalist', popularity: 14 },
-    { name: 'İYİ Parti', ideology: 'center', popularity: 14 },
+    { name: 'Adalet ve Kalkınma Partisi (AK Parti)', ideology: 'religious', popularity: 31 },
+    { name: 'Cumhuriyet Halk Partisi (CHP)', ideology: 'socialist', popularity: 30 },
+    { name: 'Milliyetçi Hareket Partisi (MHP)', ideology: 'nationalist', popularity: 9 },
+    { name: 'DEM Parti (Halkların Eşitlik ve Demokrasi Partisi)', ideology: 'socialist', popularity: 8 },
+    { name: 'İYİ Parti', ideology: 'center', popularity: 5 },
+    { name: 'Yeniden Refah Partisi (YRP)', ideology: 'religious', popularity: 5 },
+    { name: 'Zafer Partisi', ideology: 'nationalist', popularity: 4 },
+    { name: 'Anahtar Parti (A Parti)', ideology: 'center', popularity: 2 },
+    { name: 'Saadet Partisi', ideology: 'religious', popularity: 2 },
+    { name: 'Türkiye İşçi Partisi (TİP)', ideology: 'socialist', popularity: 1 },
+    { name: 'DEVA Partisi', ideology: 'liberal', popularity: 1 },
+    { name: 'Gelecek Partisi', ideology: 'center', popularity: 1 },
+    { name: 'Büyük Birlik Partisi (BBP)', ideology: 'nationalist', popularity: 1 },
+    { name: 'HÜDA PAR', ideology: 'religious', popularity: 0 },
+    { name: 'Demokrat Parti (DP)', ideology: 'center', popularity: 0 },
+    { name: 'Vatan Partisi', ideology: 'nationalist', popularity: 0 },
   ],
   USA: [
     { name: 'Cumhuriyetçi Parti (GOP)', ideology: 'nationalist', popularity: 48 },
@@ -1184,8 +1196,25 @@ export const REAL_COUNTRY_PARTIES: Record<string, PartyTemplate[]> = {
 };
 
 // Real-world political party leaders for all 195 countries (aligned 1:1 with REAL_COUNTRY_PARTIES)
-export const REAL_PARTY_LEADERS: Record<string, [string, string, string, string]> = {
-  TUR: ['Recep Tayyip Erdoğan', 'Özgür Özel', 'Devlet Bahçeli', 'Müsavat Dervişoğlu'],
+export const REAL_PARTY_LEADERS: Record<string, string[]> = {
+  TUR: [
+    'Recep Tayyip Erdoğan',
+    'Özgür Özel',
+    'Devlet Bahçeli',
+    'Tuncer Bakırhan & Tülay Hatimoğulları',
+    'Müsavat Dervişoğlu',
+    'Fatih Erbakan',
+    'Ümit Özdağ',
+    'Yavuz Ağıralioğlu',
+    'Mahmut Arıkan',
+    'Erkan Baş',
+    'Ali Babacan',
+    'Ahmet Davutoğlu',
+    'Mustafa Destici',
+    'Zekeriya Yapıcıoğlu',
+    'Gültekin Uysal',
+    'Doğu Perinçek',
+  ],
   USA: ['Donald Trump', 'Kamala Harris', 'Chase Oliver', 'Jill Stein'],
   CHN: ['Xi Jinping', 'Ding Zhongli', 'Zheng Jianbang', 'Wu Weihua'],
   IND: ['Narendra Modi', 'Mallikarjun Kharge', 'Arvind Kejriwal', 'Sitaram Yechury'],

@@ -1,19 +1,33 @@
-import { GameState, NewsItem, WarJustificationId } from '../types/game';
+import { GameState, NewsItem, UnitType, WarJustificationId } from '../types/game';
 import { formatGameDate, processDynastyYearly } from './dynasty';
-import { processEconomyMonthly } from './economy';
-import { processPoliticsDaily, settleSponsoredCivilWarPartition } from './politics';
+import { constructBuilding, processEconomyMonthly } from './economy';
+import {
+  createPlayerFaction,
+  fundForeignFaction,
+  launchForeignFactionCivilWar,
+  processPoliticsDaily,
+  settleSponsoredCivilWarPartition,
+} from './politics';
 import {
   applyPeaceTreaty,
   computeWarFrontlines,
   evaluatePeaceOffer,
   getProvinceController,
+  isCoastalWatersProvince,
   orderArmyMove,
   processMilitaryDaily,
   recruitUnit,
 } from './military';
 import { processIntriguesDaily } from './intrigue';
-import { declareWar } from './diplomacy';
+import {
+  createCoalition,
+  declareWar,
+  joinCoalition,
+  launchCoalitionWar,
+  processDiplomacyDaily,
+} from './diplomacy';
 import { recomputeGlobalRanks } from './state';
+import { RESEARCH_TREE } from '../data/factionsAndLore';
 
 export function advanceGameDay(prevState: GameState): GameState {
   // Shallow-copy top-level + clone mutable collections cleanly
@@ -25,6 +39,7 @@ export function advanceGameDay(prevState: GameState): GameState {
     characters: { ...prevState.characters },
     armies: { ...prevState.armies },
     wars: { ...prevState.wars },
+    coalitions: (prevState.coalitions || []).map((co) => ({ ...co, memberIds: [...co.memberIds] })),
     battles: Object.fromEntries(
       Object.entries(prevState.battles || {}).map(([id, b]) => [
         id,
@@ -77,6 +92,9 @@ export function advanceGameDay(prevState: GameState): GameState {
 
   // 4. Intrigues & Counter-Intelligence
   dailyNews.push(...processIntriguesDaily(state));
+
+  // 4b. Ongoing Diplomatic Missions & Incident Decay
+  processDiplomacyDaily(state);
 
   // 5. Ultimatum 30-day deadlines
   const activeUlts = [];
@@ -319,46 +337,205 @@ function runAiMonthlyDecisions(state: GameState) {
     }
   }
 
-  // 2. Calm peacetime border garrisoning (station idle interior units on unguarded borders without shuffling)
+  // 2. Realistic AI Economy, Research, Military Buildup & Border Garrisoning (non-human countries only)
+  const provsByOwner: Record<string, typeof state.provinces[number][]> = {};
+  for (const p of Object.values(state.provinces)) {
+    if (!provsByOwner[p.owner]) provsByOwner[p.owner] = [];
+    provsByOwner[p.owner].push(p);
+  }
+  const armiesByOwner: Record<string, typeof state.armies[string][]> = {};
+  for (const a of Object.values(state.armies)) {
+    if (!armiesByOwner[a.ownerId]) armiesByOwner[a.ownerId] = [];
+    armiesByOwner[a.ownerId].push(a);
+  }
+
   for (const c of Object.values(state.countries)) {
-    if (c.isPlayer || c.isExileMode || c.id.startsWith('REB_')) continue;
+    if (c.isPlayer || c.isExileMode || c.isOppositionMode || c.id.startsWith('REB_')) continue;
+    const myProvs = provsByOwner[c.id] || [];
+    if (myProvs.length === 0) continue;
+
+    const myArmies = armiesByOwner[c.id] || [];
+    const capProv = myProvs.find((p) => !p.occupiedBy && p.isCapital) || myProvs.find((p) => !p.occupiedBy) || myProvs[0];
+    const coastalProv = myProvs.find((p) => !p.occupiedBy && isCoastalWatersProvince(p));
     const atWar = activeWars.some((w) => w.attackers.includes(c.id) || w.defenders.includes(c.id));
-    if (atWar) continue;
-    if (c.globalRank > 45 && Math.random() > 0.3) continue;
+    const notDemil = !c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day;
 
-    const myProvs = Object.values(state.provinces).filter((p) => p.owner === c.id);
-    if (myProvs.length < 2) continue;
-    const myArmies = Object.values(state.armies).filter((a) => a.ownerId === c.id);
-    if (myArmies.length === 0) continue;
+    // 2a. Auto-select next research tech
+    if (!c.activeTechId) {
+      const nextTech = RESEARCH_TREE.find((t) => !c.completedTechs.includes(t.id));
+      if (nextTech) c.activeTechId = nextTech.id;
+    }
 
-    const borderProvs = myProvs.filter((p) =>
-      p.neighbors.some((nid) => state.provinces[nid] && state.provinces[nid].owner !== c.id)
-    );
-    if (borderProvs.length === 0) continue;
+    // 2b. Realistic Infrastructure Construction
+    if (capProv && c.economy.treasury > 5200 && (c.globalRank <= 60 || Math.random() < 0.45)) {
+      if (c.economy.resources.food < 75 && c.economy.treasury > 3600) {
+        constructBuilding(state, c.id, capProv.id, 'farm');
+      } else if (c.globalRank <= 35 && !capProv.buildings.airbase && c.economy.treasury > 8000) {
+        constructBuilding(state, c.id, capProv.id, 'airbase');
+      } else if (coastalProv && !coastalProv.buildings.port && c.economy.treasury > 7200) {
+        constructBuilding(state, c.id, coastalProv.id, 'port');
+      } else if (c.economy.treasury > 9500 && Math.random() < 0.45) {
+        const oilProv = myProvs.find((p) => p.resource === 'oil' && (p.buildings.oil_refinery || 0) < 2);
+        if (oilProv) constructBuilding(state, c.id, oilProv.id, 'oil_refinery');
+        else if ((capProv.buildings.bank || 0) < 3) constructBuilding(state, c.id, capProv.id, 'bank');
+        else constructBuilding(state, c.id, capProv.id, 'science_center');
+      }
+    }
 
-    const unguardedBorder = borderProvs.find(
-      (bp) => !myArmies.some((a) => a.provinceId === bp.id || a.destinationProvinceId === bp.id)
-    );
-    if (!unguardedBorder) continue;
+    // 2c. Realistic Balanced Military Recruitment (land + air + coastal navy)
+    const targetArmies =
+      c.globalRank <= 10 ? 12 : c.globalRank <= 25 ? 8 : c.globalRank <= 55 ? 5 : myProvs.length >= 3 ? 3 : 2;
+    if (notDemil && capProv && myArmies.length < targetArmies && c.economy.treasury > (atWar ? 2200 : 4200)) {
+      const navalCount = myArmies.filter((a) => a.unitType === 'navy' || a.unitType === 'carrier' || a.unitType.startsWith('naval_transport_')).length;
+      const airCount = myArmies.filter((a) => a.unitType === 'air' || a.unitType === 'uav' || a.unitType === 'bomber').length;
+      let spawnProvId = capProv.id;
+      let chosenUnit: UnitType = 'infantry';
 
-    const interiorIdle = myArmies.find(
-      (a) =>
-        !a.targetProvinceId &&
-        !borderProvs.some((bp) => bp.id === a.provinceId)
-    );
-    if (interiorIdle) {
-      orderArmyMove(state, c.id, interiorIdle.id, unguardedBorder.id, 'defend');
+      if (coastalProv && navalCount === 0 && c.globalRank <= 45 && c.economy.treasury > 6500) {
+        spawnProvId = coastalProv.id;
+        chosenUnit = Math.random() < 0.55 ? 'navy' : 'naval_transport_medium';
+      } else if (airCount < 2 && c.globalRank <= 40 && c.economy.treasury > 6500 && (capProv.buildings.airbase || capProv.isCapital)) {
+        chosenUnit = Math.random() < 0.5 ? 'air' : 'uav';
+      } else if (c.economy.treasury > 4800 && myArmies.length % 3 === 1) {
+        chosenUnit = 'armor';
+      } else if (c.economy.treasury > 3600 && myArmies.length % 4 === 2) {
+        chosenUnit = 'artillery';
+      } else if (c.economy.treasury > 2600 && Math.random() < 0.4) {
+        chosenUnit = 'mg_infantry';
+      }
+      recruitUnit(state, c.id, spawnProvId, chosenUnit);
+    }
+
+    // 2d. Calm peacetime border garrisoning
+    if (!atWar && myProvs.length >= 2 && myArmies.length > 0 && (c.globalRank <= 45 || Math.random() <= 0.3)) {
+      const borderProvs = myProvs.filter((p) =>
+        p.neighbors.some((nid) => state.provinces[nid] && state.provinces[nid].owner !== c.id)
+      );
+      if (borderProvs.length > 0) {
+        const unguardedBorder = borderProvs.find(
+          (bp) => !myArmies.some((a) => a.provinceId === bp.id || a.destinationProvinceId === bp.id)
+        );
+        if (unguardedBorder) {
+          const interiorIdle = myArmies.find(
+            (a) =>
+              !a.targetProvinceId &&
+              !borderProvs.some((bp) => bp.id === a.provinceId) &&
+              (!isCoastalWatersProvince(unguardedBorder) ? a.unitType !== 'navy' && a.unitType !== 'carrier' && !a.unitType.startsWith('naval_transport_') : true)
+          );
+          if (interiorIdle) {
+            orderArmyMove(state, c.id, interiorIdle.id, unguardedBorder.id, 'defend');
+          }
+        }
+      }
     }
   }
 
-  // 3. Occasional AI ambient border skirmish if global tension is quiet
+  // 3. AI Covert Cults & Foreign Organizations (every ~2 months for rival AI powers)
+  if (state.day % 60 === 0) {
+    const sponsors = Object.values(state.countries).filter(
+      (c) => !c.isPlayer && !c.isExileMode && !c.isOppositionMode && c.globalRank <= 45 && c.economy.treasury > 12000
+    );
+    const activeSponsor = sponsors[Math.floor(Math.random() * sponsors.length)];
+    if (activeSponsor) {
+      // First check if AI already sponsors an active foreign cult we can fund or ignite
+      let acted = false;
+      for (const tc of Object.values(state.countries)) {
+        if (tc.id === activeSponsor.id || tc.isExileMode) continue;
+        const myCult = tc.factions.find((f) => f.sponsorCountryId === activeSponsor.id && !f.isPurged);
+        if (myCult) {
+          const relScore = activeSponsor.relations[tc.id]?.score ?? 0;
+          if (myCult.power >= 58 && relScore <= -45 && Math.random() < 0.35) {
+            launchForeignFactionCivilWar(state, activeSponsor.id, tc.id, myCult.id);
+          } else if (myCult.power < 75) {
+            fundForeignFaction(state, activeSponsor.id, tc.id, myCult.id);
+          }
+          acted = true;
+          break;
+        }
+      }
+      if (!acted) {
+        const rival = Object.values(state.countries).find(
+          (tc) =>
+            tc.id !== activeSponsor.id &&
+            !tc.isExileMode &&
+            !tc.id.startsWith('REB_') &&
+            (activeSponsor.relations[tc.id]?.score ?? 0) <= -30 &&
+            (provsByOwner[tc.id]?.length || 0) >= 2 &&
+            tc.factions.filter((f) => !f.isPurged).length < 6
+        );
+        if (rival) {
+          const cultNames = ['Gölge Konseyi', 'Halkın Direniş Ağı', 'Özgürlük Tarikatı', 'Kuzey Yıldızı Örgütü', 'Gizli İrade Cemiyeti'];
+          createPlayerFaction(state, activeSponsor.id, {
+            name: `${rival.nameTR} ${cultNames[Math.floor(Math.random() * cultNames.length)]}`,
+            archetype: Math.random() < 0.5 ? 'nationalist' : 'religious',
+            targetCountryId: rival.id,
+            leaderMode: 'new',
+          });
+        }
+      }
+    }
+  }
+
+  // 4. AI Coalitions against aggressive / hostile powers
+  if (state.day % 90 === 0) {
+    if (!state.coalitions) state.coalitions = [];
+    const hostileTarget = Object.values(state.countries).find(
+      (tc) =>
+        !tc.isExileMode &&
+        !tc.id.startsWith('REB_') &&
+        Object.values(state.wars).filter((w) => w.attackers.includes(tc.id)).length >= 1 &&
+        tc.globalRank <= 30
+    );
+    if (hostileTarget) {
+      let existingCoal = state.coalitions.find((co) => co.targetCountryId === hostileTarget.id && !co.activeWarId);
+      if (!existingCoal) {
+        const founder = Object.values(state.countries).find(
+          (fc) =>
+            !fc.isPlayer &&
+            !fc.isExileMode &&
+            fc.id !== hostileTarget.id &&
+            fc.globalRank <= 40 &&
+            (fc.relations[hostileTarget.id]?.score ?? 0) <= -35 &&
+            !fc.relations[hostileTarget.id]?.atWar
+        );
+        if (founder) {
+          const res = createCoalition(state, founder.id, hostileTarget.id);
+          if (res.coalitionId) existingCoal = state.coalitions.find((co) => co.id === res.coalitionId);
+        }
+      }
+      if (existingCoal) {
+        for (const cand of Object.values(state.countries)) {
+          if (existingCoal.memberIds.length >= 5) break;
+          if (
+            cand.isPlayer ||
+            cand.isExileMode ||
+            cand.id === hostileTarget.id ||
+            existingCoal.memberIds.includes(cand.id)
+          ) {
+            continue;
+          }
+          if ((cand.relations[hostileTarget.id]?.score ?? 0) <= -40 && (cand.relations[hostileTarget.id]?.allianceUntilDay || 0) <= state.day) {
+            joinCoalition(state, cand.id, existingCoal.id);
+          }
+        }
+        if (existingCoal.memberIds.length >= 3 && Math.random() < 0.28) {
+          const leaderC = state.countries[existingCoal.leaderCountryId];
+          if (leaderC && !leaderC.isPlayer) {
+            launchCoalitionWar(state, leaderC.id, existingCoal.id);
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Occasional AI ambient border skirmish if global tension is quiet
   if (activeWars.length < 2 && Math.random() < 0.14) {
     const aiCountries = Object.values(state.countries).filter(
       (c) => !c.isPlayer && !c.isExileMode && c.globalRank <= 40 && (!c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day)
     );
     const atk = aiCountries[Math.floor(Math.random() * aiCountries.length)];
     if (atk) {
-      const myProvs = Object.values(state.provinces).filter((p) => p.owner === atk.id);
+      const myProvs = provsByOwner[atk.id] || [];
       for (const mp of myProvs) {
         const nId = mp.neighbors.find((nid) => {
           const np = state.provinces[nid];

@@ -834,7 +834,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                             type="checkbox"
                             checked={checked}
                             onChange={() => {
-                              setAnnexProvinceIds((a) => a.filter((x) => x !== p.id));
+                              updateAnnexIds((a) => a.filter((x) => x !== p.id));
                               setReturnProvinceIds((prev) =>
                                 prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
                               );

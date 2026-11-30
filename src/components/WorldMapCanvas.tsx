@@ -356,56 +356,76 @@ function computeCountryLabelAnchor(
   };
 }
 
-function drawMountainGlyph(
+interface MountainReliefCache {
+  allPath: Path2D;
+  sunEdgesPath: Path2D;
+  shadowEdgesPath: Path2D;
+  crestTiers: Array<{ path: Path2D; strokeW: number; offset: number }>;
+}
+
+function drawEmbossedMountainRelief(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  size: number,
-  showSnow: boolean
+  relief: MountainReliefCache | undefined,
+  px: (cssPx: number) => number,
+  isTerrainMode: boolean,
+  isCloseUp: boolean
 ) {
-  // Subtle alpine base shadow
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + size * 0.58, size * 1.28, size * 0.28, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (!relief) return;
+  const shadowOff = px(isCloseUp ? 1.3 : 1.7);
 
-  // Shaded west slope
-  ctx.fillStyle = 'rgba(41, 37, 36, 0.68)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - size);
-  ctx.lineTo(cx - size * 1.18, cy + size * 0.56);
-  ctx.lineTo(cx, cy + size * 0.56);
-  ctx.closePath();
-  ctx.fill();
+  // 1. Exterior South-East cast drop shadow on surrounding lowlands
+  ctx.save();
+  ctx.translate(shadowOff, shadowOff);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.44)' : 'rgba(2, 6, 23, 0.34)';
+  ctx.lineWidth = px(isCloseUp ? 3.8 : 4.2);
+  ctx.stroke(relief.shadowEdgesPath);
+  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.64)' : 'rgba(2, 6, 23, 0.52)';
+  ctx.lineWidth = px(isCloseUp ? 1.8 : 2.1);
+  ctx.stroke(relief.shadowEdgesPath);
+  ctx.restore();
 
-  // Sunlit east slope
-  ctx.fillStyle = 'rgba(214, 211, 209, 0.64)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - size);
-  ctx.lineTo(cx + size * 1.18, cy + size * 0.56);
-  ctx.lineTo(cx, cy + size * 0.56);
-  ctx.closePath();
-  ctx.fill();
+  // 2. Clipped raised elevation plateau, NW sunlit / SE shaded bevels & soft hillshade ridges
+  ctx.save();
+  ctx.clip(relief.allPath);
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
-  ctx.lineWidth = Math.max(0.22, size * 0.13);
-  ctx.beginPath();
-  ctx.moveTo(cx - size * 1.18, cy + size * 0.56);
-  ctx.lineTo(cx, cy - size);
-  ctx.lineTo(cx + size * 1.18, cy + size * 0.56);
-  ctx.stroke();
+  ctx.fillStyle = isTerrainMode ? 'rgba(231, 229, 228, 0.16)' : 'rgba(226, 232, 240, 0.085)';
+  ctx.fill(relief.allPath);
 
-  if (showSnow) {
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - size);
-    ctx.lineTo(cx - size * 0.44, cy - size * 0.34);
-    ctx.lineTo(cx - size * 0.14, cy - size * 0.24);
-    ctx.lineTo(cx + size * 0.06, cy - size * 0.36);
-    ctx.lineTo(cx + size * 0.44, cy - size * 0.32);
-    ctx.closePath();
-    ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const crestLightAlpha = isTerrainMode ? 0.18 : 0.11;
+  const crestDarkAlpha = isTerrainMode ? 0.32 : 0.22;
+  for (const tier of relief.crestTiers) {
+    ctx.save();
+    ctx.translate(-tier.offset, -tier.offset);
+    ctx.strokeStyle = `rgba(248, 250, 252, ${crestLightAlpha})`;
+    ctx.lineWidth = tier.strokeW;
+    ctx.stroke(tier.path);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(tier.offset * 1.25, tier.offset * 1.25);
+    ctx.strokeStyle = `rgba(2, 6, 23, ${crestDarkAlpha})`;
+    ctx.lineWidth = tier.strokeW * 1.15;
+    ctx.stroke(tier.path);
+    ctx.restore();
   }
+
+  ctx.strokeStyle = isTerrainMode ? 'rgba(255, 255, 255, 0.24)' : 'rgba(248, 250, 252, 0.16)';
+  ctx.lineWidth = px(isCloseUp ? 3.2 : 3.6);
+  ctx.stroke(relief.sunEdgesPath);
+
+  ctx.strokeStyle = isTerrainMode ? 'rgba(255, 255, 255, 0.46)' : 'rgba(248, 250, 252, 0.34)';
+  ctx.lineWidth = px(isCloseUp ? 1.3 : 1.5);
+  ctx.stroke(relief.sunEdgesPath);
+
+  ctx.strokeStyle = isTerrainMode ? 'rgba(15, 23, 42, 0.56)' : 'rgba(2, 6, 23, 0.44)';
+  ctx.lineWidth = px(isCloseUp ? 2.2 : 2.5);
+  ctx.stroke(relief.shadowEdgesPath);
+
+  ctx.restore();
 }
 
 function drawForestCluster(
@@ -442,6 +462,28 @@ function drawDesertDunes(
   ctx.moveTo(cx - size * 0.55, cy + size * 0.35);
   ctx.quadraticCurveTo(cx + size * 0.25, cy - size * 0.12, cx + size * 1.05, cy + size * 0.35);
   ctx.stroke();
+}
+
+function drawStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  spikes: number,
+  outerR: number,
+  innerR: number
+) {
+  let rot = (Math.PI / 2) * 3;
+  const step = Math.PI / spikes;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - outerR);
+  for (let i = 0; i < spikes; i++) {
+    ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+    rot += step;
+    ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+    rot += step;
+  }
+  ctx.lineTo(cx, cy - outerR);
+  ctx.closePath();
 }
 
 export const WorldMapCanvas: React.FC<Props> = ({
@@ -508,7 +550,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
   >([]);
 
   const visibleArmyBoxesRef = useRef<
-    Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
+    Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }>
   >([]);
 
   const visibleArmyDetailBoxesRef = useRef<
@@ -577,11 +619,21 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
 
     const r2 = (n: number) => Math.round(n * 100);
+    const provById: Record<number, (typeof mapData.provinces)[number]> = {};
+    for (const p of mapData.provinces) provById[p.id] = p;
+
     const provMeshByCore: Record<string, Path2D> = {};
+    const provEdgesByCore: Record<
+      string,
+      Array<{ ax: number; ay: number; bx: number; by: number; p1: number; p2: number | null }>
+    > = {};
     for (const [iso3, pids] of Object.entries(provIdsByCore)) {
-      const edgeMap = new Map<string, { ax: number; ay: number; bx: number; by: number; count: number }>();
+      const edgeMap = new Map<
+        string,
+        { ax: number; ay: number; bx: number; by: number; p1: number; p2: number | null; count: number }
+      >();
       for (const pid of pids) {
-        const p = mapData.provinces.find((pr) => pr.id === pid);
+        const p = provById[pid];
         if (!p) continue;
         const provRings = p.polys && p.polys.length > 0 ? p.polys : [p.poly];
         for (const ring of provRings) {
@@ -595,20 +647,26 @@ export const WorldMapCanvas: React.FC<Props> = ({
             const existing = edgeMap.get(key);
             if (existing) {
               existing.count += 1;
+              if (existing.p1 !== pid && existing.p2 === null) {
+                existing.p2 = pid;
+              }
             } else {
-              edgeMap.set(key, { ax: a[0], ay: a[1], bx: b[0], by: b[1], count: 1 });
+              edgeMap.set(key, { ax: a[0], ay: a[1], bx: b[0], by: b[1], p1: pid, p2: null, count: 1 });
             }
           }
         }
       }
       const meshPath = new Path2D();
+      const coreEdges: Array<{ ax: number; ay: number; bx: number; by: number; p1: number; p2: number | null }> = [];
       for (const e of edgeMap.values()) {
+        coreEdges.push({ ax: e.ax, ay: e.ay, bx: e.bx, by: e.by, p1: e.p1, p2: e.p2 });
         if (e.count >= 2) {
           meshPath.moveTo(e.ax, e.ay);
           meshPath.lineTo(e.bx, e.by);
         }
       }
       provMeshByCore[iso3] = meshPath;
+      provEdgesByCore[iso3] = coreEdges;
     }
 
     const countryEntries: {
@@ -669,25 +727,184 @@ export const WorldMapCanvas: React.FC<Props> = ({
       countryEntries.push(entry);
     }
 
+    // Precompute offshore sea coordinates for coastal/port/strait provinces so naval units sit on water, never on land
+    const provSeaAnchor: Record<number, { x: number; y: number }> = {};
+    const isInsideAnyLand = (wx: number, wy: number) => {
+      for (const cg of countryEntries) {
+        const [bx1, by1, bx2, by2] = cg.bbox;
+        if (wx < bx1 || wx > bx2 || wy < by1 || wy > by2) continue;
+        if (pointInRings(wx, wy, cg.rings)) return true;
+      }
+      return false;
+    };
+
+    const radii = [4.5, 8, 12, 17, 23, 30];
+    for (const p of mapData.provinces) {
+      if (p.terrain !== 'coastal' && !p.strait) continue;
+      let found: { x: number; y: number } | null = null;
+      for (const r of radii) {
+        for (let k = 0; k < 16; k++) {
+          const ang = (k * Math.PI) / 8;
+          const tx = Math.max(4, Math.min(mapData.width - 4, p.cx + Math.cos(ang) * r));
+          const ty = Math.max(4, Math.min(mapData.height - 4, p.cy + Math.sin(ang) * r));
+          if (!isInsideAnyLand(tx, ty)) {
+            found = { x: tx, y: ty };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (found) {
+        provSeaAnchor[p.id] = found;
+      }
+    }
+
+    // Build unified 2.5D Embossed Mountain Relief geometry (continuous mountain ranges, zero icons)
+    const mountainAllPath = new Path2D();
+    const mountainEdgeMap = new Map<
+      string,
+      { ax: number; ay: number; bx: number; by: number; cx: number; cy: number; count: number }
+    >();
+    const crestSmall = new Path2D();
+    const crestMedium = new Path2D();
+    const crestLarge = new Path2D();
+
+    for (const pid of mountainIds) {
+      const p = provById[pid];
+      const pGeo = provGeo[pid];
+      if (!p || !pGeo) continue;
+      mountainAllPath.addPath(pGeo.path);
+
+      const provRings = p.polys && p.polys.length > 0 ? p.polys : [p.poly];
+      for (const ring of provRings) {
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i];
+          const b = ring[(i + 1) % ring.length];
+          const ka = `${r2(a[0])},${r2(a[1])}`;
+          const kb = `${r2(b[0])},${r2(b[1])}`;
+          if (ka === kb) continue;
+          const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+          const existing = mountainEdgeMap.get(key);
+          if (existing) {
+            existing.count += 1;
+          } else {
+            mountainEdgeMap.set(key, {
+              ax: a[0],
+              ay: a[1],
+              bx: b[0],
+              by: b[1],
+              cx: p.cx,
+              cy: p.cy,
+              count: 1,
+            });
+          }
+        }
+      }
+
+      const [bx1, by1, bx2, by2] = pGeo.bbox;
+      const bw = bx2 - bx1;
+      const bh = by2 - by1;
+      const span = Math.min(bw, bh);
+      if (span >= 1.2) {
+        const targetPath = span < 6 ? crestSmall : span < 15 ? crestMedium : crestLarge;
+        const hash = ((pid * 2654435761) >>> 0) % 1000;
+        const baseAng =
+          bw >= bh * 1.15
+            ? ((hash % 40) - 20) * (Math.PI / 180)
+            : bh >= bw * 1.15
+            ? Math.PI / 2 + ((hash % 40) - 20) * (Math.PI / 180)
+            : ((hash % 120) - 60) * (Math.PI / 180);
+        const halfLen = Math.max(bw, bh) * 0.24;
+        const dx = Math.cos(baseAng) * halfLen;
+        const dy = Math.sin(baseAng) * halfLen;
+        const pxN = -Math.sin(baseAng) * span * 0.14;
+        const pyN = Math.cos(baseAng) * span * 0.14;
+
+        targetPath.moveTo(p.cx - dx, p.cy - dy);
+        targetPath.quadraticCurveTo(
+          p.cx - dx * 0.35 + pxN,
+          p.cy - dy * 0.35 + pyN,
+          p.cx,
+          p.cy
+        );
+        targetPath.quadraticCurveTo(
+          p.cx + dx * 0.35 - pxN,
+          p.cy + dy * 0.35 - pyN,
+          p.cx + dx,
+          p.cy + dy
+        );
+      }
+    }
+
+    const mountainSunEdgesPath = new Path2D();
+    const mountainShadowEdgesPath = new Path2D();
+    for (const e of mountainEdgeMap.values()) {
+      if (e.count >= 2) continue;
+      const dx = e.bx - e.ax;
+      const dy = e.by - e.ay;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.001) continue;
+      let nx = -dy / len;
+      let ny = dx / len;
+      const mx = (e.ax + e.bx) * 0.5;
+      const my = (e.ay + e.by) * 0.5;
+      if ((e.cx - mx) * nx + (e.cy - my) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const lightDot = (nx + ny) * 0.7071;
+      if (lightDot > 0.08) {
+        mountainSunEdgesPath.moveTo(e.ax, e.ay);
+        mountainSunEdgesPath.lineTo(e.bx, e.by);
+      } else if (lightDot < -0.08) {
+        mountainShadowEdgesPath.moveTo(e.ax, e.ay);
+        mountainShadowEdgesPath.lineTo(e.bx, e.by);
+      }
+    }
+
+    const mountainRelief: MountainReliefCache = {
+      allPath: mountainAllPath,
+      sunEdgesPath: mountainSunEdgesPath,
+      shadowEdgesPath: mountainShadowEdgesPath,
+      crestTiers: [
+        { path: crestSmall, strokeW: 0.75, offset: 0.32 },
+        { path: crestMedium, strokeW: 1.55, offset: 0.68 },
+        { path: crestLarge, strokeW: 2.85, offset: 1.25 },
+      ],
+    };
+
     return {
       countryGeo,
       countryEntries,
       provGeo,
       provIdsByCore,
+      provEdgesByCore,
+      provSeaAnchor,
       capitalIds,
       straitIds,
       damIds,
       mountainIds,
+      mountainRelief,
       forestIds,
       desertIds,
     };
   }, [mapData]);
 
-  // Precompute per-country overview fill & occupied provinces for zero-lag zoomed-out view
+  // Precompute per-country overview fill, occupied provinces & fast frame render lists (avoids per-frame scans)
   const countryRenderSummary = useMemo(() => {
     const occupiedByCore: Record<string, Province[]> = {};
     const dominantFillByCore: Record<string, string> = {};
     const playerC = state.countries[state.playerCountryId];
+    const playerEnemySet = new Set<string>();
+    const warSet = new Set<string>();
+    for (const w of Object.values(state.wars)) {
+      for (const id of [...w.attackers, ...w.defenders]) warSet.add(id);
+      if (w.attackers.includes(state.playerCountryId)) {
+        for (const dId of w.defenders) playerEnemySet.add(dId);
+      } else if (w.defenders.includes(state.playerCountryId)) {
+        for (const aId of w.attackers) playerEnemySet.add(aId);
+      }
+    }
 
     for (const [iso3, pids] of Object.entries(vectorCache.provIdsByCore)) {
       const occ: Province[] = [];
@@ -706,7 +923,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       // Fast country fill when zoomed out (< PROVINCE_DETAIL_ZOOM)
       if (mapMode === 'political') {
-        dominantFillByCore[iso3] = c?.color || '#475569';
+        if (iso3 === state.playerCountryId) dominantFillByCore[iso3] = '#24354e';
+        else if (playerEnemySet.has(iso3)) dominantFillByCore[iso3] = '#2c1720';
+        else dominantFillByCore[iso3] = '#1c2536';
       } else if (mapMode === 'war') {
         if (iso3 === state.playerCountryId) dominantFillByCore[iso3] = '#2563eb';
         else {
@@ -756,19 +975,190 @@ export const WorldMapCanvas: React.FC<Props> = ({
             ? RESOURCE_COLORS[bestKey] || '#64748b'
             : TERRAIN_COLORS[bestKey] || '#64748b';
       } else {
-        dominantFillByCore[iso3] = c?.color || '#475569';
+        dominantFillByCore[iso3] = '#1c2536';
       }
     }
 
-    return { occupiedByCore, dominantFillByCore };
-  }, [vectorCache, state.provinces, state.countries, state.playerCountryId, state.day, mapMode]);
+    const capitalProvIds: number[] = [];
+    const airbaseProvIds: number[] = [];
+    const siegeProvIds: number[] = [];
+    const modifiedCores = new Set<string>();
+    const changedOwnerIds = new Set<string>();
+    const ownerStats: Record<
+      string,
+      { sumX: number; sumY: number; count: number; minX: number; maxX: number; minY: number; maxY: number }
+    > = {};
+
+    for (const p of Object.values(state.provinces)) {
+      if (p.isCapital) capitalProvIds.push(p.id);
+      if ((p.buildings?.airbase || 0) > 0) airbaseProvIds.push(p.id);
+      if (p.occupationProgress && p.occupationProgress > 0) siegeProvIds.push(p.id);
+      if (p.owner !== p.core) {
+        modifiedCores.add(p.core);
+        changedOwnerIds.add(p.core);
+        changedOwnerIds.add(p.owner);
+      } else if (!vectorCache.countryGeo[p.owner]) {
+        changedOwnerIds.add(p.owner);
+      }
+      const pGeo = vectorCache.provGeo[p.id];
+      const [bx1, by1, bx2, by2] = pGeo ? pGeo.bbox : [p.cx - 3, p.cy - 3, p.cx + 3, p.cy + 3];
+      const st = ownerStats[p.owner];
+      if (!st) {
+        ownerStats[p.owner] = {
+          sumX: p.cx,
+          sumY: p.cy,
+          count: 1,
+          minX: bx1,
+          maxX: bx2,
+          minY: by1,
+          maxY: by2,
+        };
+      } else {
+        st.sumX += p.cx;
+        st.sumY += p.cy;
+        st.count += 1;
+        if (bx1 < st.minX) st.minX = bx1;
+        if (bx2 > st.maxX) st.maxX = bx2;
+        if (by1 < st.minY) st.minY = by1;
+        if (by2 > st.maxY) st.maxY = by2;
+      }
+    }
+
+    // Build crisp live split/annexation border paths + per-country dynamic outline/fill paths
+    const splitBorderNeutralPath = new Path2D();
+    const splitBorderPlayerPath = new Path2D();
+    const splitBorderEnemyPath = new Path2D();
+    const ownerBorderPathById: Record<string, Path2D> = {};
+    const ownerFillPathById: Record<string, Path2D> = {};
+
+    for (const cid of changedOwnerIds) {
+      ownerBorderPathById[cid] = new Path2D();
+      ownerFillPathById[cid] = new Path2D();
+    }
+
+    for (const p of Object.values(state.provinces)) {
+      if (changedOwnerIds.has(p.owner) && vectorCache.provGeo[p.id]) {
+        ownerFillPathById[p.owner].addPath(vectorCache.provGeo[p.id].path);
+      }
+    }
+
+    for (const coreIso of modifiedCores) {
+      const edges = vectorCache.provEdgesByCore[coreIso] || [];
+      for (const e of edges) {
+        const o1 = state.provinces[e.p1]?.owner;
+        const o2 = e.p2 !== null ? state.provinces[e.p2]?.owner : null;
+        if (o1 && o2 && o1 !== o2) {
+          const targetPath =
+            playerEnemySet.has(o1) || playerEnemySet.has(o2)
+              ? splitBorderEnemyPath
+              : o1 === state.playerCountryId || o2 === state.playerCountryId
+              ? splitBorderPlayerPath
+              : splitBorderNeutralPath;
+          targetPath.moveTo(e.ax, e.ay);
+          targetPath.lineTo(e.bx, e.by);
+        } else if (o1 && o2 === null && o1 !== coreIso) {
+          const targetPath = playerEnemySet.has(o1)
+            ? splitBorderEnemyPath
+            : o1 === state.playerCountryId
+            ? splitBorderPlayerPath
+            : splitBorderNeutralPath;
+          targetPath.moveTo(e.ax, e.ay);
+          targetPath.lineTo(e.bx, e.by);
+        }
+        if (o1 && changedOwnerIds.has(o1) && o1 !== o2) {
+          ownerBorderPathById[o1].moveTo(e.ax, e.ay);
+          ownerBorderPathById[o1].lineTo(e.bx, e.by);
+        }
+        if (o2 && changedOwnerIds.has(o2) && o2 !== o1) {
+          ownerBorderPathById[o2].moveTo(e.ax, e.ay);
+          ownerBorderPathById[o2].lineTo(e.bx, e.by);
+        }
+      }
+    }
+
+    // Also include untouched cores' outer edges if a changedOwnerId holds provinces across cores
+    for (const cid of changedOwnerIds) {
+      for (const p of Object.values(state.provinces)) {
+        if (p.owner !== cid || p.core === cid || modifiedCores.has(p.core)) continue;
+        // Covered above because p.owner !== p.core guarantees p.core is in modifiedCores
+      }
+    }
+
+    const dynamicCountryAnchors: Array<{
+      id: string;
+      label: string;
+      x: number;
+      y: number;
+      labelW: number;
+      labelR: number;
+    }> = [];
+    const modifiedOwnerAnchors: Record<
+      string,
+      { x: number; y: number; labelW: number; labelR: number; ownedCount: number }
+    > = {};
+
+    for (const cid of changedOwnerIds) {
+      const st = ownerStats[cid];
+      const c = state.countries[cid];
+      if (vectorCache.countryGeo[cid]) {
+        if (!st || st.count === 0) {
+          modifiedOwnerAnchors[cid] = { x: 0, y: 0, labelW: 0, labelR: 0, ownedCount: 0 };
+        } else {
+          const spanW = Math.max(4, st.maxX - st.minX);
+          const spanH = Math.max(4, st.maxY - st.minY);
+          modifiedOwnerAnchors[cid] = {
+            x: st.sumX / st.count,
+            y: st.sumY / st.count,
+            labelW: spanW * 0.78,
+            labelR: Math.min(spanW, spanH) * 0.28,
+            ownedCount: st.count,
+          };
+        }
+      } else if (c && st && st.count > 0) {
+        const spanW = Math.max(4, st.maxX - st.minX);
+        const spanH = Math.max(4, st.maxY - st.minY);
+        dynamicCountryAnchors.push({
+          id: cid,
+          label: (c.customName || c.nameTR).toUpperCase(),
+          x: st.sumX / st.count,
+          y: st.sumY / st.count,
+          labelW: spanW * 0.78,
+          labelR: Math.min(spanW, spanH) * 0.28,
+        });
+      }
+    }
+
+    return {
+      occupiedByCore,
+      dominantFillByCore,
+      playerEnemySet,
+      warSet,
+      capitalProvIds,
+      airbaseProvIds,
+      siegeProvIds,
+      modifiedCores,
+      splitBorderNeutralPath,
+      splitBorderPlayerPath,
+      splitBorderEnemyPath,
+      ownerBorderPathById,
+      ownerFillPathById,
+      modifiedOwnerAnchors,
+      dynamicCountryAnchors,
+    };
+  }, [vectorCache, state.provinces, state.countries, state.wars, state.playerCountryId, state.day, mapMode]);
 
   const getProvinceFill = useCallback(
     (p: Province): string => {
       const ownerC = state.countries[p.owner];
       const playerC = state.countries[state.playerCountryId];
 
-      if (mapMode === 'political') return ownerC?.color || '#475569';
+      if (mapMode === 'political') {
+        if (p.owner === state.playerCountryId) return '#24354e';
+        if (p.owner.startsWith('REB_')) return '#381e24';
+        if (playerC?.relations[p.owner]?.atWar) return '#2c1720';
+        if (p.owner.startsWith('CIV_') || p.owner.startsWith('PUP_') || p.owner.startsWith('VS_')) return '#263a57';
+        return '#1c2536';
+      }
       if (mapMode === 'war') {
         if (p.owner === state.playerCountryId) return '#2563eb';
         const rel = playerC?.relations[p.owner];
@@ -807,7 +1197,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
         return '#1e293b';
       }
-      return ownerC?.color || '#475569';
+      return '#1c2536';
     },
     [mapMode, state.countries, state.day, state.playerCountryId]
   );
@@ -899,24 +1289,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;
 
-    if (lowSpec) {
-      ctx.fillStyle = '#07162b';
-      ctx.fillRect(0, 0, cw, ch);
-    } else {
-      const seaGrad = ctx.createRadialGradient(
-        cw * 0.5,
-        ch * 0.45,
-        Math.min(cw, ch) * 0.08,
-        cw * 0.5,
-        ch * 0.5,
-        Math.max(cw, ch) * 0.78
-      );
-      seaGrad.addColorStop(0, '#0d2948');
-      seaGrad.addColorStop(0.55, '#081b33');
-      seaGrad.addColorStop(1, '#040e1d');
-      ctx.fillStyle = seaGrad;
-      ctx.fillRect(0, 0, cw, ch);
-    }
+    ctx.fillStyle = '#060e1b';
+    ctx.fillRect(0, 0, cw, ch);
 
     const { x: camX, y: camY, zoom } = camRef.current;
     const scale = zoom * (cw / 1600);
@@ -935,71 +1309,31 @@ export const WorldMapCanvas: React.FC<Props> = ({
     ctx.scale(scale, scale);
     ctx.translate(-camX, -camY);
 
-    // Subtle cartographic sea graticule & equator line
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.06)';
-    ctx.lineWidth = 0.75 / scale;
-    for (let x = 0; x <= curMap.width; x += 140) {
-      if (x < vMinX || x > vMaxX) continue;
+    // Light cartographic sea graticule (only at strategic overview without heavy overhead)
+    if (!lowSpec) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
+      ctx.lineWidth = 0.65 / scale;
       ctx.beginPath();
-      ctx.moveTo(x, Math.max(0, vMinY));
-      ctx.lineTo(x, Math.min(curMap.height, vMaxY));
+      for (let x = 0; x <= curMap.width; x += 180) {
+        if (x < vMinX || x > vMaxX) continue;
+        ctx.moveTo(x, Math.max(0, vMinY));
+        ctx.lineTo(x, Math.min(curMap.height, vMaxY));
+      }
+      for (let y = 0; y <= curMap.height; y += 140) {
+        if (y < vMinY || y > vMaxY) continue;
+        ctx.moveTo(Math.max(0, vMinX), y);
+        ctx.lineTo(Math.min(curMap.width, vMaxX), y);
+      }
       ctx.stroke();
-    }
-    for (let y = 0; y <= curMap.height; y += 110) {
-      if (y < vMinY || y > vMaxY) continue;
-      ctx.beginPath();
-      ctx.moveTo(Math.max(0, vMinX), y);
-      ctx.lineTo(Math.min(curMap.width, vMaxX), y);
-      ctx.stroke();
-    }
-    const equatorY = curMap.height * 0.56;
-    if (equatorY >= vMinY && equatorY <= vMaxY) {
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.08)';
-      ctx.setLineDash([4 / scale, 4 / scale]);
-      ctx.beginPath();
-      ctx.moveTo(Math.max(0, vMinX), equatorY);
-      ctx.lineTo(Math.min(curMap.width, vMaxX), equatorY);
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
 
     const px = (cssPx: number) => (cssPx * dpr) / scale;
-    const provBorderWidth = px(0.42);
-    const coastBorderWidth = px(0.65);
+    const provBorderWidth = px(0.38);
+    const coastBorderWidth = px(0.55);
     const hov = hoveredProvRef.current;
 
-    // Coastal continental-shelf shallow-water halo (painted under land polygons so only ocean coasts glow!)
-    if (!lowSpec) {
-      ctx.save();
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.13)';
-      ctx.lineWidth = px(8.5);
-      for (const cGeo of vc.countryEntries) {
-        const [bx1, by1, bx2, by2] = cGeo.bbox;
-        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
-        ctx.stroke(cGeo.path);
-      }
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.22)';
-      ctx.lineWidth = px(3.4);
-      for (const cGeo of vc.countryEntries) {
-        const [bx1, by1, bx2, by2] = cGeo.bbox;
-        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
-        ctx.stroke(cGeo.path);
-      }
-      ctx.restore();
-    }
-
-    const warringCountries = new Set<string>();
-    const playerEnemies = new Set<string>();
-    for (const w of Object.values(curState.wars)) {
-      for (const id of [...w.attackers, ...w.defenders]) warringCountries.add(id);
-      if (w.attackers.includes(curState.playerCountryId)) {
-        for (const dId of w.defenders) playerEnemies.add(dId);
-      } else if (w.defenders.includes(curState.playerCountryId)) {
-        for (const aId of w.attackers) playerEnemies.add(aId);
-      }
-    }
+    const warringCountries = summary.warSet;
+    const playerEnemies = summary.playerEnemySet;
 
     const drawOccupiedVisual = (p: Province, pPath: Path2D) => {
       if (!p.occupiedBy || p.occupiedBy === p.owner) return;
@@ -1031,7 +1365,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     };
 
     if (!showProvinces) {
-      // FAST WORLD OVERVIEW MODE (< 7.0x): Render 195 country polygons directly
+      // FAST WORLD OVERVIEW MODE (< 7.0x): Render country fills -> 2.5D embossed mountain relief -> crisp borders
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
@@ -1053,65 +1387,99 @@ export const WorldMapCanvas: React.FC<Props> = ({
           }
           ctx.restore();
         }
+      }
+
+      // 2.5D Embossed Mountain Relief (raised terrain shading under national borders)
+      if (!lowSpec || curMode === 'terrain') {
+        drawEmbossedMountainRelief(ctx, vc.mountainRelief, px, curMode === 'terrain', false);
+      }
+
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
 
         const isAtWar = warringCountries.has(cGeo.iso3);
         const isMyEnemy = playerEnemies.has(cGeo.iso3);
+        const isPlayerCountry = cGeo.iso3 === curState.playerCountryId;
         ctx.strokeStyle = isMyEnemy
           ? '#ef4444'
           : isAtWar
-          ? 'rgba(239, 68, 68, 0.82)'
-          : 'rgba(241, 245, 249, 0.42)';
-        ctx.lineWidth = isAtWar ? px(1.05) : coastBorderWidth;
+          ? 'rgba(239, 68, 68, 0.85)'
+          : isPlayerCountry
+          ? 'rgba(56, 189, 248, 0.85)'
+          : 'rgba(148, 163, 184, 0.42)';
+        ctx.lineWidth = isAtWar ? px(1.0) : isPlayerCountry ? px(0.8) : coastBorderWidth;
         ctx.stroke(cGeo.path);
+      }
+
+      // Draw crisp dynamic international borders for split/annexed/civil-war territories
+      if (summary.modifiedCores.size > 0) {
+        ctx.strokeStyle = 'rgba(203, 213, 225, 0.78)';
+        ctx.lineWidth = Math.max(coastBorderWidth * 1.15, px(0.75));
+        ctx.stroke(summary.splitBorderNeutralPath);
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+        ctx.lineWidth = px(0.9);
+        ctx.stroke(summary.splitBorderPlayerPath);
+
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = px(1.05);
+        ctx.stroke(summary.splitBorderEnemyPath);
       }
 
       // Highlight selected country when viewing country borders (< 7.0x)
       if (selCountryId) {
-        const cGeoSel = vc.countryGeo[selCountryId];
-        if (cGeoSel) {
-          ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
-          ctx.fill(cGeoSel.path);
+        const dynFill = summary.ownerFillPathById[selCountryId];
+        const dynBorder = summary.ownerBorderPathById[selCountryId];
+        if (dynFill && dynBorder) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
+          ctx.fill(dynFill);
           ctx.strokeStyle = '#fbbf24';
           ctx.lineWidth = px(1.15);
-          ctx.stroke(cGeoSel.path);
+          ctx.stroke(dynBorder);
+        } else {
+          const cGeoSel = vc.countryGeo[selCountryId];
+          if (cGeoSel) {
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+            ctx.fill(cGeoSel.path);
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = px(1.1);
+            ctx.stroke(cGeoSel.path);
+          }
         }
       }
 
       // Highlight hovered country border subtly when zoomed out
       if (hov && hov.owner !== selCountryId) {
-        const cGeoHov = vc.countryGeo[hov.owner];
-        if (cGeoHov) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-          ctx.lineWidth = px(0.85);
-          ctx.stroke(cGeoHov.path);
+        const hovBorder = summary.ownerBorderPathById[hov.owner];
+        if (hovBorder) {
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
+          ctx.lineWidth = px(0.8);
+          ctx.stroke(hovBorder);
+        } else {
+          const cGeoHov = vc.countryGeo[hov.owner];
+          if (cGeoHov) {
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+            ctx.lineWidth = px(0.75);
+            ctx.stroke(cGeoHov.path);
+          }
         }
       }
 
-      // Regional Topographic Mountain Ridges, Forests & Desert Dunes (visible in overview zoom)
-      if (!lowSpec && (zoom >= 1.85 || curMode === 'terrain')) {
-        const mSize = Math.max(1.35, Math.min(3.4, 5.4 / Math.max(1.2, Math.sqrt(zoom))));
+      // Regional Forests & Desert Dunes (only when zoomed close or in Terrain mode for smooth 60 FPS pan/zoom)
+      if (!lowSpec && (zoom >= 4.8 || curMode === 'terrain')) {
+        const tSize = Math.max(1.1, Math.min(2.6, 4.1 / Math.max(1.2, Math.sqrt(zoom))));
         ctx.save();
-        ctx.globalAlpha = curMode === 'terrain' ? 0.92 : Math.min(0.82, 0.35 + (zoom - 1.5) * 0.14);
-        for (const pid of vc.mountainIds) {
+        ctx.globalAlpha = curMode === 'terrain' ? 0.9 : 0.65;
+        for (const pid of vc.forestIds) {
           const p = curState.provinces[pid];
           if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
-          drawMountainGlyph(ctx, p.cx, p.cy, mSize, zoom >= 2.8 || curMode === 'terrain');
-          if (zoom >= 3.2 || curMode === 'terrain') {
-            drawMountainGlyph(ctx, p.cx - mSize * 1.15, p.cy + mSize * 0.42, mSize * 0.68, false);
-          }
+          drawForestCluster(ctx, p.cx, p.cy, tSize);
         }
-        if (zoom >= 2.8 || curMode === 'terrain') {
-          const tSize = Math.max(1.1, Math.min(2.6, 4.1 / Math.max(1.2, Math.sqrt(zoom))));
-          for (const pid of vc.forestIds) {
-            const p = curState.provinces[pid];
-            if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
-            drawForestCluster(ctx, p.cx, p.cy, tSize);
-          }
-          for (const pid of vc.desertIds) {
-            const p = curState.provinces[pid];
-            if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
-            drawDesertDunes(ctx, p.cx, p.cy, tSize);
-          }
+        for (const pid of vc.desertIds) {
+          const p = curState.provinces[pid];
+          if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+          drawDesertDunes(ctx, p.cx, p.cy, tSize);
         }
         ctx.restore();
       }
@@ -1133,7 +1501,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
       }
     } else {
-      // CLOSE-UP DETAIL MODE (zoom >= 7.0x): Render visible provinces + deduplicated hairline borders
+      // CLOSE-UP DETAIL MODE (zoom >= 7.0x): Render province fills -> embossed mountain relief -> crisp borders
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
@@ -1165,13 +1533,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
             ctx.fill(pGeo.path);
           }
 
-          // Topographic Mountain Peaks, Pine Forests & Desert Dunes (close-up view)
-          if (p.terrain === 'mountain') {
-            const glyphSize = Math.max(1.4, Math.min(4.2, 7.6 / Math.max(1.2, Math.sqrt(zoom))));
-            drawMountainGlyph(ctx, p.cx, p.cy, glyphSize, true);
-            drawMountainGlyph(ctx, p.cx - glyphSize * 1.15, p.cy + glyphSize * 0.45, glyphSize * 0.72, false);
-            drawMountainGlyph(ctx, p.cx + glyphSize * 1.18, p.cy + glyphSize * 0.35, glyphSize * 0.75, false);
-          } else if (p.terrain === 'forest' && (!lowSpec || curMode === 'terrain')) {
+          // Pine Forests & Desert Dunes (close-up view; mountains use raised 2.5D relief)
+          if (p.terrain === 'forest' && (!lowSpec || curMode === 'terrain')) {
             const ts = Math.max(1.1, Math.min(3.2, 4.6 / Math.sqrt(zoom)));
             drawForestCluster(ctx, p.cx, p.cy, ts);
           } else if (p.terrain === 'desert' && (!lowSpec || curMode === 'terrain')) {
@@ -1180,9 +1543,24 @@ export const WorldMapCanvas: React.FC<Props> = ({
           }
         }
 
+        ctx.restore();
+      }
+
+      // 2.5D Embossed Mountain Relief across visible mountain ranges (underneath province & national borders)
+      if (!lowSpec || curMode === 'terrain') {
+        drawEmbossedMountainRelief(ctx, vc.mountainRelief, px, curMode === 'terrain', true);
+      }
+
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+
+        ctx.save();
+        ctx.clip(cGeo.path);
+
         // Draw deduplicated interior province hairline borders ONCE (zero double-stroke!)
         if (showProvinceBorders) {
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
           ctx.lineWidth = provBorderWidth;
           ctx.stroke(cGeo.provMeshPath);
 
@@ -1209,13 +1587,30 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
         const isAtWar = warringCountries.has(cGeo.iso3);
         const isMyEnemy = playerEnemies.has(cGeo.iso3);
+        const isPlayerCountry = cGeo.iso3 === curState.playerCountryId;
         ctx.strokeStyle = isMyEnemy
           ? '#ef4444'
           : isAtWar
-          ? 'rgba(239, 68, 68, 0.82)'
-          : 'rgba(241, 245, 249, 0.45)';
-        ctx.lineWidth = isAtWar ? px(1.05) : coastBorderWidth;
+          ? 'rgba(239, 68, 68, 0.85)'
+          : isPlayerCountry
+          ? 'rgba(56, 189, 248, 0.85)'
+          : 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = isAtWar ? px(1.0) : isPlayerCountry ? px(0.8) : coastBorderWidth;
         ctx.stroke(cGeo.path);
+      }
+
+      if (summary.modifiedCores.size > 0) {
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.82)';
+        ctx.lineWidth = px(0.85);
+        ctx.stroke(summary.splitBorderNeutralPath);
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+        ctx.lineWidth = px(1.0);
+        ctx.stroke(summary.splitBorderPlayerPath);
+
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = px(1.15);
+        ctx.stroke(summary.splitBorderEnemyPath);
       }
     }
 
@@ -1313,28 +1708,34 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ? 0.34
         : 0.88;
       for (const cGeo of vc.countryEntries) {
+        const modAnchor = summary.modifiedOwnerAnchors[cGeo.iso3];
+        if (modAnchor && modAnchor.ownedCount === 0) continue;
+
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         const ov = edCountryOv?.[cGeo.iso3];
-        const lx = ov ? ov.x : cGeo.center[0];
-        const ly = ov ? ov.y : cGeo.center[1];
+        const lx = ov ? ov.x : modAnchor ? modAnchor.x : cGeo.center[0];
+        const ly = ov ? ov.y : modAnchor ? modAnchor.y : cGeo.center[1];
+        const effLabelW = modAnchor ? modAnchor.labelW : cGeo.labelW;
+        const effLabelR = modAnchor ? modAnchor.labelR : cGeo.labelR;
+
         const inView =
           (bx2 >= vMinX && bx1 <= vMaxX && by2 >= vMinY && by1 <= vMaxY) ||
           (lx >= vMinX && lx <= vMaxX && ly >= vMinY && ly <= vMaxY);
         if (!inView) continue;
-        if (cGeo.labelW * scale < 28 && !ov) continue;
+        if (effLabelW * scale < 28 && !ov) continue;
         const c = curState.countries[cGeo.iso3];
         if (!c) continue;
 
         const rawLabel = (c.customName || c.nameTR).toUpperCase();
-        const baseSize = Math.max(2.6, Math.min(11, cGeo.labelW * 0.13));
-        const maxWidthAllowed = Math.max(cGeo.labelW * 0.86, cGeo.labelR * 3.0);
+        const baseSize = Math.max(2.0, Math.min(11, effLabelW * 0.13));
+        const maxWidthAllowed = Math.max(effLabelW * 0.86, effLabelR * 3.0);
         ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
         const measured = ctx.measureText(rawLabel).width;
         const fontSize =
           measured > maxWidthAllowed && measured > 0
-            ? Math.max(2.1, baseSize * (maxWidthAllowed / measured))
+            ? Math.max(1.5, baseSize * (maxWidthAllowed / measured))
             : baseSize;
-        if (fontSize * scale < 5.2 && !edActive) continue;
+        if (fontSize * scale < 4.8 && !edActive) continue;
 
         ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
         const textW = ctx.measureText(rawLabel).width;
@@ -1376,21 +1777,25 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.fillText(rawLabel, lx, ly);
       }
 
-      // Dynamic labels for newly carved countries (CIV_ / PUP_ split states) not in base vectorCache
-      for (const dynC of Object.values(curState.countries)) {
-        if (vc.countryGeo[dynC.id]) continue;
-        const ownedP = Object.values(curState.provinces).filter((p) => p.owner === dynC.id);
-        if (ownedP.length === 0) continue;
-        const avgX = ownedP.reduce((s, p) => s + p.cx, 0) / ownedP.length;
-        const avgY = ownedP.reduce((s, p) => s + p.cy, 0) / ownedP.length;
-        if (avgX < vMinX || avgX > vMaxX || avgY < vMinY || avgY > vMaxY) continue;
-        const rawLabel = (dynC.customName || dynC.nameTR).toUpperCase();
-        const fontSize = Math.max(2.6, Math.min(7.5, 11 / Math.max(1, Math.sqrt(zoom))));
-        ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+      // Dynamic proportional labels for newly carved countries (CIV_ / PUP_ / VS_ split states)
+      for (const dyn of summary.dynamicCountryAnchors) {
+        if (dyn.x < vMinX || dyn.x > vMaxX || dyn.y < vMinY || dyn.y > vMaxY) continue;
+        if (dyn.labelW * scale < 22) continue;
+        const baseSize = Math.max(1.8, Math.min(9.0, dyn.labelW * 0.13));
+        const maxWidthAllowed = Math.max(dyn.labelW * 0.84, dyn.labelR * 2.6);
+        ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
+        const measured = ctx.measureText(dyn.label).width;
+        const fontSize =
+          measured > maxWidthAllowed && measured > 0
+            ? Math.max(1.3, baseSize * (maxWidthAllowed / measured))
+            : baseSize;
+        if (fontSize * scale < 4.5) continue;
+
+        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
         ctx.fillStyle = `rgba(15, 23, 42, ${countryAlpha * 0.9})`;
-        ctx.fillText(rawLabel, avgX + 0.35 / scale, avgY - fontSize * 0.8 + 0.35 / scale);
-        ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(1, countryAlpha + 0.1)})`;
-        ctx.fillText(rawLabel, avgX, avgY - fontSize * 0.8);
+        ctx.fillText(dyn.label, dyn.x + 0.35 / scale, dyn.y + 0.35 / scale);
+        ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(1, countryAlpha + 0.08)})`;
+        ctx.fillText(dyn.label, dyn.x, dyn.y);
       }
     }
 
@@ -1501,94 +1906,49 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
     visibleLabelBoxesRef.current = nextEditBoxes;
 
-    // 3. Cached & Dynamic Capital Palaces, Straits & River Dams
-    if (zoom >= 1.15) {
-      for (const p of Object.values(curState.provinces)) {
-        if (!p.isCapital) continue;
+    // 3. Capital Star Icons, Straits, Dams & Airfields (using memoized IDs)
+    if (zoom >= 1.1) {
+      for (const pid of summary.capitalProvIds) {
+        const p = curState.provinces[pid];
+        if (!p || !p.isCapital) continue;
         if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
         const isPlayerCap = p.owner === curState.playerCountryId;
         const isOccupied = Boolean(p.occupiedBy);
         const ownerCountry = curState.countries[p.owner];
-        const sz = zoom >= PROVINCE_DETAIL_ZOOM ? 1.18 : zoom >= 2.5 ? 0.96 : 0.76;
-        const u = sz / scale;
-        const px = p.cx;
-        const py = p.cy;
+        const outerR = (zoom >= PROVINCE_DETAIL_ZOOM ? 5.6 : zoom >= 2.5 ? 4.4 : 3.4) / scale;
+        const innerR = outerR * 0.44;
+        const pxPos = p.cx;
+        const pyPos = p.cy;
 
         ctx.save();
-        // Ground shadow
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+        // Subtle dark circular backdrop
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
         ctx.beginPath();
-        ctx.ellipse(px, py + 3.2 * u, 8.2 * u, 2.2 * u, 0, 0, Math.PI * 2);
+        ctx.arc(pxPos, pyPos, outerR * 1.18, 0, Math.PI * 2);
         ctx.fill();
 
-        const wallFill = isPlayerCap ? '#fef3c7' : '#f1f5f9';
-        const wingFill = isPlayerCap ? '#fde68a' : '#cbd5e1';
-        const domeFill = isOccupied ? '#ef4444' : isPlayerCap ? '#f59e0b' : '#fbbf24';
-        const outline = '#0f172a';
-        ctx.lineWidth = Math.max(0.75 / scale, 0.7 * u);
-        ctx.strokeStyle = outline;
-
-        // Stepped marble plinth
-        ctx.fillStyle = wingFill;
-        ctx.fillRect(px - 7.2 * u, py + 0.8 * u, 14.4 * u, 2.1 * u);
-        ctx.strokeRect(px - 7.2 * u, py + 0.8 * u, 14.4 * u, 2.1 * u);
-
-        // Left & right palace colonnade wings
-        ctx.fillStyle = wingFill;
-        ctx.fillRect(px - 6.4 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
-        ctx.strokeRect(px - 6.4 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
-        ctx.fillRect(px + 2.8 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
-        ctx.strokeRect(px + 2.8 * u, py - 2.6 * u, 3.6 * u, 3.4 * u);
-
-        // Wing windows
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(px - 5.4 * u, py - 1.6 * u, 1.1 * u, 1.5 * u);
-        ctx.fillRect(px + 4.3 * u, py - 1.6 * u, 1.1 * u, 1.5 * u);
-
-        // Grand central hall & pediment
-        ctx.fillStyle = wallFill;
-        ctx.fillRect(px - 3.2 * u, py - 4.4 * u, 6.4 * u, 5.2 * u);
-        ctx.strokeRect(px - 3.2 * u, py - 4.4 * u, 6.4 * u, 5.2 * u);
-
-        // Central columns & palace gate
-        ctx.fillStyle = isPlayerCap ? '#b45309' : '#475569';
-        ctx.fillRect(px - 2.2 * u, py - 3.6 * u, 0.7 * u, 4.0 * u);
-        ctx.fillRect(px + 1.5 * u, py - 3.6 * u, 0.7 * u, 4.0 * u);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(px - 0.8 * u, py - 1.2 * u, 1.6 * u, 2.0 * u);
-
-        // Capitol Dome & Spire
-        ctx.fillStyle = domeFill;
-        ctx.beginPath();
-        ctx.arc(px, py - 4.4 * u, 3.1 * u, Math.PI, 0);
-        ctx.closePath();
+        drawStar(ctx, pxPos, pyPos, 5, outerR, innerR);
+        ctx.fillStyle = isOccupied ? '#ef4444' : isPlayerCap ? '#fbbf24' : '#f8fafc';
         ctx.fill();
+        ctx.strokeStyle = isPlayerCap ? '#92400e' : '#0f172a';
+        ctx.lineWidth = Math.max(0.65 / scale, outerR * 0.16);
         ctx.stroke();
 
-        // Dome finial spire
-        ctx.beginPath();
-        ctx.moveTo(px, py - 7.5 * u);
-        ctx.lineTo(px, py - 10.2 * u);
-        ctx.stroke();
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(px, py - 10.4 * u, 0.85 * u, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Real capital city label beneath the palace when zoomed in (or for player's capital from 2.1x+)
-        if (!edActive && (zoom >= 3.1 || (isPlayerCap && zoom >= 2.0))) {
+        // Capital city name beneath the star when zoomed in (or player capital from 1.9x+)
+        if (!edActive && (zoom >= 3.1 || (isPlayerCap && zoom >= 1.9))) {
           const capLabel = ownerCountry?.capital || p.name;
-          const capFont = Math.max(2.2, Math.min(5.8, 9.2 / scale));
+          const capFont = Math.max(2.2, Math.min(5.8, 9.0 / scale));
           ctx.font = `700 ${capFont}px "Plus Jakarta Sans", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
-          ctx.fillText(capLabel, px + 0.35 / scale, py + 4.4 * u + 0.35 / scale);
-          ctx.fillStyle = isPlayerCap ? '#fde047' : '#f8fafc';
-          ctx.fillText(capLabel, px, py + 4.4 * u);
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+          ctx.fillText(capLabel, pxPos + 0.35 / scale, pyPos + outerR * 1.35 + 0.35 / scale);
+          ctx.fillStyle = isPlayerCap ? '#fde047' : '#e2e8f0';
+          ctx.fillText(capLabel, pxPos, pyPos + outerR * 1.35);
         }
         ctx.restore();
       }
+
       if (zoom >= PROVINCE_DETAIL_ZOOM) {
         for (const pid of vc.straitIds) {
           const p = curState.provinces[pid];
@@ -1607,10 +1967,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.fill();
         }
       }
+
       // Airbase markers (visible from 2.8x+ on owned/allied/enemy airfields)
       if (zoom >= 2.8) {
-        for (const p of Object.values(curState.provinces)) {
-          if (!(p.buildings.airbase && p.buildings.airbase > 0)) continue;
+        for (const pid of summary.airbaseProvIds) {
+          const p = curState.provinces[pid];
+          if (!p || !(p.buildings.airbase && p.buildings.airbase > 0)) continue;
           if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
           const ax = p.cx + 7.5 / scale;
           const ay = p.cy - 6.5 / scale;
@@ -1634,7 +1996,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
-    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges, Siege Bars & Active Battle Clashes
+    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges (Naval strictly offshore!), Siege Bars & Active Battle Clashes
+    const getUnitPoint = (unit: ArmyUnit | undefined, p: Province) => {
+      if (unit && isNavalUnit(unit.unitType)) {
+        return vc.provSeaAnchor[p.id] || { x: p.cx, y: p.cy };
+      }
+      return { x: p.cx, y: p.cy };
+    };
+
     const armiesByProv = new Map<number, ArmyUnit[]>();
     for (const a of Object.values(curState.armies)) {
       if (!armiesByProv.has(a.provinceId)) armiesByProv.set(a.provinceId, []);
@@ -1647,26 +2016,30 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (!isOwn && !isEnemy && zoom < PROVINCE_DETAIL_ZOOM) continue;
 
         const hops = [a.provinceId, a.targetProvinceId, ...(a.routeQueue || [])];
+        const naval = isNavalUnit(a.unitType);
         for (let i = 0; i < hops.length - 1; i++) {
           const fromP = curState.provinces[hops[i]];
           const toP = curState.provinces[hops[i + 1]];
           if (!fromP || !toP) continue;
+          const ptFrom = naval ? vc.provSeaAnchor[fromP.id] || { x: fromP.cx, y: fromP.cy } : { x: fromP.cx, y: fromP.cy };
+          const ptTo = naval ? vc.provSeaAnchor[toP.id] || { x: toP.cx, y: toP.cy } : { x: toP.cx, y: toP.cy };
           const isSeaLeg =
-            !fromP.neighbors.includes(toP.id) &&
-            !isAirUnit(a.unitType) &&
-            !((a.attachedAirCapacity || 0) >= a.manpower);
+            naval ||
+            (!fromP.neighbors.includes(toP.id) &&
+              !isAirUnit(a.unitType) &&
+              !((a.attachedAirCapacity || 0) >= a.manpower));
           const color = isSeaLeg ? '#38bdf8' : isOwn ? '#fbbf24' : '#ef4444';
 
           ctx.strokeStyle = color;
           ctx.lineWidth = (i === 0 ? 2.4 : 1.7) / scale;
           ctx.setLineDash(isSeaLeg ? [4 / scale, 3 / scale] : [6 / scale, 3.5 / scale]);
           ctx.beginPath();
-          ctx.moveTo(fromP.cx, fromP.cy);
-          ctx.lineTo(toP.cx, toP.cy);
+          ctx.moveTo(ptFrom.x, ptFrom.y);
+          ctx.lineTo(ptTo.x, ptTo.y);
           ctx.stroke();
           ctx.setLineDash([]);
 
-          drawRouteArrowhead(ctx, fromP.cx, fromP.cy, toP.cx, toP.cy, 5 / scale, color);
+          drawRouteArrowhead(ctx, ptFrom.x, ptFrom.y, ptTo.x, ptTo.y, 5 / scale, color);
         }
       }
     }
@@ -1681,7 +2054,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
       cx: number,
       cy: number,
       pid: number,
-      nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>,
+      isNavalBadge: boolean,
+      nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }>,
       nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
     ) => {
       if (unitList.length === 0) return;
@@ -1698,8 +2072,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const bx = cx - bw / 2;
       const by = cy - bh / 2;
 
-      ctx.fillStyle = isPlayerUnit ? '#1d4ed8' : isWarEnemy ? '#b91c1c' : '#334155';
-      ctx.strokeStyle = isSelected ? '#facc15' : '#f8fafc';
+      ctx.fillStyle = isPlayerUnit
+        ? isNavalBadge
+          ? '#0369a1'
+          : '#1d4ed8'
+        : isWarEnemy
+        ? '#b91c1c'
+        : '#334155';
+      ctx.strokeStyle = isSelected ? '#facc15' : isNavalBadge ? '#7dd3fc' : '#f8fafc';
       ctx.lineWidth = (isSelected ? 2.2 : 1.0) / scale;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 2 / scale);
@@ -1717,7 +2097,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ctx.fillText(`${totalK}K`, cx + 4.5 / scale, cy);
 
       if (isPlayerUnit) {
-        nextArmyBoxes.push({ provId: pid, x: cx, y: cy, hw: bw / 2 + 2 / scale, hh: bh / 2 + 2 / scale });
+        nextArmyBoxes.push({
+          provId: pid,
+          x: cx,
+          y: cy,
+          hw: bw / 2 + 2 / scale,
+          hh: bh / 2 + 2 / scale,
+          isNaval: isNavalBadge,
+        });
         if (isSelected) {
           const btnLabel = inspectorOpen ? 'Detayları Gizle' : 'Detayları Göster';
           ctx.font = `600 ${7.4 / scale}px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -1751,45 +2138,68 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     };
 
-    const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
+    const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }> = [];
     const nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
     for (const [pid, list] of armiesByProv.entries()) {
       const p = curState.provinces[pid];
-      if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+      if (!p || p.cx < vMinX - 35 || p.cx > vMaxX + 35 || p.cy < vMinY - 35 || p.cy > vMaxY + 35) continue;
+
+      const landList = list.filter((a) => !isNavalUnit(a.unitType));
+      const navalList = list.filter((a) => isNavalUnit(a.unitType));
       const bat = activeBattleByProv.get(pid);
-      if (bat) {
-        const atkUnits = list.filter(
-          (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
-        );
-        const defUnits = list.filter(
-          (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
-        );
-        const offset = 21 / scale;
 
-        // Visual clash spark lines between opposing armies facing each other
-        ctx.save();
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.4 / scale;
-        ctx.beginPath();
-        ctx.moveTo(p.cx - 4 / scale, p.cy - 4 / scale);
-        ctx.lineTo(p.cx + 4 / scale, p.cy + 4 / scale);
-        ctx.moveTo(p.cx + 4 / scale, p.cy - 4 / scale);
-        ctx.lineTo(p.cx - 4 / scale, p.cy + 4 / scale);
-        ctx.stroke();
-        ctx.restore();
+      if (landList.length > 0) {
+        if (bat) {
+          const atkUnits = landList.filter(
+            (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
+          );
+          const defUnits = landList.filter(
+            (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
+          );
+          const offset = 21 / scale;
 
-        drawArmyBadge(atkUnits, p.cx - offset, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
-        drawArmyBadge(defUnits, p.cx + offset, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
-      } else {
-        drawArmyBadge(list, p.cx, p.cy, pid, nextArmyBoxes, nextDetailBoxes);
+          ctx.save();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.4 / scale;
+          ctx.beginPath();
+          ctx.moveTo(p.cx - 4 / scale, p.cy - 4 / scale);
+          ctx.lineTo(p.cx + 4 / scale, p.cy + 4 / scale);
+          ctx.moveTo(p.cx + 4 / scale, p.cy - 4 / scale);
+          ctx.lineTo(p.cx - 4 / scale, p.cy + 4 / scale);
+          ctx.stroke();
+          ctx.restore();
+
+          drawArmyBadge(atkUnits, p.cx - offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+          drawArmyBadge(defUnits, p.cx + offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+        } else {
+          drawArmyBadge(landList, p.cx, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+        }
+      }
+
+      if (navalList.length > 0) {
+        const seaPt = getUnitPoint(navalList[0], p);
+        if (bat) {
+          const atkSea = navalList.filter(
+            (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
+          );
+          const defSea = navalList.filter(
+            (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
+          );
+          const offset = 18 / scale;
+          drawArmyBadge(atkSea, seaPt.x - offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+          drawArmyBadge(defSea, seaPt.x + offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+        } else {
+          drawArmyBadge(navalList, seaPt.x, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+        }
       }
     }
     visibleArmyBoxesRef.current = nextArmyBoxes;
     visibleArmyDetailBoxesRef.current = nextDetailBoxes;
 
     // 4b. Province Siege Occupation Progress Bars
-    for (const p of Object.values(curState.provinces)) {
-      if (!p.occupationProgress || p.occupationProgress <= 0) continue;
+    for (const pid of summary.siegeProvIds) {
+      const p = curState.provinces[pid];
+      if (!p || !p.occupationProgress || p.occupationProgress <= 0) continue;
       if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
       const barW = 28 / scale;
       const barH = 3.5 / scale;
@@ -1899,21 +2309,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
     visibleBattleBoxesRef.current = nextBattleBoxes;
 
     ctx.restore();
-
-    if (!lowSpec) {
-      const vig = ctx.createRadialGradient(
-        cw * 0.5,
-        ch * 0.5,
-        Math.min(cw, ch) * 0.32,
-        cw * 0.5,
-        ch * 0.5,
-        Math.max(cw, ch) * 0.74
-      );
-      vig.addColorStop(0, 'rgba(2, 6, 23, 0)');
-      vig.addColorStop(1, 'rgba(2, 6, 23, 0.34)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, cw, ch);
-    }
 
     if (curBox) {
       ctx.save();
@@ -2272,7 +2667,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
         .filter((a) => {
           if (a.ownerId !== state.playerCountryId) return false;
           const p = state.provinces[a.provinceId];
-          return p && p.cx >= minX && p.cx <= maxX && p.cy >= minY && p.cy <= maxY;
+          if (!p) return false;
+          const anchor = isNavalUnit(a.unitType)
+            ? vectorCache.provSeaAnchor[p.id] || { x: p.cx, y: p.cy }
+            : { x: p.cx, y: p.cy };
+          return anchor.x >= minX && anchor.x <= maxX && anchor.y >= minY && anchor.y <= maxY;
         })
         .map((a) => a.id);
       if (inside.length > 0) onSelectArmies(inside, true);
@@ -2289,6 +2688,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const { wx, wy } = screenToWorld(e.clientX, e.clientY);
       const p = pickProvinceAtWorld(wx, wy);
 
+      if (peaceMapPickMode && p && peacePickEnemyIds?.includes(p.owner)) {
+        onTogglePeaceProvince?.(p.id);
+        return;
+      }
+
+      if (airStrikeTargetMode && p && p.owner !== state.playerCountryId) {
+        onAirStrikeOrder?.(p.id);
+        return;
+      }
+
       // Clicking the on-map 'Detayları Göster / Gizle' button toggles the army inspector without moving troops
       const hitDetailBox = visibleArmyDetailBoxesRef.current.find(
         (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
@@ -2304,7 +2713,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
       );
       if (hitArmyBox && e.shiftKey) {
         const myArmiesHere = Object.values(state.armies)
-          .filter((a) => a.provinceId === hitArmyBox.provId && a.ownerId === state.playerCountryId)
+          .filter(
+            (a) =>
+              a.provinceId === hitArmyBox.provId &&
+              a.ownerId === state.playerCountryId &&
+              (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
+          )
           .map((a) => a.id);
         if (myArmiesHere.length > 0) {
           const merged = new Set(selectedArmyIds);
@@ -2360,10 +2774,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
         return;
       }
 
-      // Check direct click on an own army badge -> select & arm immediate click-to-march!
+      // Check direct click on an own army/fleet badge -> select & arm immediate click-to-march!
       if (hitArmyBox) {
         const myArmiesHere = Object.values(state.armies)
-          .filter((a) => a.provinceId === hitArmyBox.provId && a.ownerId === state.playerCountryId)
+          .filter(
+            (a) =>
+              a.provinceId === hitArmyBox.provId &&
+              a.ownerId === state.playerCountryId &&
+              (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
+          )
           .map((a) => a.id);
         if (myArmiesHere.length > 0) {
           onSelectArmies(myArmiesHere, true);
@@ -2491,6 +2910,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const { wx, wy } = screenToWorld(t.clientX, t.clientY);
         const p = pickProvinceAtWorld(wx, wy);
 
+        if (peaceMapPickMode && p && peacePickEnemyIds?.includes(p.owner)) {
+          onTogglePeaceProvince?.(p.id);
+          dragRef.current.active = false;
+          pinchDistRef.current = null;
+          return;
+        }
+
+        if (airStrikeTargetMode && p && p.owner !== state.playerCountryId) {
+          onAirStrikeOrder?.(p.id);
+          dragRef.current.active = false;
+          pinchDistRef.current = null;
+          return;
+        }
+
         const hitDetailTouch = visibleArmyDetailBoxesRef.current.find(
           (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
         );
@@ -2503,13 +2936,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
         if (peaceMapPickMode && p && peacePickEnemyIds?.includes(p.owner)) {
           onTogglePeaceProvince?.(p.id);
-          dragRef.current.active = false;
-          pinchDistRef.current = null;
-          return;
-        }
-
-        if (airStrikeTargetMode && p) {
-          onAirStrikeOrder?.(p.id);
           dragRef.current.active = false;
           pinchDistRef.current = null;
           return;

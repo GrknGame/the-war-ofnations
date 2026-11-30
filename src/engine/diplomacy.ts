@@ -1,13 +1,215 @@
-import { GameState, GovernmentType, NewsItem, Ultimatum } from '../types/game';
+import { Coalition, DiplomaticRelation, GameState, GovernmentType, NewsItem, Ultimatum } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
-import { getCountryModifiers } from './state';
+import { getCountryModifiers, recomputeGlobalRanks } from './state';
+import { adjustCharacterRelation } from './relations';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
   getExcludedPlayerLeaderNames,
   randomizePartiesOnPoliticalShift,
 } from '../data/politicalParties';
+
+function ensurePairRelation(state: GameState, aId: string, bId: string): [DiplomaticRelation, DiplomaticRelation] {
+  const cA = state.countries[aId];
+  const cB = state.countries[bId];
+  if (!cA.relations[bId]) {
+    cA.relations[bId] = {
+      score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0,
+      militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0,
+    };
+  }
+  if (!cB.relations[aId]) {
+    cB.relations[aId] = {
+      score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0,
+      militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0,
+    };
+  }
+  return [cA.relations[bId], cB.relations[aId]];
+}
+
+export function recordDiplomaticIncident(
+  state: GameState,
+  victimCountryId: string,
+  actorCountryId: string,
+  type: string,
+  penalty: number,
+  label: string
+) {
+  const victim = state.countries[victimCountryId];
+  if (!victim) return;
+  if (!victim.diplomaticIncidents) victim.diplomaticIncidents = [];
+  victim.diplomaticIncidents.push({
+    day: state.day,
+    type,
+    actorId: actorCountryId,
+    penalty,
+    label,
+  });
+  if (victim.diplomaticIncidents.length > 24) {
+    victim.diplomaticIncidents = victim.diplomaticIncidents.slice(-24);
+  }
+}
+
+export function toggleRelationImprovement(
+  state: GameState,
+  fromId: string,
+  toId: string
+): { ok: boolean; active: boolean; msg: string } {
+  const fromC = state.countries[fromId];
+  const toC = state.countries[toId];
+  if (!fromC || !toC || fromId === toId) {
+    return { ok: false, active: false, msg: 'Geçersiz ülke.' };
+  }
+  const [relA] = ensurePairRelation(state, fromId, toId);
+  if (relA.atWar) {
+    return { ok: false, active: false, msg: `${toC.nameTR} ile savaş halindeyken ilişki geliştirilemez.` };
+  }
+  if (!fromC.activeEnvoyTargets) fromC.activeEnvoyTargets = [];
+  const exists = fromC.activeEnvoyTargets.includes(toId);
+  if (exists) {
+    fromC.activeEnvoyTargets = fromC.activeEnvoyTargets.filter((id) => id !== toId);
+    return { ok: true, active: false, msg: `${toC.nameTR} ile ilişki geliştirme görevi durduruldu.` };
+  }
+  if (fromC.activeEnvoyTargets.length >= 4) {
+    return { ok: false, active: false, msg: 'Aynı anda en fazla 4 ülke ile aktif ilişki geliştirme yürütülebilir.' };
+  }
+  fromC.activeEnvoyTargets.push(toId);
+  relA.lastEnvoyDay = state.day;
+  return {
+    ok: true,
+    active: true,
+    msg: `${toC.nameTR} nezdinde kalıcı diplomatik ilişki geliştirme başlatıldı (zamanla artacak).`,
+  };
+}
+
+export function processDiplomacyDaily(state: GameState) {
+  const currentYear = 1914 + Math.floor(state.day / 365);
+
+  for (const c of Object.values(state.countries)) {
+    if (c.isExileMode) continue;
+
+    // Decay diplomatic incidents older than 18 months
+    if (c.diplomaticIncidents && c.diplomaticIncidents.length > 0) {
+      c.diplomaticIncidents = c.diplomaticIncidents.filter((inc) => state.day - inc.day < 540);
+    }
+
+    // Active relation improvement missions: gradual daily progress!
+    if (c.activeEnvoyTargets && c.activeEnvoyTargets.length > 0) {
+      const mods = getCountryModifiers(state, c);
+      const leaderA = state.characters[c.leaderId];
+      const dipStat = leaderA?.stats.diplomacy || 25;
+      const dailyStep = Math.max(0.35, Math.min(1.15, 0.42 + mods.diplomacyBonus * 0.015 + dipStat * 0.004));
+      const keptTargets: string[] = [];
+
+      for (const targetId of c.activeEnvoyTargets) {
+        const targetC = state.countries[targetId];
+        if (!targetC || targetC.isExileMode) continue;
+        const [relA, relB] = ensurePairRelation(state, c.id, targetId);
+        if (relA.atWar || relA.score >= 100) continue;
+
+        relA.score = +Math.min(100, relA.score + dailyStep).toFixed(2);
+        relB.score = +Math.min(100, relB.score + dailyStep * 0.92).toFixed(2);
+        relA.lastEnvoyDay = state.day;
+
+        // Every 7 days, leaders also slowly build personal rapport
+        if (state.day % 7 === 0 && leaderA) {
+          const leaderB = state.characters[targetC.leaderId];
+          if (leaderB && leaderB.isAlive) {
+            adjustCharacterRelation(leaderA, leaderB, 2, 'Sürekli Diplomatik Temas', currentYear + 2);
+          }
+        }
+        keptTargets.push(targetId);
+      }
+      c.activeEnvoyTargets = keptTargets;
+    }
+  }
+}
+
+export function evaluateDiplomaticProposal(
+  state: GameState,
+  fromId: string,
+  toId: string,
+  kind: 'nap' | 'alliance' | 'military_access' | 'coalition'
+): { accepted: boolean; reason: string; score: number } {
+  const fromC = state.countries[fromId];
+  const toC = state.countries[toId];
+  if (!fromC || !toC) return { accepted: false, reason: 'Ülke bulunamadı.', score: -100 };
+  if (toC.isPlayer) return { accepted: true, reason: 'Oyuncu kararı.', score: 100 };
+
+  const [relA, relB] = ensurePairRelation(state, fromId, toId);
+  if (relA.atWar) return { accepted: false, reason: `${toC.nameTR} ile savaş halindesiniz.`, score: -100 };
+  if (relA.embargo || relB.embargo) {
+    return { accepted: false, reason: `${toC.nameTR} yürürlükteki ekonomik ambargo nedeniyle teklifi reddetti.`, score: -80 };
+  }
+
+  const mods = getCountryModifiers(state, fromC);
+  const recentIncidents = (toC.diplomaticIncidents || []).filter(
+    (inc) => inc.actorId === fromId && state.day - inc.day < 365
+  );
+  const incidentPenalty = recentIncidents.reduce((s, i) => s + i.penalty, 0);
+  const recentTruce = relB.truceUntilDay > state.day;
+  const sameGov = fromC.government === toC.government;
+  const sameRel = fromC.religionId === toC.religionId;
+  const opposingGov =
+    (fromC.government === 'republic' && (toC.government === 'military_dict' || toC.government === 'absolute_monarchy')) ||
+    (toC.government === 'republic' && (fromC.government === 'military_dict' || fromC.government === 'absolute_monarchy'));
+
+  // Check if target is allied to someone we are currently at war with
+  const atWarWithAlly = Object.entries(toC.relations).some(
+    ([otherId, r]) => (r.allianceUntilDay || 0) > state.day && fromC.relations[otherId]?.atWar
+  );
+  if (atWarWithAlly) {
+    return {
+      accepted: false,
+      reason: `${toC.nameTR}, müttefikiyle savaşta olduğunuz için teklifi kesin olarak reddetti.`,
+      score: -60,
+    };
+  }
+
+  let acceptScore = relB.score + mods.diplomacyBonus * 0.6;
+  if (sameGov) acceptScore += 10;
+  if (sameRel) acceptScore += 8;
+  if (opposingGov) acceptScore -= 14;
+  if (recentTruce) acceptScore -= 24;
+  acceptScore -= incidentPenalty;
+
+  // Power & leader personal relation factor
+  const leaderA = state.characters[fromC.leaderId];
+  const leaderB = state.characters[toC.leaderId];
+  if (leaderA && leaderB) {
+    const personal = leaderB.relations?.[leaderA.id] || 0;
+    acceptScore += Math.round(personal * 0.25);
+  }
+  if (toC.globalRank <= 15 && fromC.globalRank > 45 && kind === 'alliance') {
+    acceptScore -= 18; // Superpowers reluctant to entangle with much weaker states unless friendly
+  }
+
+  const requiredMap: Record<typeof kind, number> = {
+    nap: 5,
+    military_access: 28,
+    alliance: 48,
+    coalition: 12,
+  };
+  const required = requiredMap[kind];
+
+  if (acceptScore < required) {
+    const topInc = recentIncidents[recentIncidents.length - 1];
+    const reasonParts: string[] = [];
+    if (topInc) reasonParts.push(`yakın zamandaki "${topInc.label}" olayı`);
+    if (recentTruce) reasonParts.push('henüz taze savaş/ateşkes geçmişi');
+    if (opposingGov) reasonParts.push('yönetim ideolojisi uyuşmazlığı');
+    if (relB.score < required) reasonParts.push(`yetersiz diplomatik ilişki (${Math.round(relB.score)})`);
+    const reasonText = reasonParts.length > 0 ? reasonParts.join(', ') : 'ulusal çıkarlar ve güven eksikliği';
+    return {
+      accepted: false,
+      reason: `${toC.nameTR} teklifi reddetti: ${reasonText} (Kabul Puanı: ${Math.round(acceptScore)} / Gerekli: ${required}).`,
+      score: acceptScore,
+    };
+  }
+
+  return { accepted: true, reason: 'Kabul edildi.', score: acceptScore };
+}
 
 export function sendDiplomaticEnvoy(
   state: GameState,
@@ -19,45 +221,26 @@ export function sendDiplomaticEnvoy(
   const toC = state.countries[toId];
   if (!fromC || !toC || fromId === toId) return { ok: false, msg: 'Geçersiz ülke.' };
 
-  if (!fromC.relations[toId]) {
-    fromC.relations[toId] = {
-      score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0,
-      militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0,
-    };
-  }
-  if (!toC.relations[fromId]) {
-    toC.relations[fromId] = {
-      score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0,
-      militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0,
-    };
-  }
-
-  const relA = fromC.relations[toId];
-  const relB = toC.relations[fromId];
-  const mods = getCountryModifiers(state, fromC);
+  const [relA, relB] = ensurePairRelation(state, fromId, toId);
 
   if (action === 'improve') {
-    const boost = 14 + Math.round(mods.diplomacyBonus * 0.4);
-    relA.score = Math.min(100, relA.score + boost);
-    relB.score = Math.min(100, relB.score + boost);
-    relA.lastEnvoyDay = state.day;
-    return { ok: true, msg: `${toC.nameTR} başkentine elçi ulaştı (+${boost} İlişki).` };
+    const res = toggleRelationImprovement(state, fromId, toId);
+    return { ok: res.ok, msg: res.msg };
   }
 
   if (action === 'nap') {
-    if (relA.score < -10) return { ok: false, msg: 'İlişki -10 altında iken Saldırmazlık Paktı imzalanamaz.' };
+    const ev = evaluateDiplomaticProposal(state, fromId, toId, 'nap');
+    if (!ev.accepted) return { ok: false, msg: ev.reason };
     relA.nonAggressionUntilDay = state.day + 365 * 4;
     relB.nonAggressionUntilDay = state.day + 365 * 4;
-    relA.score = Math.min(100, relA.score + 10);
-    relB.score = Math.min(100, relB.score + 10);
+    relA.score = Math.min(100, relA.score + 8);
+    relB.score = Math.min(100, relB.score + 8);
     return { ok: true, msg: `${toC.nameTR} ile 4 yıllık Saldırmazlık Paktı imzalandı.` };
   }
 
   if (action === 'alliance') {
-    const threshold = fromC.government === toC.government ? 35 : 50;
-    if (relA.score + mods.diplomacyBonus < threshold) {
-      return { ok: false, msg: `İttifak için ilişki en az ${threshold} olmalı (Mevcut: ${relA.score}).` };
-    }
+    const ev = evaluateDiplomaticProposal(state, fromId, toId, 'alliance');
+    if (!ev.accepted) return { ok: false, msg: ev.reason };
     relA.allianceUntilDay = state.day + 365 * 5;
     relB.allianceUntilDay = state.day + 365 * 5;
     relA.militaryAccess = true;
@@ -66,7 +249,8 @@ export function sendDiplomaticEnvoy(
   }
 
   if (action === 'military_access') {
-    if (relA.score < 20) return { ok: false, msg: 'Askeri geçiş için en az +20 ilişki gerekir.' };
+    const ev = evaluateDiplomaticProposal(state, fromId, toId, 'military_access');
+    if (!ev.accepted) return { ok: false, msg: ev.reason };
     relA.militaryAccess = true;
     return { ok: true, msg: `${toC.nameTR} topraklarından askeri geçiş izni alındı.` };
   }
@@ -76,6 +260,7 @@ export function sendDiplomaticEnvoy(
     if (!toC.sanctionedBy.includes(fromId)) toC.sanctionedBy.push(fromId);
     relA.score = Math.max(-100, relA.score - 25);
     relB.score = Math.max(-100, relB.score - 25);
+    recordDiplomaticIncident(state, toId, fromId, 'sanction', 20, 'Ekonomik ambargo');
     return { ok: true, msg: `${toC.nameTR} üzerine ekonomik yaptırım ve ambargo uygulandı.` };
   }
 
@@ -84,6 +269,7 @@ export function sendDiplomaticEnvoy(
     fromC.economy.treasury -= 2000;
     relA.casusBelliUntilDay = state.day + 365 * 2;
     relA.score = Math.max(-100, relA.score - 20);
+    recordDiplomaticIncident(state, toId, fromId, 'casus_belli', 18, 'Savaş sebebi kışkırtması');
     return { ok: true, msg: `${toC.nameTR} aleyhine meşru Savaş Sebebi (Casus Belli) oluşturuldu.` };
   }
 
@@ -93,10 +279,11 @@ export function sendDiplomaticEnvoy(
     relA.nonAggressionUntilDay = 0;
     relB.nonAggressionUntilDay = 0;
     fromC.legitimacy = Math.max(0, fromC.legitimacy - 8);
+    recordDiplomaticIncident(state, toId, fromId, 'broken_pact', 26, 'Tek taraflı pakt feshi');
     return { ok: true, msg: `${toC.nameTR} ile paktlar tek taraflı feshedildi.` };
   }
 
-  return { ok: true, msg: 'Elçi gönderildi.' };
+  return { ok: true, msg: 'Diplomatik nota iletildi.' };
 }
 
 export const WAR_JUSTIFICATIONS: Array<{
@@ -210,7 +397,14 @@ export function declareWar(
     atk.legitimacy = Math.max(0, atk.legitimacy - 24);
     atk.stability = Math.max(5, atk.stability - 10);
     atk.unrest = Math.min(100, atk.unrest + 16);
+    recordDiplomaticIncident(state, defenderId, attackerId, 'truce_broken', 40, 'Barış/saldırmazlık antlaşması ihlali');
+  } else {
+    recordDiplomaticIncident(state, defenderId, attackerId, 'war_aggression', 25, 'Silahlı saldırı');
   }
+
+  // Stop any active envoy relation improvement missions between warring parties
+  atk.activeEnvoyTargets = (atk.activeEnvoyTargets || []).filter((id) => id !== defenderId);
+  def.activeEnvoyTargets = (def.activeEnvoyTargets || []).filter((id) => id !== attackerId);
 
   atk.relations[defenderId] = {
     ...(rel || {
@@ -470,6 +664,7 @@ export function attemptForeignCoup(
   if (!target.sanctionedBy.includes(ownerId)) {
     owner.sanctionedBy.push(targetCountryId);
   }
+  recordDiplomaticIncident(state, targetCountryId, ownerId, 'failed_coup', 38, 'Deşifre olan darbe girişimi');
   if (isSuperpower) {
     owner.legitimacy = Math.max(0, owner.legitimacy - 14);
     owner.unrest = Math.min(100, owner.unrest + 18);
@@ -586,11 +781,48 @@ export function resolveForeignCoupRegime(
       owner.relations[targetCountryId] = { ...target.relations[ownerId] };
     }
   } else if (target) {
-    // Split in two! Half of target provinces become a brand-new puppet country
+    // Split in two! Pick a contiguous half of target provinces (away from target's capital) for the new state
     const targetProvs = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
-    const nonCap = targetProvs.filter((p) => !p.isCapital);
+    const capProv = targetProvs.find((p) => p.isCapital) || targetProvs[0];
+    const nonCap = targetProvs.filter((p) => p.id !== capProv?.id);
     const splitCount = Math.max(1, Math.floor(targetProvs.length / 2));
-    const splitProvs = (nonCap.length >= splitCount ? nonCap.slice(-splitCount) : targetProvs.slice(Math.floor(targetProvs.length / 2)));
+
+    let splitProvs: typeof targetProvs = [];
+    if (nonCap.length > 0) {
+      // Seed BFS from province farthest from target capital so the partition is clean & contiguous
+      const seedProv = [...nonCap].sort(
+        (a, b) =>
+          Math.hypot(b.cx - (capProv?.cx || 0), b.cy - (capProv?.cy || 0)) -
+          Math.hypot(a.cx - (capProv?.cx || 0), a.cy - (capProv?.cy || 0))
+      )[0];
+      const seen = new Set<number>([seedProv.id]);
+      splitProvs.push(seedProv);
+      const queue = [...seedProv.neighbors];
+      while (splitProvs.length < splitCount && queue.length > 0) {
+        const nid = queue.shift()!;
+        if (seen.has(nid)) continue;
+        seen.add(nid);
+        const np = nonCap.find((p) => p.id === nid);
+        if (np) {
+          splitProvs.push(np);
+          queue.push(...np.neighbors);
+        }
+      }
+      for (const p of nonCap) {
+        if (splitProvs.length >= splitCount) break;
+        if (!seen.has(p.id)) {
+          splitProvs.push(p);
+          seen.add(p.id);
+        }
+      }
+    } else if (targetProvs.length > 0) {
+      splitProvs = targetProvs.slice(Math.floor(targetProvs.length / 2));
+    }
+
+    const sortedSplit = [...splitProvs].sort((a, b) => b.population - a.population);
+    const pupCapProv = sortedSplit[0];
+    const pupPop = splitProvs.reduce((s, p) => s + p.population, 0);
+    const shareRatio = targetProvs.length > 0 ? splitProvs.length / targetProvs.length : 0.5;
     const chosenParty =
       config.partyName.trim() ||
       generateRandomPartyName({
@@ -605,6 +837,11 @@ export function resolveForeignCoupRegime(
       iso2: 'PP',
       nameTR: config.name || `Doğu ${target.nameTR}`,
       nameEN: config.name || `New ${target.nameEN}`,
+      capital: pupCapProv?.name || target.capital,
+      population: Math.max(100000, pupPop || Math.round(target.population * shareRatio)),
+      areaKm2: Math.max(1000, Math.round(target.areaKm2 * shareRatio)),
+      initialProvinceCount: Math.max(1, splitProvs.length),
+      basePowerScore: target.basePowerScore ? Math.round(target.basePowerScore * shareRatio) : undefined,
       partyName: chosenParty,
       parties: randomizePartiesOnPoliticalShift({
         countryId: pupId,
@@ -640,8 +877,20 @@ export function resolveForeignCoupRegime(
       p.owner = pupId;
       p.occupiedBy = null;
       p.occupationProgress = 0;
+      p.isCapital = pupCapProv ? p.id === pupCapProv.id : false;
+    }
+    const targetRemaining = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
+    if (targetRemaining.length > 0) {
+      if (!targetRemaining.some((p) => p.isCapital)) {
+        const fallbackCap = [...targetRemaining].sort((a, b) => b.population - a.population)[0];
+        fallbackCap.isCapital = true;
+        target.capital = fallbackCap.name;
+      }
+      target.population = Math.max(100000, targetRemaining.reduce((s, p) => s + p.population, 0));
+      target.areaKm2 = Math.max(1000, Math.round(target.areaKm2 * (1 - shareRatio)));
     }
     if (owner) owner.relations[pupId] = { ...state.countries[pupId].relations[ownerId] };
+    recomputeGlobalRanks(state);
   }
 
   state.pendingModals.foreignCoupSuccess = undefined;
@@ -655,3 +904,213 @@ export function resolveForeignCoupRegime(
     countryId: ownerId,
   };
 }
+
+// === KOALİSYON SİSTEMİ ===
+
+export function createCoalition(
+  state: GameState,
+  founderId: string,
+  targetId: string,
+  customName?: string
+): { ok: boolean; msg: string; coalitionId?: string } {
+  const founder = state.countries[founderId];
+  const target = state.countries[targetId];
+  if (!founder || !target || founderId === targetId) {
+    return { ok: false, msg: 'Geçersiz koalisyon hedefi.' };
+  }
+  if (founder.isOppositionMode || founder.isExileMode) {
+    return { ok: false, msg: 'Koalisyon kurmak için iktidarda olmalısınız.' };
+  }
+  if (!state.coalitions) state.coalitions = [];
+
+  const existing = state.coalitions.find((co) => co.targetCountryId === targetId && !co.activeWarId);
+  if (existing) {
+    return joinCoalition(state, founderId, existing.id);
+  }
+
+  const colId = `COAL_${state.day}_${founderId}_${targetId}`;
+  const colName = customName?.trim() || `${target.nameTR} Karşıtı Güvenlik Koalisyonu`;
+  const coal: Coalition = {
+    id: colId,
+    name: colName,
+    leaderCountryId: founderId,
+    targetCountryId: targetId,
+    memberIds: [founderId],
+    createdDay: state.day,
+  };
+  state.coalitions.push(coal);
+  const [relA, relB] = ensurePairRelation(state, founderId, targetId);
+  relA.score = Math.max(-100, relA.score - 15);
+  relB.score = Math.max(-100, relB.score - 15);
+
+  state.news.unshift({
+    id: `n_coal_${state.day}_${colId}`,
+    day: state.day,
+    dateStr: formatGameDate(state),
+    category: 'diplomacy',
+    isHeadline: true,
+    title: `KOALİSYON KURULDU: ${colName}`,
+    body: `${founder.nameTR}, ${target.nameTR} etkisini dengelemek için uluslararası bir koalisyon başlattı.`,
+    countryId: founderId,
+  });
+
+  return { ok: true, coalitionId: colId, msg: `${colName} kuruldu! Ülkeleri davet edebilirsiniz.` };
+}
+
+export function joinCoalition(
+  state: GameState,
+  countryId: string,
+  coalitionId: string
+): { ok: boolean; msg: string } {
+  if (!state.coalitions) state.coalitions = [];
+  const coal = state.coalitions.find((c) => c.id === coalitionId);
+  const c = state.countries[countryId];
+  if (!coal || !c) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  if (countryId === coal.targetCountryId) {
+    return { ok: false, msg: 'Hedef ülke kendi karşıtı koalisyona katılamaz.' };
+  }
+  if (coal.memberIds.includes(countryId)) {
+    return { ok: false, msg: `${c.nameTR} zaten bu koalisyonun üyesi.` };
+  }
+  coal.memberIds.push(countryId);
+  return { ok: true, msg: `${c.nameTR}, ${coal.name} koalisyonuna katıldı.` };
+}
+
+export function leaveCoalition(
+  state: GameState,
+  countryId: string,
+  coalitionId: string
+): { ok: boolean; msg: string } {
+  if (!state.coalitions) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  const coal = state.coalitions.find((c) => c.id === coalitionId);
+  if (!coal) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  coal.memberIds = coal.memberIds.filter((id) => id !== countryId);
+  if (coal.memberIds.length === 0) {
+    state.coalitions = state.coalitions.filter((c) => c.id !== coalitionId);
+  } else if (coal.leaderCountryId === countryId) {
+    coal.leaderCountryId = coal.memberIds[0];
+  }
+  return { ok: true, msg: `${coal.name} koalisyonundan ayrıldınız.` };
+}
+
+export function inviteToCoalition(
+  state: GameState,
+  inviterId: string,
+  guestId: string,
+  coalitionId: string
+): { ok: boolean; msg: string } {
+  if (!state.coalitions) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  const coal = state.coalitions.find((c) => c.id === coalitionId);
+  const guest = state.countries[guestId];
+  const target = coal ? state.countries[coal.targetCountryId] : null;
+  if (!coal || !guest || !target) return { ok: false, msg: 'Koalisyon veya davet edilecek ülke yok.' };
+  if (guestId === coal.targetCountryId) return { ok: false, msg: 'Hedef ülke davet edilemez.' };
+  if (coal.memberIds.includes(guestId)) return { ok: false, msg: `${guest.nameTR} zaten koalisyon üyesi.` };
+
+  if (!guest.isPlayer) {
+    const ev = evaluateDiplomaticProposal(state, inviterId, guestId, 'coalition');
+    const relToTarget = guest.relations[coal.targetCountryId]?.score ?? 0;
+    const isTargetAlly = (guest.relations[coal.targetCountryId]?.allianceUntilDay || 0) > state.day;
+    if (isTargetAlly) {
+      return { ok: false, msg: `${guest.nameTR}, ${target.nameTR} ile müttefik olduğu için koalisyon davetini reddetti.` };
+    }
+    const coalitionDesire = ev.score - relToTarget * 0.6 + (coal.targetCountryId === state.playerCountryId ? 10 : 0);
+    if (!ev.accepted && coalitionDesire < 14) {
+      return {
+        ok: false,
+        msg: `${guest.nameTR} koalisyon davetini reddetti (${target.nameTR} ile ilişki: ${Math.round(relToTarget)}).`,
+      };
+    }
+  }
+
+  coal.memberIds.push(guestId);
+  return { ok: true, msg: `${guest.nameTR}, ${coal.name} koalisyonuna katıldı!` };
+}
+
+export function launchCoalitionWar(
+  state: GameState,
+  leaderId: string,
+  coalitionId: string
+): { ok: boolean; msg: string; warId?: string } {
+  if (!state.coalitions) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  const coal = state.coalitions.find((c) => c.id === coalitionId);
+  if (!coal) return { ok: false, msg: 'Koalisyon bulunamadı.' };
+  if (coal.leaderCountryId !== leaderId && !coal.memberIds.includes(leaderId)) {
+    return { ok: false, msg: 'Bu koalisyonun savaş başlatma yetkisi yok.' };
+  }
+  const target = state.countries[coal.targetCountryId];
+  if (!target || target.isExileMode) return { ok: false, msg: 'Koalisyon hedefi geçersiz.' };
+
+  const activeMembers = coal.memberIds.filter(
+    (id) => state.countries[id] && !state.countries[id].isExileMode && !state.countries[id].isOppositionMode
+  );
+  if (activeMembers.length === 0) return { ok: false, msg: 'Savaşa hazır koalisyon üyesi yok.' };
+
+  // Pull target's direct allies into defenders too
+  const defenders = [target.id];
+  for (const [otherId, rel] of Object.entries(target.relations)) {
+    if (
+      (rel.allianceUntilDay || 0) > state.day &&
+      !activeMembers.includes(otherId) &&
+      state.countries[otherId] &&
+      !state.countries[otherId].isExileMode
+    ) {
+      defenders.push(otherId);
+    }
+  }
+
+  for (const aId of activeMembers) {
+    const aC = state.countries[aId];
+    if (!aC) continue;
+    aC.legitimacy = Math.max(0, aC.legitimacy - 2);
+    for (const dId of defenders) {
+      const [rA, rB] = ensurePairRelation(state, aId, dId);
+      rA.score = -100;
+      rB.score = -100;
+      rA.atWar = true;
+      rB.atWar = true;
+      rA.embargo = true;
+      rB.embargo = true;
+      rA.allianceUntilDay = 0;
+      rB.allianceUntilDay = 0;
+      rA.nonAggressionUntilDay = 0;
+      rB.nonAggressionUntilDay = 0;
+      rA.truceUntilDay = 0;
+      rB.truceUntilDay = 0;
+    }
+  }
+
+  const warId = `WAR_COAL_${state.day}_${coal.id}`;
+  state.wars[warId] = {
+    id: warId,
+    name: `${coal.name} Savaşı`,
+    justification: 'ideological',
+    attackers: activeMembers,
+    defenders,
+    startDay: state.day,
+    warScore: 0,
+    attackerCasualties: 0,
+    defenderCasualties: 0,
+    attackerBattlesWon: 0,
+    defenderBattlesWon: 0,
+  };
+  coal.activeWarId = warId;
+
+  state.news.unshift({
+    id: `n_coalwar_${state.day}_${coal.id}`,
+    day: state.day,
+    dateStr: formatGameDate(state),
+    category: 'war',
+    isHeadline: true,
+    title: `KOALİSYON SAVAŞI PATLAK VERDİ: ${coal.name}!`,
+    body: `${activeMembers.length} ülkeden oluşan ${coal.name}, ${target.nameTR} devletine karşı ortak askerî harekât başlattı.`,
+    countryId: leaderId,
+  });
+
+  return {
+    ok: true,
+    warId,
+    msg: `${coal.name} (${activeMembers.length} ülke) ${target.nameTR} karşısında ortak savaş başlattı!`,
+  };
+}
+

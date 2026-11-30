@@ -66,12 +66,16 @@ export interface Character {
   realMotherId?: string | null;
   secrecy?: number; // 0-100
   isLegitimized?: boolean;
+  isIllegitimate?: boolean;
+  biologicalParentCountryId?: string;
+  affairPartnerIds?: string[];
   education?: 'none' | 'military' | 'economics' | 'religious' | 'spoiled';
   specialty?: 'blitzkrieg' | 'defense' | 'logistics' | 'naval' | 'armor' | 'charisma';
   traits: string[];
   stats: StatBlock;
   ambition: number;
   opinionOfLeader: number;
+  relations?: Record<string, number>;
   memories: Record<string, CharacterMemory[]>;
   dna: PortraitDNA;
   civilizationId?: string;
@@ -136,7 +140,12 @@ export interface CountryCabinet {
 export interface CountryEconomy {
   treasury: number;
   secretTreasury: number;
-  annualDiverted: number; // capped at 20% of annual revenue
+  annualDiverted: number; // %20 güvenli yıllık aktarım sınırı
+  secretOil?: number;
+  secretFood?: number;
+  annualDivertedOil?: number;
+  annualDivertedFood?: number;
+  diversionScandals?: number;
   debt: number;
   interestRate: number; // %
   inflation: number;    // %
@@ -247,6 +256,8 @@ export interface Country {
   nextElectionDay: number;
   ohalUntilDay: number;
   powerScore: number;
+  basePowerScore?: number;
+  initialProvinceCount?: number;
   globalRank: number;
   economy: CountryEconomy;
   cabinet: CountryCabinet;
@@ -262,6 +273,14 @@ export interface Country {
   demilitarizedUntilDay?: number;
   lastCoupAttemptDay?: number;
   sponsoredBy?: string;
+  activeEnvoyTargets?: string[];
+  diplomaticIncidents?: Array<{
+    day: number;
+    type: string;
+    actorId: string;
+    penalty: number;
+    label: string;
+  }>;
   warStats?: CountryWarStats;
 }
 
@@ -389,6 +408,16 @@ export interface War {
   capitulatedTriggered?: boolean;
 }
 
+export interface Coalition {
+  id: string;
+  name: string;
+  leaderCountryId: string;
+  targetCountryId: string;
+  memberIds: string[];
+  createdDay: number;
+  activeWarId?: string;
+}
+
 export interface PeaceOfferTerms {
   annexProvinceIds: number[];
   returnProvinceIds: number[];
@@ -508,6 +537,7 @@ export interface GameState {
   battles?: Record<string, ActiveBattle>;
   recentBattleOutcomes?: BattleOutcome[];
   wars: Record<string, War>;
+  coalitions?: Coalition[];
   contracts: TradeContract[];
   ultimatums: Ultimatum[];
   intrigues: IntriguePlot[];

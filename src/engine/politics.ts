@@ -1,6 +1,7 @@
 import { Character, Country, Faction, GameState, NewsItem } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
+import { recomputeGlobalRanks } from './state';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -1098,7 +1099,7 @@ export function createPlayerFaction(
     hasMinistry: null,
     isPurged: false,
     demandedMinistry: opts.demandedMinistry?.trim() || 'İstihbarat & İçişleri',
-    isPlayerControlled: true,
+    isPlayerControlled: Boolean(sponsorC.isPlayer),
     sponsorCountryId: isForeign ? actingCountryId : undefined,
     leaderCharId: leaderChar.id,
     leaderName: leaderChar.name,
@@ -1107,6 +1108,18 @@ export function createPlayerFaction(
   };
 
   targetC.factions.push(fac);
+  if (isForeign && !sponsorC.isPlayer && targetId === state.playerCountryId) {
+    state.news.unshift({
+      id: `n_aicult_${state.day}_${facId}`,
+      day: state.day,
+      dateStr: formatGameDate(state),
+      category: 'intrigue',
+      isHeadline: true,
+      title: `YABANCI ÖRGÜT SIZMASI: ${targetC.nameTR}!`,
+      body: `İstihbarat raporları, ${sponsorC.nameTR} destekli "${cleanName}" (${leaderChar.name}) adlı gizli yapılanmanın ülke içinde örgütlendiğini saptadı!`,
+      countryId: targetId,
+    });
+  }
   return {
     ok: true,
     factionId: facId,
@@ -1553,6 +1566,19 @@ export function settleSponsoredCivilWarPartition(
   civC.legitimacy = 74;
   civC.stability = 68;
   civC.population = allHeldByCiv.reduce((s, p) => s + p.population, 0);
+  civC.initialProvinceCount = Math.max(1, allHeldByCiv.length);
+  if (targetC) {
+    const totalProvsNow = Math.max(1, allHeldByCiv.length + targetRemaining.length);
+    const share = allHeldByCiv.length / totalProvsNow;
+    if (targetC.basePowerScore) {
+      civC.basePowerScore = Math.round(targetC.basePowerScore * share);
+    }
+    civC.areaKm2 = Math.max(1000, Math.round(targetC.areaKm2 * share));
+    if (targetRemaining.length > 0) {
+      targetC.population = Math.max(100000, targetRemaining.reduce((s, p) => s + p.population, 0));
+      targetC.areaKm2 = Math.max(1000, Math.round(targetC.areaKm2 * (1 - share)));
+    }
+  }
 
   if (sponsorC && sponsorId) {
     civC.relations[sponsorId] = {
@@ -1568,6 +1594,7 @@ export function settleSponsoredCivilWarPartition(
     };
     sponsorC.relations[civId] = { ...civC.relations[sponsorId] };
   }
+  recomputeGlobalRanks(state);
 
   const leaderName = state.characters[civC.leaderId]?.name || civC.parties[0]?.leaderName || 'Devlet Başkanı';
   state.news.unshift({
