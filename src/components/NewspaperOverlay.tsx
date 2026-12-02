@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Anchor, ChevronDown, ChevronUp, MapPin, Newspaper, X } from 'lucide-react';
 import { GameState, NewsItem } from '../types/game';
 import { formatGameDate } from '../engine/dynasty';
+import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
 
 interface Props {
   state: GameState;
@@ -49,6 +50,7 @@ export const NewspaperOverlay: React.FC<Props> = ({
 
   const playerC = state.countries[state.playerCountryId];
   const dateStr = formatGameDate(state);
+  const paperProfile = getCountryNewspaperProfile(playerC);
 
   const headlineItems = useMemo(
     () => state.news.filter((n) => isImportantItem(n)),
@@ -199,10 +201,10 @@ export const NewspaperOverlay: React.FC<Props> = ({
                     <span aria-hidden="true">·</span>
                     <span>{dateStr}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{playerC?.nameTR || 'Başkent'} Baskısı</span>
+                    <span>{paperProfile.tagline} · {paperProfile.toneLabel}</span>
                   </div>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-amber-100">
-                    Dünya Postası
+                    {paperProfile.masthead}
                   </h2>
                 </div>
                 <button
@@ -310,6 +312,12 @@ export const NewspaperOverlay: React.FC<Props> = ({
                 <article className="pb-5 border-b border-stone-800 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
                     <span className="text-amber-400 font-semibold">Günün Manşeti</span>
+                    {leadStory.newspaperMasthead && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-stone-300 font-medium">{leadStory.newspaperMasthead}</span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span>{CATEGORY_LABELS_TR[leadStory.category] || leadStory.category}</span>
                     <span aria-hidden="true">·</span>

@@ -12,6 +12,7 @@ import { GLOSSARY_ITEMS } from '../i18n/translations';
 import { setChildEducation } from '../engine/dynasty';
 import { legitimizeSecretChild } from '../engine/intrigue';
 import { resolveCoupMiniGameOutcome } from '../engine/politics';
+import { resolvePolicyDecision } from '../engine/governance';
 import {
   computeCharacterRelation,
   initiateCharacterAffairIntrigue,
@@ -562,19 +563,30 @@ export const GameModals: React.FC<ModalProps> = ({
       {state.pendingModals.exileChoice && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-rose-500/60 rounded-lg max-w-md w-full p-6 space-y-4">
-            <h3 className="font-display text-lg text-rose-400">Başkent Düştü — Sürgün Hükümeti Kur!</h3>
-            <p className="text-xs text-slate-300">Savaşı kaybettiniz! Mücadeleye devam etmek için sığınacağınız dost ülkeyi seçin:</p>
+            <h3 className="font-display text-lg text-rose-400">Sürgün Başkentine Kaçış</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Mücadeleyi kaybetmiş olsanız da yakalanmadınız! Sığınacağınız ülkeyi seçin; sürgünde kişisel servetinizle
+              o ülkede tarikat veya örgüt kurup darbe ya da iç savaşla ev sahibi ülkenin yönetimini ele geçirmeyi deneyebilirsiniz.
+            </p>
             <div className="space-y-2">
-              {state.pendingModals.exileChoice.hostOptions.map((hId) => (
-                <button
-                  key={hId}
-                  onClick={() => onResolveExile(hId)}
-                  className="w-full p-3 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs flex justify-between"
-                >
-                  <span>{state.countries[hId]?.nameTR}</span>
-                  <span className="text-amber-400">Sürgün Başkenti Yap</span>
-                </button>
-              ))}
+              {state.pendingModals.exileChoice.hostOptions.map((hId) => {
+                const isPactHost = Object.values(state.characters).some(
+                  (ch) => ch.countryId === hId && ch.electionPactCountryId === playerC?.id
+                );
+                return (
+                  <button
+                    key={hId}
+                    onClick={() => onResolveExile(hId)}
+                    className="w-full p-3 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs flex justify-between items-center gap-2"
+                  >
+                    <span className="text-slate-100 font-medium">
+                      {state.countries[hId]?.nameTR}
+                      {isPactHost ? ' · Pakt Ortağı' : ''}
+                    </span>
+                    <span className="text-amber-400 whitespace-nowrap shrink-0">Sürgüne Sığın</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -604,7 +616,10 @@ export const GameModals: React.FC<ModalProps> = ({
         );
         const children = (leader?.childrenIds || []).map((id) => state.characters[id]).filter(Boolean);
         const viewerLeader = state.characters[playerC.leaderId];
-        const actChar = (targetId: string, action: 'gift' | 'talk' | 'bond' | 'pressure') => {
+        const actChar = (
+          targetId: string,
+          action: 'gift' | 'talk' | 'bond' | 'pressure' | 'secret_meeting' | 'election_pact' | 'share_secret'
+        ) => {
           if (!viewerLeader) return;
           const next = structuredClone(state);
           const res = performCharacterDiplomacyAction(next, playerC.id, viewerLeader.id, targetId, action);
@@ -621,11 +636,18 @@ export const GameModals: React.FC<ModalProps> = ({
         const renderPersonControls = (targetChar: NonNullable<typeof leader>) => {
           if (!viewerLeader || !targetChar.isAlive || targetChar.id === viewerLeader.id) return null;
           const relVal = computeCharacterRelation(state, viewerLeader, targetChar).total;
+          const isImmediateFamily =
+            viewerLeader.spouseId === targetChar.id ||
+            viewerLeader.fatherId === targetChar.id ||
+            viewerLeader.motherId === targetChar.id ||
+            viewerLeader.childrenIds.includes(targetChar.id) ||
+            targetChar.childrenIds.includes(viewerLeader.id);
           const canAffair =
-            targetChar.countryId !== playerC.id &&
             targetChar.id !== treeC.leaderId &&
-            targetChar.age >= 18;
+            targetChar.age >= 18 &&
+            !isImmediateFamily;
           const affairActive = Boolean(viewerLeader.affairPartnerIds?.includes(targetChar.id));
+          const hasPact = targetChar.electionPactCountryId === playerC.id;
           return (
             <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5 text-[10px]">
               <div className="flex items-center justify-between gap-1">
@@ -635,6 +657,7 @@ export const GameModals: React.FC<ModalProps> = ({
                   }`}
                 >
                   İlişki {relVal > 0 ? `+${relVal}` : relVal}
+                  {hasPact ? ' · Seçim Paktı' : ''}
                 </span>
                 <div className="flex flex-wrap gap-1 justify-end">
                   <button
@@ -657,6 +680,27 @@ export const GameModals: React.FC<ModalProps> = ({
                     className="px-1.5 py-0.5 rounded bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 whitespace-nowrap shrink-0"
                   >
                     Yakınlaş
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'secret_meeting')}
+                    className="px-1.5 py-0.5 rounded bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 whitespace-nowrap shrink-0"
+                  >
+                    Gizli Buluşma
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'election_pact')}
+                    className="px-1.5 py-0.5 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 whitespace-nowrap shrink-0"
+                  >
+                    {hasPact ? 'Pakt Aktif' : 'Seçim Paktı'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actChar(targetChar.id, 'share_secret')}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 whitespace-nowrap shrink-0"
+                  >
+                    Sır Paylaş
                   </button>
                   {canAffair && (
                     <button
@@ -993,6 +1037,66 @@ export const GameModals: React.FC<ModalProps> = ({
           </div>
         </div>
       )}
+
+      {/* 11. Periodic 6-Month & Random Policy Decision Modal */}
+      {state.pendingModals.policyDecision && playerC && (() => {
+        const pd = state.pendingModals.policyDecision;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-amber-500/60 rounded-lg max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">
+                    {pd.kind === 'pension'
+                      ? '6 Aylık Emekli Maaşı Kararı'
+                      : pd.kind === 'wages'
+                      ? '6 Aylık İşçi & Memur Zam Dönemi'
+                      : 'Gündem & Siyasi Karar'}
+                  </div>
+                  <h3 className="font-display text-lg text-slate-100 mt-0.5">{pd.title}</h3>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-300 leading-relaxed">{pd.body}</p>
+
+              <div className="space-y-2">
+                {pd.options.map((opt) => {
+                  const mSub = opt.monthlySubsidyDelta || 0;
+                  const tDelta = opt.treasuryDelta || 0;
+                  const costLabel =
+                    mSub > 0
+                      ? `-${mSub.toLocaleString('tr-TR')}/ay`
+                      : tDelta < 0
+                      ? `${tDelta.toLocaleString('tr-TR')} Hazine`
+                      : tDelta > 0
+                      ? `+${tDelta.toLocaleString('tr-TR')} Hazine`
+                      : 'Ek Bütçe Yükü Yok';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const next = structuredClone(state);
+                        resolvePolicyDecision(next, playerC.id, opt.id);
+                        onUpdateState(next);
+                      }}
+                      className="w-full p-3 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-amber-500/50 text-left space-y-1 transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-amber-300">{opt.label}</span>
+                        <span className="text-[10px] font-mono-num text-slate-400 whitespace-nowrap shrink-0">
+                          {costLabel}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">{opt.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 };

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActiveBattle, ArmyUnit, GameState, MapMode, Province, UnitType } from '../types/game';
 import { WorldMapRaw } from '../engine/state';
 import { getProvinceController, isAirUnit, isHostileController, isNavalUnit } from '../engine/military';
+import { getProvinceDamName, WORLD_CANALS, WORLD_LAKES, WORLD_RIVERS } from '../data/worldWaterAndDams';
+import { formatMaskedManpower, getArmyIntelVisibility } from '../engine/warfareAdvanced';
 
 export type EditLabelTarget =
   | { kind: 'country'; id: string }
@@ -371,57 +373,71 @@ function drawEmbossedMountainRelief(
   isCloseUp: boolean
 ) {
   if (!relief) return;
-  const shadowOff = px(isCloseUp ? 1.3 : 1.7);
+  const shadowOff = px(isCloseUp ? 1.25 : 1.55);
 
-  // 1. Exterior South-East cast drop shadow on surrounding lowlands
+  // 1. Soft multi-pass South-East ambient shadow falloff (feathered cartographic relief)
   ctx.save();
   ctx.translate(shadowOff, shadowOff);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.44)' : 'rgba(2, 6, 23, 0.34)';
+  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.14)' : 'rgba(2, 6, 23, 0.11)';
+  ctx.lineWidth = px(isCloseUp ? 6.4 : 7.2);
+  ctx.stroke(relief.shadowEdgesPath);
+  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.24)' : 'rgba(2, 6, 23, 0.18)';
   ctx.lineWidth = px(isCloseUp ? 3.8 : 4.2);
   ctx.stroke(relief.shadowEdgesPath);
-  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.64)' : 'rgba(2, 6, 23, 0.52)';
+  ctx.strokeStyle = isTerrainMode ? 'rgba(2, 6, 23, 0.36)' : 'rgba(2, 6, 23, 0.28)';
   ctx.lineWidth = px(isCloseUp ? 1.8 : 2.1);
   ctx.stroke(relief.shadowEdgesPath);
   ctx.restore();
 
-  // 2. Clipped raised elevation plateau, NW sunlit / SE shaded bevels & soft hillshade ridges
+  // 2. Clipped sculpted highland plateau, smooth hillshade crests & subtle sunlit NW rim
   ctx.save();
   ctx.clip(relief.allPath);
 
-  ctx.fillStyle = isTerrainMode ? 'rgba(231, 229, 228, 0.16)' : 'rgba(226, 232, 240, 0.085)';
+  ctx.fillStyle = isTerrainMode ? 'rgba(214, 211, 209, 0.14)' : 'rgba(203, 213, 225, 0.065)';
   ctx.fill(relief.allPath);
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const crestLightAlpha = isTerrainMode ? 0.18 : 0.11;
-  const crestDarkAlpha = isTerrainMode ? 0.32 : 0.22;
+  const crestLightAlpha = isTerrainMode ? 0.16 : 0.105;
+  const crestDarkAlpha = isTerrainMode ? 0.24 : 0.165;
   for (const tier of relief.crestTiers) {
+    // Broad soft slope shadow on SE side
     ctx.save();
-    ctx.translate(-tier.offset, -tier.offset);
-    ctx.strokeStyle = `rgba(248, 250, 252, ${crestLightAlpha})`;
-    ctx.lineWidth = tier.strokeW;
+    ctx.translate(tier.offset * 1.15, tier.offset * 1.15);
+    ctx.strokeStyle = `rgba(15, 23, 42, ${crestDarkAlpha * 0.6})`;
+    ctx.lineWidth = tier.strokeW * 1.8;
     ctx.stroke(tier.path);
     ctx.restore();
 
+    // Inner SE shadow core
     ctx.save();
-    ctx.translate(tier.offset * 1.25, tier.offset * 1.25);
+    ctx.translate(tier.offset * 0.72, tier.offset * 0.72);
     ctx.strokeStyle = `rgba(2, 6, 23, ${crestDarkAlpha})`;
-    ctx.lineWidth = tier.strokeW * 1.15;
+    ctx.lineWidth = tier.strokeW * 1.05;
+    ctx.stroke(tier.path);
+    ctx.restore();
+
+    // Soft NW sunlit ridge crest
+    ctx.save();
+    ctx.translate(-tier.offset * 0.7, -tier.offset * 0.7);
+    ctx.strokeStyle = `rgba(248, 250, 252, ${crestLightAlpha})`;
+    ctx.lineWidth = tier.strokeW * 0.92;
     ctx.stroke(tier.path);
     ctx.restore();
   }
 
-  ctx.strokeStyle = isTerrainMode ? 'rgba(255, 255, 255, 0.24)' : 'rgba(248, 250, 252, 0.16)';
-  ctx.lineWidth = px(isCloseUp ? 3.2 : 3.6);
+  // Gentle NW illuminated rim (no harsh stark line)
+  ctx.strokeStyle = isTerrainMode ? 'rgba(248, 250, 252, 0.15)' : 'rgba(241, 245, 249, 0.10)';
+  ctx.lineWidth = px(isCloseUp ? 3.8 : 4.2);
   ctx.stroke(relief.sunEdgesPath);
 
-  ctx.strokeStyle = isTerrainMode ? 'rgba(255, 255, 255, 0.46)' : 'rgba(248, 250, 252, 0.34)';
-  ctx.lineWidth = px(isCloseUp ? 1.3 : 1.5);
+  ctx.strokeStyle = isTerrainMode ? 'rgba(255, 255, 255, 0.24)' : 'rgba(248, 250, 252, 0.17)';
+  ctx.lineWidth = px(isCloseUp ? 1.2 : 1.4);
   ctx.stroke(relief.sunEdgesPath);
 
-  ctx.strokeStyle = isTerrainMode ? 'rgba(15, 23, 42, 0.56)' : 'rgba(2, 6, 23, 0.44)';
+  ctx.strokeStyle = isTerrainMode ? 'rgba(15, 23, 42, 0.34)' : 'rgba(2, 6, 23, 0.26)';
   ctx.lineWidth = px(isCloseUp ? 2.2 : 2.5);
   ctx.stroke(relief.shadowEdgesPath);
 
@@ -833,6 +849,18 @@ export const WorldMapCanvas: React.FC<Props> = ({
           p.cx + dx,
           p.cy + dy
         );
+        // Secondary organic foothills spur branching off the main spine
+        if (span >= 4.2) {
+          const spurAng = baseAng + ((hash % 2 === 0 ? 1 : -1) * Math.PI) / 3.2;
+          const sLen = span * 0.28;
+          targetPath.moveTo(p.cx - dx * 0.18, p.cy - dy * 0.18);
+          targetPath.quadraticCurveTo(
+            p.cx + Math.cos(spurAng) * sLen * 0.5,
+            p.cy + Math.sin(spurAng) * sLen * 0.5,
+            p.cx + Math.cos(spurAng) * sLen,
+            p.cy + Math.sin(spurAng) * sLen
+          );
+        }
       }
     }
 
@@ -873,6 +901,53 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ],
     };
 
+    // Build smooth quadratic-midpoint Bezier Path2D geometry for global lakes, rivers, and canals once
+    const lakePaths = WORLD_LAKES.map((lk) => {
+      const path = new Path2D();
+      const pts = lk.poly;
+      if (pts.length >= 3) {
+        const last = pts[pts.length - 1];
+        const first = pts[0];
+        path.moveTo((last[0] + first[0]) / 2, (last[1] + first[1]) / 2);
+        for (let i = 0; i < pts.length; i++) {
+          const cur = pts[i];
+          const nxt = pts[(i + 1) % pts.length];
+          path.quadraticCurveTo(cur[0], cur[1], (cur[0] + nxt[0]) / 2, (cur[1] + nxt[1]) / 2);
+        }
+        path.closePath();
+      }
+      return { ...lk, path };
+    });
+
+    const buildSmoothLinePath = (points: [number, number][]): { path: Path2D; mid: [number, number] } => {
+      const path = new Path2D();
+      if (points.length === 0) return { path, mid: [0, 0] };
+      path.moveTo(points[0][0], points[0][1]);
+      if (points.length === 2) {
+        path.lineTo(points[1][0], points[1][1]);
+      } else {
+        for (let i = 1; i < points.length - 1; i++) {
+          const mx = (points[i][0] + points[i + 1][0]) / 2;
+          const my = (points[i][1] + points[i + 1][1]) / 2;
+          path.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+        }
+        const last = points[points.length - 1];
+        path.lineTo(last[0], last[1]);
+      }
+      const midPt = points[Math.floor(points.length / 2)] || points[0];
+      return { path, mid: midPt };
+    };
+
+    const riverPaths = WORLD_RIVERS.map((rv) => {
+      const built = buildSmoothLinePath(rv.points);
+      return { ...rv, path: built.path, midX: built.mid[0], midY: built.mid[1] };
+    });
+
+    const canalPaths = WORLD_CANALS.map((cn) => {
+      const built = buildSmoothLinePath(cn.points);
+      return { ...cn, path: built.path };
+    });
+
     return {
       countryGeo,
       countryEntries,
@@ -887,6 +962,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
       mountainRelief,
       forestIds,
       desertIds,
+      lakePaths,
+      riverPaths,
+      canalPaths,
     };
   }, [mapData]);
 
@@ -956,6 +1034,27 @@ export const WorldMapCanvas: React.FC<Props> = ({
         dominantFillByCore[iso3] = RELIGION_COLORS[c?.religionId || 'islam'] || '#64748b';
       } else if (mapMode === 'factions') {
         dominantFillByCore[iso3] = '#1e293b';
+      } else if (mapMode === 'water') {
+        const hasDam = pids.some((pid) => {
+          const pr = state.provinces[pid];
+          return Boolean(
+            pr &&
+              (pr.riverRole?.endsWith('_up') ||
+                pr.riverRole?.endsWith('_upstream') ||
+                (pr.buildings?.dam || 0) > 0)
+          );
+        });
+        const hasDownstream = pids.some((pid) => {
+          const rr = state.provinces[pid]?.riverRole;
+          return Boolean(rr && (rr.endsWith('_down') || rr.endsWith('_mid') || rr.endsWith('_downstream')));
+        });
+        if (hasDam) {
+          dominantFillByCore[iso3] = c?.damCutoffActive ? '#b91c1c' : '#0284c7';
+        } else if (hasDownstream) {
+          dominantFillByCore[iso3] = '#0f766e';
+        } else {
+          dominantFillByCore[iso3] = '#172554';
+        }
       } else if (mapMode === 'resources' || mapMode === 'terrain') {
         const counts: Record<string, number> = {};
         let bestKey = '';
@@ -981,6 +1080,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
     const capitalProvIds: number[] = [];
     const airbaseProvIds: number[] = [];
+    const damProvIds: number[] = [];
     const siegeProvIds: number[] = [];
     const modifiedCores = new Set<string>();
     const changedOwnerIds = new Set<string>();
@@ -992,6 +1092,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     for (const p of Object.values(state.provinces)) {
       if (p.isCapital) capitalProvIds.push(p.id);
       if ((p.buildings?.airbase || 0) > 0) airbaseProvIds.push(p.id);
+      if (p.riverRole || (p.buildings?.dam || 0) > 0) damProvIds.push(p.id);
       if (p.occupationProgress && p.occupationProgress > 0) siegeProvIds.push(p.id);
       if (p.owner !== p.core) {
         modifiedCores.add(p.core);
@@ -1135,6 +1236,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       warSet,
       capitalProvIds,
       airbaseProvIds,
+      damProvIds,
       siegeProvIds,
       modifiedCores,
       splitBorderNeutralPath,
@@ -1196,6 +1298,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
             : '#ef4444';
         }
         return '#1e293b';
+      }
+      if (mapMode === 'water') {
+        if (p.riverRole?.endsWith('_up') || p.riverRole?.endsWith('_upstream') || (p.buildings?.dam || 0) > 0) {
+          return ownerC?.damCutoffActive ? '#dc2626' : '#0284c7';
+        }
+        if (p.riverRole?.endsWith('_down') || p.riverRole?.endsWith('_mid') || p.riverRole?.endsWith('_downstream')) {
+          const upstreamBlocked = Object.values(state.countries).some(
+            (other) => other.id !== p.owner && other.damCutoffActive && (other.relations[p.owner]?.score < 10 || other.relations[p.owner]?.atWar)
+          );
+          return upstreamBlocked ? '#b45309' : '#0d9488';
+        }
+        if (p.terrain === 'desert') return '#452c1e';
+        if (p.terrain === 'coastal') return '#1e3a5f';
+        return '#172554';
       }
       return '#1c2536';
     },
@@ -1394,6 +1510,59 @@ export const WorldMapCanvas: React.FC<Props> = ({
         drawEmbossedMountainRelief(ctx, vc.mountainRelief, px, curMode === 'terrain', false);
       }
 
+      // Worldwide Rivers, Streams, Canals & Lakes (smooth cartographic hydrography)
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const rv of vc.riverPaths) {
+        if (!rv.isMajor && zoom < 1.9 && curMode !== 'water') continue;
+        const baseW = px(rv.width * (curMode === 'water' ? 1.15 : 0.78));
+        // 1. Riverbank valley wash
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(7, 89, 133, 0.45)' : 'rgba(12, 74, 110, 0.34)';
+        ctx.lineWidth = baseW * 1.9;
+        ctx.stroke(rv.path);
+        // 2. Main cerulean river channel
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(14, 165, 233, 0.94)' : 'rgba(56, 189, 248, 0.62)';
+        ctx.lineWidth = baseW;
+        ctx.stroke(rv.path);
+        // 3. Luminous water current highlight
+        if (!lowSpec && (zoom >= 2.1 || curMode === 'water')) {
+          ctx.strokeStyle = curMode === 'water' ? 'rgba(186, 230, 253, 0.72)' : 'rgba(186, 230, 253, 0.38)';
+          ctx.lineWidth = Math.max(0.25, baseW * 0.36);
+          ctx.stroke(rv.path);
+        }
+        if ((curMode === 'water' && zoom >= 2.2) || (rv.isMajor && zoom >= 3.4)) {
+          if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
+            const rFont = Math.max(1.7, Math.min(3.8, 5.4 / scale));
+            ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.75)';
+            ctx.fillText(rv.nameTR, rv.midX + 0.2 / scale, rv.midY - 0.8 / scale);
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+            ctx.fillText(rv.nameTR, rv.midX, rv.midY - 1.0 / scale);
+          }
+        }
+      }
+      for (const cn of vc.canalPaths) {
+        ctx.strokeStyle = 'rgba(8, 51, 68, 0.75)';
+        ctx.lineWidth = px(curMode === 'water' ? 2.1 : 1.5);
+        ctx.stroke(cn.path);
+        ctx.strokeStyle = curMode === 'water' ? '#22d3ee' : 'rgba(34, 211, 238, 0.8)';
+        ctx.lineWidth = px(curMode === 'water' ? 1.25 : 0.85);
+        ctx.stroke(cn.path);
+      }
+      for (const lk of vc.lakePaths) {
+        if (!lk.isMajor && zoom < 2.2 && curMode !== 'water') continue;
+        if (lk.cx < vMinX - 25 || lk.cx > vMaxX + 25 || lk.cy < vMinY - 25 || lk.cy > vMaxY + 25) continue;
+        ctx.fillStyle = curMode === 'water' ? '#0369a1' : '#082644';
+        ctx.fill(lk.path);
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(186, 230, 253, 0.88)' : 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = px(0.55);
+        ctx.stroke(lk.path);
+      }
+      ctx.restore();
+
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
@@ -1550,6 +1719,62 @@ export const WorldMapCanvas: React.FC<Props> = ({
       if (!lowSpec || curMode === 'terrain') {
         drawEmbossedMountainRelief(ctx, vc.mountainRelief, px, curMode === 'terrain', true);
       }
+
+      // Close-up Rivers, Streams, Canals & All Lakes (smooth multi-layered cartographic shading)
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const rv of vc.riverPaths) {
+        const baseW = px(rv.width * (curMode === 'water' ? 1.28 : 0.95));
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(7, 89, 133, 0.48)' : 'rgba(12, 74, 110, 0.38)';
+        ctx.lineWidth = baseW * 1.95;
+        ctx.stroke(rv.path);
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(14, 165, 233, 0.96)' : 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = baseW;
+        ctx.stroke(rv.path);
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(186, 230, 253, 0.76)' : 'rgba(186, 230, 253, 0.48)';
+        ctx.lineWidth = Math.max(0.25, baseW * 0.38);
+        ctx.stroke(rv.path);
+        if (curMode === 'water' || zoom >= 8.0) {
+          if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
+            const rFont = Math.max(1.5, Math.min(3.6, 5.2 / scale));
+            ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+            ctx.fillText(rv.nameTR, rv.midX + 0.2 / scale, rv.midY - 0.8 / scale);
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.92)';
+            ctx.fillText(rv.nameTR, rv.midX, rv.midY - 1.0 / scale);
+          }
+        }
+      }
+      for (const cn of vc.canalPaths) {
+        ctx.strokeStyle = 'rgba(8, 51, 68, 0.8)';
+        ctx.lineWidth = px(2.1);
+        ctx.stroke(cn.path);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = px(1.2);
+        ctx.stroke(cn.path);
+      }
+      for (const lk of vc.lakePaths) {
+        if (lk.cx < vMinX - 35 || lk.cx > vMaxX + 35 || lk.cy < vMinY - 35 || lk.cy > vMaxY + 35) continue;
+        ctx.fillStyle = curMode === 'water' ? '#0369a1' : '#082644';
+        ctx.fill(lk.path);
+        ctx.strokeStyle = curMode === 'water' ? 'rgba(186, 230, 253, 0.92)' : 'rgba(56, 189, 248, 0.68)';
+        ctx.lineWidth = px(0.6);
+        ctx.stroke(lk.path);
+        if (curMode === 'water' || zoom >= 8.2) {
+          const lFont = Math.max(1.7, Math.min(4.0, 5.8 / scale));
+          ctx.font = `italic 600 ${lFont}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+          ctx.fillText(lk.nameTR, lk.cx + 0.2 / scale, lk.cy + 0.2 / scale);
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.92)';
+          ctx.fillText(lk.nameTR, lk.cx, lk.cy);
+        }
+      }
+      ctx.restore();
 
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
@@ -1957,14 +2182,47 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.fillStyle = '#38bdf8';
           ctx.fillRect(p.cx - s / 2, p.cy - s / 2, s, s);
         }
-        for (const pid of vc.damIds) {
+      }
+
+      // Dam / Hydroelectric markers (STRICTLY ONLY in Water / Barajlar map mode — never in political mode!)
+      if (curMode === 'water') {
+        for (const pid of summary.damProvIds) {
           const p = curState.provinces[pid];
-          if (!p || !p.riverRole?.endsWith('_upstream')) continue;
+          if (!p) continue;
+          const hasDam =
+            p.riverRole?.endsWith('_up') || p.riverRole?.endsWith('_upstream') || (p.buildings?.dam || 0) > 0;
+          if (!hasDam) continue;
           if (p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
-          ctx.fillStyle = curState.countries[p.owner]?.damCutoffActive ? '#ef4444' : '#22d3ee';
+          const dx = p.cx + 4.5 / scale;
+          const dy = p.cy - 4.0 / scale;
+          const r = 4.4 / scale;
+          const isCutoff = Boolean(curState.countries[p.owner]?.damCutoffActive);
+          ctx.save();
+          ctx.fillStyle = isCutoff ? '#dc2626' : '#0284c7';
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 0.7 / scale;
           ctx.beginPath();
-          ctx.arc(p.cx + 5 / scale, p.cy - 3 / scale, 2.5 / scale, 0, Math.PI * 2);
+          ctx.arc(dx, dy, r, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
+          // Stylized curved dam wall + water wave
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 0.9 / scale;
+          ctx.beginPath();
+          ctx.arc(dx, dy + r * 0.15, r * 0.55, Math.PI * 1.12, Math.PI * 1.88);
+          ctx.stroke();
+          if (zoom >= 2.2) {
+            const damLabel = getProvinceDamName(p);
+            const dFont = Math.max(2.1, Math.min(4.8, 7.2 / scale));
+            ctx.font = `600 ${dFont}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+            ctx.fillText(damLabel, dx + 0.3 / scale, dy + r + 1.5 / scale);
+            ctx.fillStyle = isCutoff ? '#fca5a5' : '#bae6fd';
+            ctx.fillText(damLabel, dx, dy + r + 1.2 / scale);
+          }
+          ctx.restore();
         }
       }
 
@@ -2089,12 +2347,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
       drawUnitTypeGlyph(ctx, first.unitType, bx + 6.5 / scale, cy, 3.4 / scale);
 
       const sumMan = unitList.reduce((s, x) => s + x.manpower, 0);
-      const totalK = (sumMan / 1000).toFixed(sumMan >= 10000 ? 0 : 1);
+      const visibility = isPlayerUnit ? 'exact' : getArmyIntelVisibility(curState, curState.playerCountryId, first);
+      const manpowerText = formatMaskedManpower(sumMan, visibility);
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${8.5 / scale}px "JetBrains Mono", monospace`;
+      ctx.font = `bold ${visibility === 'estimate' ? 7.0 / scale : 8.5 / scale}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${totalK}K`, cx + 4.5 / scale, cy);
+      ctx.fillText(manpowerText, cx + 4.5 / scale, cy);
 
       if (isPlayerUnit) {
         nextArmyBoxes.push({
@@ -3162,6 +3421,19 @@ export const WorldMapCanvas: React.FC<Props> = ({
             {hoveredOccupier && (
               <div className="text-[10px] text-rose-300 font-semibold mt-0.5">
                 Geçici İşgal: {hoveredOccupier.nameTR}
+              </div>
+            )}
+            {mapMode === 'water' &&
+              (hoveredProv.riverRole?.endsWith('_up') ||
+                hoveredProv.riverRole?.endsWith('_upstream') ||
+                (hoveredProv.buildings?.dam || 0) > 0) && (
+                <div className="text-[10px] text-sky-300 font-semibold mt-0.5">
+                  Baraj: {getProvinceDamName(hoveredProv)}
+                </div>
+              )}
+            {hoveredProv.disasterUntilDay && hoveredProv.disasterUntilDay > state.day && (
+              <div className="text-[10px] text-orange-300 font-semibold mt-0.5">
+                Aktif Doğal Afet Bölgesi
               </div>
             )}
             {selectedArmyIds.length > 0 && (

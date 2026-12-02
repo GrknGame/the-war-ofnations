@@ -1,7 +1,7 @@
 export type Language = 'tr' | 'en';
 export type ScenarioId = '1914' | '1920' | '1939' | '2026';
 export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolute_monarchy' | 'one_party';
-export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions';
+export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions' | 'water';
 export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=10s/day, 2=5s/day, 3=1s/day
 export type ResourceType = 'oil' | 'gold' | 'silver' | 'food' | 'iron' | 'coal' | 'timber' | 'uranium' | 'lithium' | 'industry';
 export type UnitType =
@@ -21,7 +21,120 @@ export type UnitType =
   | 'naval_transport_light'
   | 'naval_transport_medium'
   | 'naval_transport_heavy';
-export type BuildingType = 'oil_refinery' | 'gold_mine' | 'silver_mine' | 'farm' | 'bank' | 'science_center' | 'happiness_center' | 'dictatorship_hq' | 'religious_site' | 'fortress' | 'port' | 'airbase';
+export type BuildingType =
+  | 'oil_refinery'
+  | 'gold_mine'
+  | 'silver_mine'
+  | 'farm'
+  | 'bank'
+  | 'science_center'
+  | 'happiness_center'
+  | 'dictatorship_hq'
+  | 'religious_site'
+  | 'fortress'
+  | 'port'
+  | 'airbase'
+  | 'dam'
+  | 'steel_mill'
+  | 'machinery_plant'
+  | 'tank_plant'
+  | 'chip_fab'
+  | 'railway'
+  | 'highway'
+  | 'airport'
+  | 'trade_port'
+  | 'pipeline';
+
+export type SocialClassId =
+  | 'workers'
+  | 'farmers'
+  | 'soldiers'
+  | 'students'
+  | 'business'
+  | 'civil_servants'
+  | 'retirees';
+
+export interface SocialClassState {
+  id: SocialClassId;
+  happiness: number; // 0-100
+  populationShare: number; // %
+  politicalLean: string;
+  expectationTR: string;
+}
+
+export type LawCategoryId =
+  | 'min_wage'
+  | 'conscription'
+  | 'pension'
+  | 'press'
+  | 'tax_reform'
+  | 'citizenship';
+
+export interface ParliamentState {
+  totalSeats: number;
+  rulingSeats: number;
+  supportBase: number;
+  laws: Record<LawCategoryId, number>;
+  lastBillResult?: {
+    category: LawCategoryId;
+    tier: number;
+    passed: boolean;
+    yesSeats: number;
+    noSeats: number;
+    day: number;
+    msg: string;
+  };
+}
+
+export type MinisterRole = 'economy' | 'defense' | 'interior' | 'foreign' | 'intel';
+
+export interface CabinetMinister {
+  role: MinisterRole;
+  charId: string;
+  name: string;
+  skill: number; // 10-95
+  loyalty: number; // 0-100
+  ambition: number; // 0-100
+  influence: number; // 0-100
+  rivalRole: MinisterRole | null;
+  alliedRoles: MinisterRole[];
+  discreditedUntilDay: number;
+  lastClashDay: number;
+}
+
+export interface StateSecret {
+  id: string;
+  subjectCharId: string;
+  subjectName: string;
+  subjectRole: string;
+  titleTR: string;
+  descTR: string;
+  severity: 'minor' | 'major' | 'explosive';
+  exposed: boolean;
+  exposureRisk: number; // 0-100
+  discoveredDay: number;
+  coveredUpUntilDay: number;
+}
+
+export interface PolicyDecisionOption {
+  id: string;
+  label: string;
+  desc: string;
+  treasuryDelta?: number;
+  inflationDelta?: number;
+  legitimacyDelta?: number;
+  monthlySubsidyDelta?: number;
+  classImpacts?: Partial<Record<SocialClassId, number>>;
+  specialEffect?: string;
+}
+
+export interface PolicyDecisionModal {
+  id: string;
+  kind: 'pension' | 'wages' | 'random';
+  title: string;
+  body: string;
+  options: PolicyDecisionOption[];
+}
 
 export interface StatBlock {
   management: number; // Yönetim
@@ -50,6 +163,22 @@ export interface CharacterMemory {
   expiresYear: number;
 }
 
+export interface LeaderPsychState {
+  stress: number; // 0-100
+  happiness: number; // 0-100
+  anger: number; // 0-100
+  fear: number; // 0-100
+  illness?: string;
+  illnessSeverity?: number; // 0-100
+  addiction?: string;
+  termExtensions: number;
+  isRetired?: boolean;
+  retiredOnDay?: number;
+  wroteBook?: boolean;
+  testamentSuccessorId?: string | null;
+  testamentNote?: string;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -69,6 +198,7 @@ export interface Character {
   isIllegitimate?: boolean;
   biologicalParentCountryId?: string;
   affairPartnerIds?: string[];
+  affairMessagesCount?: number;
   education?: 'none' | 'military' | 'economics' | 'religious' | 'spoiled';
   specialty?: 'blitzkrieg' | 'defense' | 'logistics' | 'naval' | 'armor' | 'charisma';
   traits: string[];
@@ -94,6 +224,13 @@ export interface Character {
     | 'aunt_maternal'
     | 'sibling';
   originCountryId?: string;
+  electionPactCountryId?: string;
+  secretPactActive?: boolean;
+  sharedSecrets?: string[];
+  psych?: LeaderPsychState;
+  studyAbroadCountryId?: string;
+  politicalCareerRole?: 'none' | 'mp' | 'minister' | 'party_leader';
+  personalityNote?: string;
 }
 
 export interface Faction {
@@ -137,6 +274,216 @@ export interface CountryCabinet {
   securityChiefSkill: number;
 }
 
+export interface IndustrialChainStocks {
+  steel: number;
+  machinery: number;
+  fuel: number;
+  chips: number;
+  processedFood: number;
+  armorHardware: number;
+}
+
+export type CompanySector = 'bank' | 'oil' | 'arms' | 'automotive' | 'tech' | 'aviation' | 'shipyard' | 'food';
+export type CompanyOwnership = 'state' | 'private' | 'foreign';
+
+export type CompanyTradeFocus = 'shipping' | 'mining' | 'trade_house' | 'energy' | 'arms' | 'food' | 'tech';
+
+export interface CompanyForeignBranch {
+  hostCountryId: string;
+  investedUsd: number;
+  monthlyIncome: number;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  countryId: string;
+  sector: CompanySector;
+  ownership: CompanyOwnership;
+  sharePrice: number;
+  basePrice: number;
+  prevSharePrice: number;
+  profitMonthly: number;
+  totalShares: number;
+  playerShares: number;
+  foreignSharePct: number;
+  subsidized: boolean;
+  foundedDay: number;
+  tradeFocus?: CompanyTradeFocus;
+  permitted?: boolean;
+  taxRatePct?: number;
+  foreignBranches?: CompanyForeignBranch[];
+}
+
+export interface WarPlan {
+  id: string;
+  name: string;
+  targetCountryId: string;
+  primaryAxisProvIds: number[];
+  secondaryAxisProvIds: number[];
+  defenseLineProvIds: number[];
+  targetCityIds: number[];
+  reserveArmyIds: string[];
+  plannedStartDay: number;
+  assignedGeneralId: string | null;
+  isActive: boolean;
+  createdDay: number;
+}
+
+export type WeaponCategory = 'tank' | 'fighter' | 'warship' | 'rifle' | 'missile';
+
+export interface WeaponDesign {
+  id: string;
+  countryId: string;
+  category: WeaponCategory;
+  name: string;
+  quality: number; // 1-100
+  costMultiplier: number;
+  powerBonusPct: number;
+  createdDay: number;
+}
+
+export interface ArmsContract {
+  id: string;
+  sellerId: string;
+  buyerId: string;
+  weaponId: string;
+  weaponName: string;
+  category: WeaponCategory;
+  monthlyRevenue: number;
+  isLicensed: boolean;
+  expiresDay: number;
+}
+
+export type CountryAIPersonality =
+  | 'expansionist'
+  | 'mercantile'
+  | 'peaceful'
+  | 'revanchist'
+  | 'cautious'
+  | 'opportunist';
+
+export interface HistoricalMemoryEntry {
+  id: string;
+  targetCountryId: string;
+  kind: 'war_loss' | 'lost_territory' | 'broken_treaty' | 'alliance_aid' | 'sanction_hurt' | 'occupation';
+  label: string;
+  weight: number; // negative = grudge, positive = trust
+  day: number;
+}
+
+export type MarketCommodityId =
+  | 'oil'
+  | 'gas'
+  | 'food'
+  | 'iron'
+  | 'copper'
+  | 'coal'
+  | 'steel'
+  | 'chips'
+  | 'weapons'
+  | 'gold'
+  | 'silver'
+  | 'uranium'
+  | 'lithium'
+  | 'timber';
+
+export type BarterAssetId =
+  | MarketCommodityId
+  | 'tanks'
+  | 'electricity'
+  | 'military_tech'
+  | 'port_rights'
+  | 'base_rights'
+  | 'economic_aid'
+  | 'trade_privilege';
+
+export type SettlementCurrency = 'USD' | 'EUR' | 'GOLD' | 'LOCAL' | 'CLEARING';
+
+export interface MarketEventShock {
+  id: string;
+  title: string;
+  commodity: MarketCommodityId | 'all';
+  pctDelta: number;
+  expiresDay: number;
+}
+
+export interface WorldMarketState {
+  prices: Record<MarketCommodityId, number>;
+  prevPrices: Record<MarketCommodityId, number>;
+  demandIndex: Record<MarketCommodityId, number>;
+  supplyIndex: Record<MarketCommodityId, number>;
+  activeShocks: MarketEventShock[];
+}
+
+export interface BlackMarketNetwork {
+  id: string;
+  regionNameTR: string;
+  brokerName: string;
+  riskLevel: number; // 0-100
+  briberyLevel: number; // 0-100
+  demandMult: number;
+  isSupportedByPlayer: boolean;
+  raidedUntilDay: number;
+  localPrices: Record<string, number>;
+}
+
+export interface TradeRouteState {
+  id: string;
+  nameTR: string;
+  kind: 'sea' | 'rail' | 'land' | 'air';
+  corridorTag:
+    | 'suez'
+    | 'turkish_straits'
+    | 'gibraltar'
+    | 'malacca'
+    | 'panama'
+    | 'middle_corridor'
+    | 'north_atlantic'
+    | 'red_sea';
+  controllerId: string;
+  isClosed: boolean;
+  piracyRisk: number; // 0-100
+  submarineThreat: number; // 0-100
+  costMult: number;
+  transitDays: number;
+  cargoCapacity: number;
+  escortLevel: number; // 0-100
+  tollIncomeMonthly: number;
+}
+
+export interface SectorEmbargo {
+  id: string;
+  imposerId: string;
+  targetId: string;
+  scope: 'full' | 'oil_gas' | 'weapons' | 'tech_chips' | 'banking';
+  startedDay: number;
+  allySupporters: string[];
+  detectedBypassVia: string[];
+}
+
+export interface CountryTradeProfile {
+  importTariffPct: number;
+  exportTariffPct: number;
+  whitelistOnly: boolean;
+  whitelistedPartnerIds: string[];
+  preferredCurrency: SettlementCurrency;
+  transferRestricted: boolean;
+  fxReservesUsd: number;
+  tradeCreditLimit: number;
+  unpaidDebtUsd: number;
+  tradeReliability: number; // 0-100
+  totalExportsUsd: number;
+  totalImportsUsd: number;
+  tariffRevenueMonthly: number;
+  canalRevenueMonthly: number;
+  cargoShips: number;
+  portCapacity: number;
+  hoardedCommodities: MarketCommodityId[];
+  rationingCommodities: MarketCommodityId[];
+  revealedSecretsOf: string[];
+}
+
 export interface CountryEconomy {
   treasury: number;
   secretTreasury: number;
@@ -161,6 +508,16 @@ export interface CountryEconomy {
   monthlyIncome: number;
   monthlyExpense: number;
   printedMoneyThisYear: number;
+  industrialChains?: IndustrialChainStocks;
+  electricitySupply?: number;
+  electricityDemand?: number;
+  logisticsScore?: number; // 0-100 national infrastructure health
+  stockIndex?: number; // 1000 baseline (16000 for TUR)
+  stockIndexBaseline?: number;
+  foreignInvestmentAllowed?: boolean;
+  exportSpecialty?: 'chips' | 'oil' | 'food' | 'steel' | 'machinery';
+  disasterFund?: number;
+  tradeProfile?: CountryTradeProfile;
 }
 
 export interface TradeContract {
@@ -174,6 +531,21 @@ export interface TradeContract {
   barterAmount?: number;
   expiresDay: number;
   isBlackMarket?: boolean;
+  commodity?: MarketCommodityId;
+  contractKind?: 'one_time' | 'recurring' | 'multilateral' | 'barter';
+  pricingMode?: 'fixed' | 'floating';
+  durationYears?: 1 | 3 | 5 | 10;
+  currency?: SettlementCurrency;
+  isSecret?: boolean;
+  transitCountryId?: string | null;
+  participantIds?: string[];
+  barterOfferItems?: Array<{ asset: BarterAssetId; amount: number }>;
+  barterRequestItems?: Array<{ asset: BarterAssetId; amount: number }>;
+  installmentsRemaining?: number;
+  missedDeliveries?: number;
+  paymentDelayed?: boolean;
+  discoveredBy?: string[];
+  status?: 'active' | 'breached' | 'sanctioned';
 }
 
 export type WarJustificationId =
@@ -282,6 +654,30 @@ export interface Country {
     label: string;
   }>;
   warStats?: CountryWarStats;
+  socialClasses?: Record<SocialClassId, SocialClassState>;
+  parliament?: ParliamentState;
+  ministers?: Record<MinisterRole, CabinetMinister>;
+  stateSecrets?: StateSecret[];
+  policyState?: {
+    pensionTier: number;
+    wageTier: number;
+    lastPeriodicDay: number;
+    subsidyExpenseMonthly: number;
+  };
+  warPlans?: WarPlan[];
+  weaponDesigns?: WeaponDesign[];
+  veteranHappiness?: number; // 0-100
+  veteransInfluence?: number; // 0-100
+  veteranPensionActive?: boolean;
+  aiPersonality?: CountryAIPersonality;
+  historicalMemory?: HistoricalMemoryEntry[];
+  cyberDefense?: number; // 0-100
+  blackmailDossiers?: Record<string, { strength: number; summary: string; compiledDay: number }>;
+  foreignMoles?: string[]; // target country IDs with infiltrated moles
+  armsEmbargoes?: string[]; // countries embargoed from arms sales
+  noConfidenceCooldownDay?: number;
+  snapElectionCooldownDay?: number;
+  disputedElectionActive?: boolean;
 }
 
 export interface Province {
@@ -317,6 +713,10 @@ export interface Province {
   isAssimilating?: boolean;
   isConvertingReligion?: boolean;
   unrest?: number;
+  damName?: string;
+  disasterType?: NaturalDisasterType | null;
+  disasterUntilDay?: number;
+  refugeePop?: number;
 }
 
 export interface ArmyUnit {
@@ -337,6 +737,8 @@ export interface ArmyUnit {
   supply: number;   // 0-100
   equipment?: number; // 0-100
   training?: number;  // 0-100
+  experience?: number; // 0-100
+  veteranTier?: 'Acemi' | 'Kıdemli' | 'Gazi' | 'Efsane';
   generalId: string | null;
   inBattleId?: string | null;
   isRebelMilitia?: boolean;
@@ -474,6 +876,53 @@ export interface NavalWarning {
   deadlineDay: number;
 }
 
+export type CouncilResolutionType =
+  | 'economic_sanctions'
+  | 'war_crimes_condemnation'
+  | 'peacekeeping_ceasefire'
+  | 'global_trade_accord'
+  | 'arms_limitation';
+
+export interface CouncilResolution {
+  id: string;
+  type: CouncilResolutionType;
+  proposerId: string;
+  targetCountryId?: string;
+  titleTR: string;
+  descTR: string;
+  yesVotes: string[];
+  noVotes: string[];
+  abstainVotes: string[];
+  status: 'voting' | 'passed' | 'rejected' | 'expired';
+  proposedDay: number;
+  deadlineDay: number;
+  expiresDay?: number;
+}
+
+export type NaturalDisasterType = 'earthquake' | 'tsunami' | 'wildfire' | 'flood' | 'drought' | 'volcano';
+
+export interface NaturalDisaster {
+  id: string;
+  type: NaturalDisasterType;
+  nameTR: string;
+  countryId: string;
+  provinceId: number;
+  provinceName: string;
+  severity: number; // 1-100
+  startedDay: number;
+  expiresDay: number;
+  reliefFunded: boolean;
+}
+
+export interface MigrationWave {
+  id: string;
+  fromCountryId: string;
+  toCountryId: string;
+  reason: 'war' | 'famine' | 'collapse' | 'disaster';
+  peopleCount: number;
+  day: number;
+}
+
 export interface NewsItem {
   id: string;
   day: number;
@@ -483,6 +932,8 @@ export interface NewsItem {
   body: string;
   countryId?: string;
   isHeadline?: boolean;
+  newspaperMasthead?: string;
+  editorialTone?: string;
 }
 
 export interface HistorySnapshot {
@@ -546,6 +997,25 @@ export interface GameState {
   activeCrisis: { id: string; nameTR: string; nameEN: string; expiresDay: number } | null;
   globalOilPrice: number;
   globalFoodPrice: number;
+  globalSupplyHealth?: {
+    chips: number;
+    oil: number;
+    food: number;
+    steel: number;
+    machinery: number;
+  };
+  companies?: Company[];
+  armsContracts?: ArmsContract[];
+  worldMarket?: WorldMarketState;
+  blackMarketNetworks?: BlackMarketNetwork[];
+  tradeRoutes?: TradeRouteState[];
+  sectorEmbargoes?: SectorEmbargo[];
+  worldCouncil?: {
+    resolutions: CouncilResolution[];
+    diplomaticInfluence: Record<string, number>;
+  };
+  activeDisasters?: NaturalDisaster[];
+  migrationWaves?: MigrationWave[];
   historyLog: HistorySnapshot[];
   customEvents: CustomEventRule[];
   pendingModals: {
@@ -593,6 +1063,7 @@ export interface GameState {
       oppositionLeaderDna: PortraitDNA;
       loyalFactionIds: string[];
     };
+    policyDecision?: PolicyDecisionModal;
   };
   tutorialStep: number; // 0..18, -1 = completed/skipped
 }

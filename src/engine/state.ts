@@ -23,6 +23,10 @@ import {
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
+import { assignRealDamNamesToProvinces } from '../data/worldWaterAndDams';
+import { initializeEconomicChainsAndCompanies } from './industrialEconomy';
+import { initializeInternationalTrade } from './internationalTrade';
+import { initializeAIPersonalitiesAndMemory } from './worldSystems';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -32,6 +36,7 @@ import {
 } from '../data/politicalParties';
 import { getRealLeaderFamily, FamilyRelativeDef } from '../data/realLeaderFamilies';
 import { loadSavedMapLabels } from '../network/mapLabelsApi';
+import { initializeGovernanceForCountry } from './governance';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -672,6 +677,15 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   // Apply historical scenario alliances & wars
   applyScenarioDiplomacy(state, opts.scenarioId);
   recomputeGlobalRanks(state);
+
+  // Initialize social classes, parliament, cabinet rivalry, state secrets & policy state
+  for (const country of Object.values(state.countries)) {
+    initializeGovernanceForCountry(state, country);
+  }
+  assignRealDamNamesToProvinces(state.provinces);
+  initializeEconomicChainsAndCompanies(state);
+  initializeInternationalTrade(state);
+  initializeAIPersonalitiesAndMemory(state);
 
   // Initial Chronicle Snapshot
   const playerC = state.countries[opts.countryId];

@@ -3,6 +3,7 @@ import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getCountryModifiers, recomputeGlobalRanks } from './state';
 import { adjustCharacterRelation } from './relations';
+import { getHistoricalMemoryBias, recordHistoricalMemory } from './worldSystems';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -173,6 +174,11 @@ export function evaluateDiplomaticProposal(
   if (opposingGov) acceptScore -= 14;
   if (recentTruce) acceptScore -= 24;
   acceptScore -= incidentPenalty;
+  acceptScore += Math.max(-35, Math.min(25, getHistoricalMemoryBias(toC, fromId) * 0.6));
+  if (toC.aiPersonality === 'peaceful') acceptScore += 10;
+  else if (toC.aiPersonality === 'mercantile' && kind === 'nap') acceptScore += 8;
+  else if (toC.aiPersonality === 'expansionist' && kind === 'nap') acceptScore -= 10;
+  else if (toC.aiPersonality === 'revanchist') acceptScore -= 8;
 
   // Power & leader personal relation factor
   const leaderA = state.characters[fromC.leaderId];
@@ -280,6 +286,7 @@ export function sendDiplomaticEnvoy(
     relB.nonAggressionUntilDay = 0;
     fromC.legitimacy = Math.max(0, fromC.legitimacy - 8);
     recordDiplomaticIncident(state, toId, fromId, 'broken_pact', 26, 'Tek taraflı pakt feshi');
+    recordHistoricalMemory(toC, fromId, 'broken_treaty', `${fromC.nameTR} paktı bozdu`, -22, state.day);
     return { ok: true, msg: `${toC.nameTR} ile paktlar tek taraflı feshedildi.` };
   }
 
@@ -398,8 +405,10 @@ export function declareWar(
     atk.stability = Math.max(5, atk.stability - 10);
     atk.unrest = Math.min(100, atk.unrest + 16);
     recordDiplomaticIncident(state, defenderId, attackerId, 'truce_broken', 40, 'Barış/saldırmazlık antlaşması ihlali');
+    recordHistoricalMemory(def, attackerId, 'broken_treaty', `${atk.nameTR} ateşkes/saldırmazlık paktını bozdu`, -35, state.day);
   } else {
     recordDiplomaticIncident(state, defenderId, attackerId, 'war_aggression', 25, 'Silahlı saldırı');
+    recordHistoricalMemory(def, attackerId, 'occupation', `${atk.nameTR} savaş başlattı`, -18, state.day);
   }
 
   // Stop any active envoy relation improvement missions between warring parties

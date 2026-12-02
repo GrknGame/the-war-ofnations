@@ -14,7 +14,16 @@ import {
 import { formatGameDate } from './dynasty';
 import { declareWar } from './diplomacy';
 import { getCountryModifiers, recomputeGlobalRanks } from './state';
+import { getLawModifiers } from './governance';
 import { generateRandomDNA } from '../visuals/portrait';
+import { getProvinceLogisticsBonus } from './industrialEconomy';
+import {
+  awardBattleExperience,
+  getArmyVeteranMultiplier,
+  getCountryWeaponDesignBonus,
+  getWarPlanCombatModifier,
+} from './warfareAdvanced';
+import { recordHistoricalMemory } from './worldSystems';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -394,6 +403,12 @@ export function recruitUnit(
   }
 
   c.economy.treasury -= spec.cost;
+  const lawMod = getLawModifiers(c);
+  const effectiveManpower =
+    !isNavalUnit(unitType) && !isAirUnit(unitType)
+      ? Math.round(spec.manpower * lawMod.militaryManpowerMult)
+      : spec.manpower;
+  const effectiveMorale = Math.max(45, Math.min(100, 85 + lawMod.militaryMoraleDelta));
   const id = `ARMY_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
   const generals = Object.values(state.characters).filter(
     (ch) => ch.countryId === countryId && ch.isAlive && (ch.role === 'general' || ch.role === 'marshal')
@@ -412,8 +427,8 @@ export function recruitUnit(
     moveProgress: 0,
     stance: 'defend',
     unitType,
-    manpower: spec.manpower,
-    morale: 85,
+    manpower: effectiveManpower,
+    morale: effectiveMorale,
     supply: 100,
     equipment: 100,
     training: spec.baseTraining,
@@ -1161,10 +1176,11 @@ export function computeDailyMoveSpeed(
   const sizeFactor = Math.max(0.74, Math.min(1.12, 1.12 - (army.manpower / 1000) * 0.008));
   // 4. Weather impact
   const weatherFactor = weather.speedMult;
-  // 5. Road & infrastructure level (derived from urbanization, tax income, ports & buildings)
+  // 5. Road & infrastructure level (derived from urbanization, tax income, ports, railways & highways)
   const infraFrom = Math.min(5, Math.floor(fromProv.taxIncome / 18) + (fromProv.buildings.port || 0) + (fromProv.buildings.bank || 0));
   const infraTo = Math.min(5, Math.floor(toProv.taxIncome / 18) + (toProv.buildings.port || 0) + (toProv.buildings.bank || 0));
-  const infraFactor = 0.9 + ((infraFrom + infraTo) / 10) * 0.35;
+  const logFactor = (getProvinceLogisticsBonus(state, fromProv) + getProvinceLogisticsBonus(state, toProv)) * 0.5;
+  const infraFactor = (0.9 + ((infraFrom + infraTo) / 10) * 0.35) * Math.min(1.35, logFactor);
   // 6. General & equipment modifier
   const gen = army.generalId ? state.characters[army.generalId] : null;
   let genFactor = 1.0;
@@ -1212,6 +1228,11 @@ function getCombatPower(
     (0.75 + train / 220);
 
   power *= mods.militaryPower;
+  power *= getArmyVeteranMultiplier(army);
+  if (c) {
+    power *= getCountryWeaponDesignBonus(c, army.unitType);
+    power *= getWarPlanCombatModifier(state, c.id, prov.id, !isDefender);
+  }
   if (c && c.economy.resources.oil <= 0 && (army.unitType === 'armor' || isAirUnit(army.unitType) || isNavalUnit(army.unitType))) {
     power *= 0.45;
   }
@@ -1703,7 +1724,15 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         }
       }
       for (const a of attackers) {
-        if (state.armies[a.id]) a.inBattleId = null;
+        if (state.armies[a.id]) {
+          a.inBattleId = null;
+          awardBattleExperience(state, state.armies[a.id], true, battle.attackerCasualties / Math.max(1, battle.initialAttackerManpower || 10000));
+        }
+      }
+      for (const d of defenders) {
+        if (state.armies[d.id]) {
+          awardBattleExperience(state, state.armies[d.id], false, battle.defenderCasualties / Math.max(1, battle.initialDefenderManpower || 10000));
+        }
       }
 
       const outcome: BattleOutcome = {
@@ -1761,7 +1790,15 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         }
       }
       for (const d of defenders) {
-        if (state.armies[d.id]) d.inBattleId = null;
+        if (state.armies[d.id]) {
+          d.inBattleId = null;
+          awardBattleExperience(state, state.armies[d.id], true, battle.defenderCasualties / Math.max(1, battle.initialDefenderManpower || 10000));
+        }
+      }
+      for (const a of attackers) {
+        if (state.armies[a.id]) {
+          awardBattleExperience(state, state.armies[a.id], false, battle.attackerCasualties / Math.max(1, battle.initialAttackerManpower || 10000));
+        }
       }
 
       const outcome: BattleOutcome = {
@@ -3010,6 +3047,14 @@ export function applyPeaceTreaty(
     if (!lC) continue;
     ensureWarStats(lC).warsLost++;
     lC.postWarRecoveryUntilDay = state.day + 210;
+    recordHistoricalMemory(
+      lC,
+      winnerId,
+      annexedCount > 0 ? 'lost_territory' : 'war_loss',
+      annexedCount > 0 ? `${winnerC?.nameTR || winnerId} ${annexedCount} ili ilhak etti` : `${winnerC?.nameTR || winnerId} karşısında savaş yenilgisi`,
+      annexedCount > 0 ? -24 : -14,
+      state.day
+    );
 
     if (terms.reparations > 0 && winnerC) {
       const pay = Math.min(lC.economy.treasury, terms.reparations);
@@ -3107,23 +3152,79 @@ export function applyPeaceTreaty(
       };
     }
 
-    // Clean up defeated rebel factions or check total defeat exile
-    if (lId.startsWith('REB_') || (lId.startsWith('CIV_') && Object.values(state.provinces).filter((p) => p.owner === lId).length === 0)) {
+    // Clean up defeated rebel factions or check total defeat / civil-war defeat exile
+    const remainingOwnedCount = Object.values(state.provinces).filter((p) => p.owner === lId).length;
+    const lostCivilWarAsPlayer = Boolean(war.isCivilWar && lC.isPlayer);
+
+    if (lId.startsWith('REB_') || (lId.startsWith('CIV_') && remainingOwnedCount === 0)) {
       delete state.countries[lId];
       for (const a of Object.values(state.armies)) {
         if (a.ownerId === lId) delete state.armies[a.id];
       }
-    } else if (Object.values(state.provinces).filter((p) => p.owner === lId).length === 0) {
+    } else if (remainingOwnedCount === 0 || lostCivilWarAsPlayer) {
       if (lC.isPlayer) {
-        const hostOptions = Object.values(state.countries)
-          .filter((x) => !x.isExileMode && x.id !== winnerId && x.id !== lId)
-          .sort((a, b) => (b.relations[lId]?.score || 0) - (a.relations[lId]?.score || 0))
-          .slice(0, 3)
-          .map((x) => x.id);
-        state.pendingModals.exileChoice = {
-          countryId: lId,
-          hostOptions,
-        };
+        // If player lost a civil war while still holding residual provinces, hand them to victor and escape
+        if (lostCivilWarAsPlayer && remainingOwnedCount > 0 && winnerC) {
+          for (const p of Object.values(state.provinces)) {
+            if (p.owner === lId) {
+              p.owner = winnerId;
+              p.occupiedBy = null;
+              p.occupationProgress = 0;
+            }
+          }
+          for (const a of Object.values(state.armies)) {
+            if (a.ownerId === lId) delete state.armies[a.id];
+          }
+        }
+        const leaderChar = state.characters[lC.leaderId];
+        const allyBonus = Object.values(state.characters).some(
+          (ch) => ch.isAlive && ch.electionPactCountryId === lId
+        )
+          ? 0.2
+          : 0;
+        const escapeOdds = Math.min(
+          0.96,
+          0.72 + ((leaderChar?.stats.intrigue || 25) * 0.004) + (lC.economy.secretTreasury >= 2500 ? 0.12 : 0) + allyBonus
+        );
+        const escaped = Math.random() < escapeOdds || lC.economy.secretTreasury >= 1500;
+        if (escaped) {
+          lC.isOppositionMode = false;
+          lC.isExileMode = true;
+          const pactHostIds = new Set(
+            Object.values(state.characters)
+              .filter((ch) => ch.isAlive && ch.electionPactCountryId === lId && ch.countryId !== lId)
+              .map((ch) => ch.countryId)
+          );
+          const hostOptions = Object.values(state.countries)
+            .filter((x) => !x.isExileMode && x.id !== winnerId && x.id !== lId && !x.id.startsWith('REB_'))
+            .sort((a, b) => {
+              const aPact = pactHostIds.has(a.id) ? 80 : 0;
+              const bPact = pactHostIds.has(b.id) ? 80 : 0;
+              return (bPact + (b.relations[lId]?.score || 0)) - (aPact + (a.relations[lId]?.score || 0));
+            })
+            .slice(0, 4)
+            .map((x) => x.id);
+          state.speed = 0;
+          state.pendingModals.exileChoice = {
+            countryId: lId,
+            hostOptions,
+          };
+          state.news.unshift({
+            id: `n_exile_esc_${state.day}`,
+            day: state.day,
+            dateStr,
+            category: 'crisis',
+            isHeadline: true,
+            title: `İÇ SAVAŞ KAYBEDİLDİ — LİDER YAKALANMADAN SÜRGÜNE KAÇTI!`,
+            body: `${leaderChar?.name || lC.nameTR} ele geçirilmeden yurt dışına sığındı. Kişisel servetiyle sığındığı ülkede örgüt kurup mücadeleyi sürdürebilir.`,
+            countryId: lId,
+          });
+        } else {
+          state.speed = 0;
+          state.pendingModals.reignEnded = {
+            reason: 'İç savaşı kaybettiniz ve kaçış yolu tutulduğu için yakalandınız.',
+          };
+        }
       }
     }
   }
@@ -3587,7 +3688,9 @@ export function toggleDamCutoff(state: GameState, countryId: string): { ok: bool
   const c = state.countries[countryId];
   if (!c) return { ok: false, msg: 'Ülke yok.' };
   const hasUpstream = Object.values(state.provinces).some(
-    (p) => p.owner === countryId && p.riverRole?.endsWith('_upstream')
+    (p) =>
+      p.owner === countryId &&
+      (p.riverRole?.endsWith('_up') || p.riverRole?.endsWith('_upstream') || (p.buildings?.dam || 0) > 0)
   );
   if (!hasUpstream) return { ok: false, msg: 'Büyük nehir kaynağı/barajı kontrol etmiyorsunuz.' };
   c.damCutoffActive = !c.damCutoffActive;

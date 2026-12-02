@@ -8,7 +8,14 @@ export interface RelationBreakdown {
   reasons: { label: string; value: number }[];
 }
 
-export type CharacterInteractionKind = 'gift' | 'talk' | 'bond' | 'pressure';
+export type CharacterInteractionKind =
+  | 'gift'
+  | 'talk'
+  | 'bond'
+  | 'pressure'
+  | 'secret_meeting'
+  | 'election_pact'
+  | 'share_secret';
 
 export function computeCharacterRelation(
   state: GameState,
@@ -231,6 +238,69 @@ export function performCharacterDiplomacyAction(
     };
   }
 
+  if (action === 'secret_meeting') {
+    const cost = 750;
+    if (actorC.economy.secretTreasury < cost && actorC.economy.treasury < cost) {
+      return { ok: false, msg: 'Gizli buluşma için 750 bütçe gerekli.' };
+    }
+    if (actorC.economy.secretTreasury >= cost) actorC.economy.secretTreasury -= cost;
+    else actorC.economy.treasury -= cost;
+
+    const delta = 15 + Math.round((sourceChar.stats.intrigue || 20) * 0.14);
+    adjustCharacterRelation(sourceChar, targetChar, delta, 'Gizli Kuliste Güven İnşası', currentYear + 5);
+    targetChar.secretPactActive = true;
+    if (targetChar.countryId === actorCountryId) {
+      targetChar.opinionOfLeader = Math.min(100, targetChar.opinionOfLeader + 10);
+    }
+    return {
+      ok: true,
+      msg: `${targetChar.name} ile gizli buluşma gerçekleştirildi (+${delta} Kişisel Bağ, Gizli Kanal Açıldı).`,
+    };
+  }
+
+  if (action === 'election_pact') {
+    const curRel = computeCharacterRelation(state, sourceChar, targetChar).total;
+    if (curRel < 22) {
+      return {
+        ok: false,
+        msg: `Seçim ve kriz desteği paktı için en az +22 kişisel ilişki gerekli (Mevcut: ${curRel}).`,
+      };
+    }
+    const cost = 1500;
+    if (actorC.economy.secretTreasury < cost && actorC.economy.treasury < cost) {
+      return { ok: false, msg: 'Seçim / Kriz Paktı için 1.500 bütçe gerekli.' };
+    }
+    if (actorC.economy.secretTreasury >= cost) actorC.economy.secretTreasury -= cost;
+    else actorC.economy.treasury -= cost;
+
+    targetChar.electionPactCountryId = actorCountryId;
+    targetChar.secretPactActive = true;
+    adjustCharacterRelation(sourceChar, targetChar, 12, 'Seçim & Zor Gün Desteği Paktı', currentYear + 6);
+    if (targetC && targetC.id !== actorC.id && actorC.relations[targetC.id]) {
+      actorC.relations[targetC.id].score = Math.min(100, actorC.relations[targetC.id].score + 6);
+    }
+    return {
+      ok: true,
+      msg: `${targetChar.name} seçim desteği ve olası kriz/kayıp anında yardım sözü verdi!`,
+    };
+  }
+
+  if (action === 'share_secret') {
+    const cost = 900;
+    if (actorC.economy.secretTreasury < cost) {
+      return { ok: false, msg: 'Gizli dosya paylaşımı için 900 gizli kasa gerekli.' };
+    }
+    actorC.economy.secretTreasury -= cost;
+    adjustCharacterRelation(sourceChar, targetChar, 18, 'Karşılıklı Gizli Dosya Paylaşımı', currentYear + 6);
+    if (!targetChar.sharedSecrets) targetChar.sharedSecrets = [];
+    targetChar.sharedSecrets.push(`SHARE_${state.day}_${sourceChar.id}`);
+    sourceChar.stats.intrigue = Math.min(100, (sourceChar.stats.intrigue || 25) + 1);
+    return {
+      ok: true,
+      msg: `${targetChar.name} ile gizli istihbarat dosyaları paylaşıldı (+18 İlişki, +1 Kurnazlık).`,
+    };
+  }
+
   // 'pressure': diplomatic/personal pressure & warning
   adjustCharacterRelation(sourceChar, targetChar, -18, 'Sert Baskı & Uyarı', currentYear + 3);
   if (targetChar.countryId === actorCountryId) {
@@ -367,11 +437,17 @@ export function initiateCharacterAffairIntrigue(
   if (!sourceChar.isAlive || !targetChar.isAlive) {
     return { ok: false, msg: 'Karakter hayatta değil.' };
   }
-  if (targetChar.countryId === actorCountryId) {
-    return { ok: false, msg: 'Bu entrika hamlesi yabancı ülkelerin eş ve yetişkin çocuklarına yöneliktir.' };
-  }
   if (targetChar.age < 18) {
     return { ok: false, msg: `${targetChar.name} henüz reşit değil.` };
+  }
+  const isImmediateFamily =
+    sourceChar.spouseId === targetChar.id ||
+    sourceChar.fatherId === targetChar.id ||
+    sourceChar.motherId === targetChar.id ||
+    sourceChar.childrenIds.includes(targetChar.id) ||
+    targetChar.childrenIds.includes(sourceChar.id);
+  if (isImmediateFamily) {
+    return { ok: false, msg: 'Birinci derece aile üyeleriyle bu eylem yapılamaz.' };
   }
 
   const targetC = state.countries[targetChar.countryId];
@@ -481,4 +557,29 @@ export function initiateCharacterAffairIntrigue(
       ? `${targetChar.name} (${targetC.nameTR}) ile gizli ilişki yürütüldü; gayriresmi çocuk (${newChild.name}) gizli kayıtlara eklendi (İfşa Riski Aktif!).`
       : `${targetChar.name} (${targetC.nameTR}) ile gizli entrika ilişkisi kuruldu (+18 Kişisel Bağ, İfşa Riski Aktif).`,
   };
+}
+
+export function applyElectionAllyPacts(
+  state: GameState,
+  countryId: string,
+  lostElection: boolean
+): { voteBonus: number; secretAidTotal: number; helperNames: string[] } {
+  const c = state.countries[countryId];
+  if (!c) return { voteBonus: 0, secretAidTotal: 0, helperNames: [] };
+
+  const pactAllies = Object.values(state.characters).filter(
+    (ch) => ch.isAlive && ch.electionPactCountryId === countryId
+  );
+  if (pactAllies.length === 0) return { voteBonus: 0, secretAidTotal: 0, helperNames: [] };
+
+  const helperNames = pactAllies.map((a) => a.name).slice(0, 4);
+  if (!lostElection) {
+    const voteBonus = Math.min(12, pactAllies.length * 3);
+    return { voteBonus, secretAidTotal: 0, helperNames };
+  }
+
+  // Election was lost -> allies wire emergency secret funds for comeback/civil war!
+  const secretAidTotal = Math.min(18000, pactAllies.length * 3500);
+  c.economy.secretTreasury += secretAidTotal;
+  return { voteBonus: 0, secretAidTotal, helperNames };
 }

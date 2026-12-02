@@ -1,0 +1,628 @@
+import {
+  Company,
+  CompanyOwnership,
+  CompanySector,
+  Country,
+  GameState,
+  NewsItem,
+  Province,
+} from '../types/game';
+import { formatGameDate } from './dynasty';
+import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
+
+function makeNews(state: GameState, countryId: string, category: NewsItem['category'], title: string, body: string, isHeadline = false): NewsItem {
+  const c = state.countries[countryId];
+  const prof = getCountryNewspaperProfile(c);
+  return {
+    id: `n_ind_${state.day}_${Math.floor(Math.random() * 99999)}`,
+    day: state.day,
+    dateStr: formatGameDate(state),
+    category,
+    title,
+    body,
+    countryId,
+    isHeadline,
+    newspaperMasthead: prof.masthead,
+    editorialTone: prof.toneLabel,
+  };
+}
+
+export function getExportSpecialtyForCountry(country: Country): 'chips' | 'oil' | 'food' | 'steel' | 'machinery' {
+  if (country.id === 'TWN' || country.id === 'KOR' || country.id === 'JPN' || country.id === 'USA') return 'chips';
+  if (country.id === 'SAU' || country.id === 'RUS' || country.id === 'IRN' || country.id === 'IRQ' || country.id === 'ARE') return 'oil';
+  if (country.id === 'DEU' || country.id === 'CHN' || country.id === 'GBR' || country.id === 'FRA') return 'machinery';
+  if (country.id === 'TUR' || country.id === 'IND' || country.id === 'ITA') return 'steel';
+  if (country.economy.resources.oil > 120) return 'oil';
+  if (country.economy.resources.iron > 90) return 'steel';
+  return 'food';
+}
+
+export function computeCountryLogisticsMetrics(state: GameState, countryId: string): {
+  logisticsScore: number;
+  railCount: number;
+  highwayCount: number;
+  airportCount: number;
+  tradePortCount: number;
+  pipelineCount: number;
+  disruptedProvinces: number;
+} {
+  const owned = Object.values(state.provinces).filter((p) => p.owner === countryId);
+  if (owned.length === 0) {
+    return { logisticsScore: 40, railCount: 0, highwayCount: 0, airportCount: 0, tradePortCount: 0, pipelineCount: 0, disruptedProvinces: 0 };
+  }
+  let railCount = 0;
+  let highwayCount = 0;
+  let airportCount = 0;
+  let tradePortCount = 0;
+  let pipelineCount = 0;
+  let disruptedProvinces = 0;
+  let totalProvScore = 0;
+
+  for (const p of owned) {
+    const b = p.buildings || {};
+    const rail = b.railway || 0;
+    const hwy = b.highway || 0;
+    const air = b.airport || 0;
+    const tport = b.trade_port || 0;
+    const pipe = b.pipeline || 0;
+    railCount += rail;
+    highwayCount += hwy;
+    airportCount += air;
+    tradePortCount += tport;
+    pipelineCount += pipe;
+
+    let provLog = 32 + rail * 14 + hwy * 11 + air * 12 + tport * 13 + pipe * 9;
+    if (p.occupiedBy && p.occupiedBy !== p.owner) {
+      provLog *= 0.45;
+      disruptedProvinces += 1;
+    }
+    if (p.disasterUntilDay && p.disasterUntilDay > state.day) {
+      provLog *= 0.65;
+      disruptedProvinces += 1;
+    }
+    totalProvScore += Math.min(100, provLog);
+  }
+
+  const c = state.countries[countryId];
+  let countryScore = totalProvScore / owned.length;
+  if (c && c.sanctionedBy.length > 0) {
+    countryScore *= Math.max(0.6, 1 - c.sanctionedBy.length * 0.08);
+  }
+  if (c && c.completedTechs.includes('res_adm_2')) {
+    countryScore += 12;
+  }
+
+  return {
+    logisticsScore: Math.round(Math.max(15, Math.min(100, countryScore))),
+    railCount,
+    highwayCount,
+    airportCount,
+    tradePortCount,
+    pipelineCount,
+    disruptedProvinces,
+  };
+}
+
+export function getProvinceLogisticsBonus(state: GameState, prov: Province): number {
+  const b = prov.buildings || {};
+  let score = 1.0 + (b.railway || 0) * 0.14 + (b.highway || 0) * 0.1 + (b.airport || 0) * 0.11 + (b.trade_port || 0) * 0.12 + (b.pipeline || 0) * 0.08;
+  if (prov.occupiedBy && prov.occupiedBy !== prov.owner) score *= 0.48;
+  if (prov.disasterUntilDay && prov.disasterUntilDay > state.day) score *= 0.68;
+  return Math.min(2.1, score);
+}
+
+const SECTOR_TEMPLATES: { sector: CompanySector; suffix: string; basePrice: number; defaultOwn: CompanyOwnership; tradeFocus: Company['tradeFocus'] }[] = [
+  { sector: 'bank', suffix: 'Merkez & Kalkınma Bankası', basePrice: 120, defaultOwn: 'state', tradeFocus: 'trade_house' },
+  { sector: 'oil', suffix: 'Petrolleri A.Ş.', basePrice: 145, defaultOwn: 'state', tradeFocus: 'energy' },
+  { sector: 'arms', suffix: 'Savunma Sanayii A.Ş.', basePrice: 110, defaultOwn: 'state', tradeFocus: 'arms' },
+  { sector: 'automotive', suffix: 'Otomotiv & Makine', basePrice: 95, defaultOwn: 'private', tradeFocus: 'mining' },
+  { sector: 'tech', suffix: 'Teknoloji & Çip Holding', basePrice: 135, defaultOwn: 'private', tradeFocus: 'tech' },
+  { sector: 'shipyard', suffix: 'Denizcilik & Lojistik A.Ş.', basePrice: 105, defaultOwn: 'private', tradeFocus: 'shipping' },
+];
+
+export function initializeEconomicChainsAndCompanies(state: GameState): void {
+  if (!state.globalSupplyHealth) {
+    state.globalSupplyHealth = { chips: 88, oil: 85, food: 90, steel: 88, machinery: 86 };
+  }
+  if (!state.companies) state.companies = [];
+
+  for (const country of Object.values(state.countries)) {
+    if (!country.economy.industrialChains) {
+      country.economy.industrialChains = {
+        steel: Math.round(25 + country.powerScore * 0.15),
+        machinery: Math.round(18 + country.powerScore * 0.1),
+        fuel: Math.round(30 + (country.economy.resources.oil || 0) * 0.35),
+        chips: Math.round(10 + (country.completedTechs.length * 4)),
+        processedFood: Math.round(40 + (country.economy.resources.food || 0) * 0.2),
+        armorHardware: Math.round(12 + country.powerScore * 0.08),
+      };
+    }
+    if (country.economy.logisticsScore === undefined) {
+      country.economy.logisticsScore = computeCountryLogisticsMetrics(state, country.id).logisticsScore;
+    }
+    if (country.economy.stockIndexBaseline === undefined) {
+      country.economy.stockIndexBaseline = country.id === 'TUR' ? 16000 : 1000 + Math.round(country.powerScore * 2.5);
+    }
+    if (country.economy.stockIndex === undefined) {
+      country.economy.stockIndex = country.economy.stockIndexBaseline;
+    }
+    if (country.economy.foreignInvestmentAllowed === undefined) {
+      country.economy.foreignInvestmentAllowed = country.government === 'republic' || country.government === 'monarchy';
+    }
+    if (!country.economy.exportSpecialty) {
+      country.economy.exportSpecialty = getExportSpecialtyForCountry(country);
+    }
+    if (country.economy.disasterFund === undefined) {
+      country.economy.disasterFund = Math.round(country.economy.treasury * 0.05);
+    }
+
+    // Seed companies for major / player countries so stock exchange is immediately active
+    const existingCount = state.companies.filter((cp) => cp.countryId === country.id).length;
+    if (existingCount === 0 && (country.isPlayer || country.globalRank <= 22)) {
+      const shortName = (country.customName || country.nameTR).split(' ')[0];
+      for (const tpl of SECTOR_TEMPLATES) {
+        const bp = Math.round(tpl.basePrice * (0.75 + Math.min(1.8, country.powerScore / 180)));
+        state.companies.push({
+          id: `CMP_${country.id}_${tpl.sector}`,
+          name: `${shortName} ${tpl.suffix}`,
+          countryId: country.id,
+          sector: tpl.sector,
+          ownership: tpl.defaultOwn,
+          sharePrice: bp,
+          basePrice: bp,
+          prevSharePrice: bp,
+          profitMonthly: Math.round(bp * 2.4),
+          totalShares: 1000,
+          playerShares: country.isPlayer && tpl.defaultOwn === 'state' ? 400 : 0,
+          foreignSharePct: tpl.defaultOwn === 'private' ? 12 : 0,
+          subsidized: false,
+          foundedDay: 0,
+          tradeFocus: tpl.tradeFocus,
+          permitted: true,
+          taxRatePct: 18,
+          foreignBranches: [],
+        });
+      }
+    }
+  }
+}
+
+export function processIndustrialChainsMonthly(state: GameState, country: Country): {
+  chainRevenue: number;
+  electricitySupply: number;
+  electricityDemand: number;
+  logisticsScore: number;
+} {
+  if (!country.economy.industrialChains) {
+    country.economy.industrialChains = { steel: 20, machinery: 14, fuel: 25, chips: 8, processedFood: 35, armorHardware: 10 };
+  }
+  const chains = country.economy.industrialChains;
+  const ownedProvs = Object.values(state.provinces).filter((p) => p.owner === country.id);
+  const metrics = computeCountryLogisticsMetrics(state, country.id);
+  country.economy.logisticsScore = metrics.logisticsScore;
+
+  let steelMills = 0;
+  let machineryPlants = 0;
+  let tankPlants = 0;
+  let chipFabs = 0;
+  let refineries = 0;
+  let farms = 0;
+  let dams = 0;
+
+  for (const p of ownedProvs) {
+    const b = p.buildings || {};
+    steelMills += b.steel_mill || 0;
+    machineryPlants += b.machinery_plant || 0;
+    tankPlants += b.tank_plant || 0;
+    chipFabs += b.chip_fab || 0;
+    refineries += b.oil_refinery || 0;
+    farms += b.farm || 0;
+    dams += b.dam || 0;
+  }
+
+  const logisticsFactor = 0.45 + (metrics.logisticsScore / 100) * 0.85;
+  const electricitySupply = Math.round(80 + dams * 42 + refineries * 24 + (country.economy.resources.coal || 0) * 0.8 + ownedProvs.length * 10);
+  const electricityDemand = Math.round(45 + steelMills * 22 + machineryPlants * 26 + tankPlants * 30 + chipFabs * 34 + refineries * 15);
+  country.economy.electricitySupply = electricitySupply;
+  country.economy.electricityDemand = electricityDemand;
+
+  const powerRatio = electricityDemand > 0 ? Math.min(1.1, Math.max(0.35, electricitySupply / electricityDemand)) : 1;
+  const workersMood = country.socialClasses?.workers?.happiness ?? 55;
+  const laborFactor = 0.72 + (workersMood / 100) * 0.4;
+  const globalHealth = state.globalSupplyHealth || { chips: 88, oil: 85, food: 90, steel: 88, machinery: 86 };
+  const chipSupplyFactor = Math.max(0.55, globalHealth.chips / 100);
+  const eff = logisticsFactor * powerRatio * laborFactor;
+
+  let chainRevenue = 0;
+
+  // 1. Iron + Coal -> Steel
+  const steelCap = Math.max(1, steelMills * 12 + Math.floor(ownedProvs.length * 0.8));
+  const ironAvail = country.economy.resources.iron || 0;
+  const coalAvail = country.economy.resources.coal || 0;
+  const steelRuns = Math.min(steelCap, Math.floor(ironAvail * 0.28), Math.floor(coalAvail * 0.25));
+  if (steelRuns > 0) {
+    country.economy.resources.iron = Math.max(0, ironAvail - steelRuns * 0.9);
+    country.economy.resources.coal = Math.max(0, coalAvail - steelRuns * 0.8);
+    const steelOut = Math.round(steelRuns * 1.35 * eff);
+    chains.steel = Math.min(5000, chains.steel + steelOut);
+    chainRevenue += steelOut * 14;
+  }
+
+  // 2. Steel + Oil -> Machinery
+  const machCap = Math.max(1, machineryPlants * 10 + Math.floor(steelMills * 1.5));
+  const machRuns = Math.min(machCap, Math.floor(chains.steel * 0.35));
+  if (machRuns > 0 && (country.economy.resources.oil || 0) >= machRuns * 0.4) {
+    chains.steel = Math.max(0, chains.steel - machRuns);
+    country.economy.resources.oil = Math.max(0, country.economy.resources.oil - machRuns * 0.4);
+    const machOut = Math.round(machRuns * 1.2 * eff * (0.85 + 0.15 * chipSupplyFactor));
+    chains.machinery = Math.min(4000, chains.machinery + machOut);
+    chainRevenue += machOut * 28;
+  }
+
+  // 3. Machinery + Steel -> Armor / Military Hardware
+  const tankCap = Math.max(0, tankPlants * 8 + (country.economy.spending.military > 65 ? 2 : 0));
+  const tankRuns = Math.min(tankCap, Math.floor(chains.machinery * 0.4), Math.floor(chains.steel * 0.3));
+  if (tankRuns > 0) {
+    chains.machinery = Math.max(0, chains.machinery - tankRuns);
+    chains.steel = Math.max(0, chains.steel - tankRuns);
+    const armorOut = Math.round(tankRuns * 1.15 * eff);
+    chains.armorHardware = Math.min(3000, chains.armorHardware + armorOut);
+    chainRevenue += armorOut * 42;
+  }
+
+  // 4. Oil -> Refined Fuel
+  const refCap = Math.max(1, refineries * 12 + metrics.pipelineCount * 5);
+  const fuelRuns = Math.min(refCap, Math.floor((country.economy.resources.oil || 0) * 0.25));
+  if (fuelRuns > 0) {
+    country.economy.resources.oil = Math.max(0, country.economy.resources.oil - fuelRuns * 0.6);
+    const fuelOut = Math.round(fuelRuns * 1.4 * eff);
+    chains.fuel = Math.min(5000, chains.fuel + fuelOut);
+    chainRevenue += fuelOut * 16;
+  }
+
+  // 5. Lithium + Uranium -> Microchips
+  const chipCap = Math.max(0, chipFabs * 9 + (country.completedTechs.includes('res_int_2') ? 3 : 0));
+  const chipRuns = Math.min(chipCap, Math.floor((country.economy.resources.lithium || 0) * 0.45));
+  if (chipRuns > 0) {
+    country.economy.resources.lithium = Math.max(0, country.economy.resources.lithium - chipRuns * 0.7);
+    const chipOut = Math.round(chipRuns * 1.25 * eff);
+    chains.chips = Math.min(3000, chains.chips + chipOut);
+    chainRevenue += chipOut * 65;
+  }
+
+  // 6. Food -> Processed Food
+  const foodCap = Math.max(2, farms * 10 + ownedProvs.length);
+  const foodRuns = Math.min(foodCap, Math.floor((country.economy.resources.food || 0) * 0.22));
+  if (foodRuns > 0) {
+    country.economy.resources.food = Math.max(0, country.economy.resources.food - foodRuns * 0.45);
+    const pfOut = Math.round(foodRuns * 1.3 * eff);
+    chains.processedFood = Math.min(6000, chains.processedFood + pfOut);
+    chainRevenue += pfOut * 9;
+  }
+
+  return {
+    chainRevenue: Math.round(chainRevenue),
+    electricitySupply,
+    electricityDemand,
+    logisticsScore: metrics.logisticsScore,
+  };
+}
+
+export function processStockMarketMonthly(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  initializeEconomicChainsAndCompanies(state);
+  const companies = state.companies || [];
+  const health = state.globalSupplyHealth!;
+
+  // 1. Update Global Economic Interdependence health from wars/sanctions/disasters
+  const activeWars = Object.values(state.wars);
+  const majorCountriesAtWar = new Set<string>();
+  for (const w of activeWars) {
+    for (const id of [...w.attackers, ...w.defenders]) majorCountriesAtWar.add(id);
+  }
+
+  let chipShock = 0;
+  let oilShock = 0;
+  let foodShock = 0;
+  let steelShock = 0;
+  let machShock = 0;
+
+  for (const c of Object.values(state.countries)) {
+    if (c.globalRank > 25 && !c.isPlayer) continue;
+    const isHit = majorCountriesAtWar.has(c.id) || c.sanctionedBy.length >= 2 || c.stability < 32;
+    if (!isHit) continue;
+    const spec = c.economy.exportSpecialty || getExportSpecialtyForCountry(c);
+    const weight = c.globalRank <= 5 ? 9 : c.globalRank <= 15 ? 5 : 3;
+    if (spec === 'chips') chipShock += weight;
+    if (spec === 'oil') oilShock += weight;
+    if (spec === 'food') foodShock += weight;
+    if (spec === 'steel') steelShock += weight;
+    if (spec === 'machinery') machShock += weight;
+  }
+
+  health.chips = Math.max(30, Math.min(100, Math.round(health.chips * 0.7 + (95 - chipShock) * 0.3)));
+  health.oil = Math.max(30, Math.min(100, Math.round(health.oil * 0.7 + (95 - oilShock) * 0.3)));
+  health.food = Math.max(35, Math.min(100, Math.round(health.food * 0.7 + (96 - foodShock) * 0.3)));
+  health.steel = Math.max(35, Math.min(100, Math.round(health.steel * 0.7 + (95 - steelShock) * 0.3)));
+  health.machinery = Math.max(35, Math.min(100, Math.round(health.machinery * 0.7 + (94 - machShock) * 0.3)));
+
+  if (chipShock >= 12 && Math.random() < 0.35) {
+    news.push(
+      makeNews(
+        state,
+        state.playerCountryId,
+        'economy',
+        'Küresel Çip & Tedarik Zinciri Şoku',
+        `Önde gelen teknoloji üreticilerindeki savaş ve yaptırımlar küresel çip arzını %${health.chips} seviyesine düşürdü; sanayi üretimi pahalanıyor.`,
+        true
+      )
+    );
+  }
+
+  // 2. Update individual companies and country stock index
+  const countrySumByCountry: Record<string, { sum: number; count: number }> = {};
+
+  for (const cmp of companies) {
+    const c = state.countries[cmp.countryId];
+    if (!c) continue;
+    cmp.prevSharePrice = cmp.sharePrice;
+
+    const inWar = Object.values(c.relations).some((r) => r.atWar);
+    const occupiedRatio = (() => {
+      const owned = Object.values(state.provinces).filter((p) => p.owner === c.id);
+      if (owned.length === 0) return 0;
+      const occ = owned.filter((p) => p.occupiedBy && p.occupiedBy !== c.id).length;
+      return occ / owned.length;
+    })();
+    const logisticsFactor = (c.economy.logisticsScore ?? 60) / 70;
+    let deltaPct = (c.stability - 50) * 0.0018 + (logisticsFactor - 0.85) * 0.04 + (Math.random() - 0.48) * 0.06;
+
+    if (cmp.sector === 'arms') {
+      if (inWar) deltaPct += 0.11;
+      if ((state.armsContracts || []).some((ac) => ac.sellerId === cmp.countryId)) deltaPct += 0.04;
+    } else if (cmp.sector === 'oil') {
+      if (c.economy.resources.oil > 120) deltaPct += 0.045;
+      if (health.oil < 70) deltaPct += 0.05;
+    } else if (cmp.sector === 'tech') {
+      deltaPct += (health.chips / 100 - 0.8) * 0.18;
+    } else if (cmp.sector === 'bank') {
+      deltaPct -= (c.economy.inflation - 10) * 0.003;
+    }
+
+    if (c.sanctionedBy.length > 0) {
+      deltaPct -= 0.035 * Math.min(4, c.sanctionedBy.length);
+    }
+    if (occupiedRatio > 0.1) {
+      deltaPct -= occupiedRatio * 0.25;
+    }
+    if (cmp.subsidized) {
+      deltaPct += 0.025;
+      if (c.isPlayer && c.economy.treasury > 400) {
+        c.economy.treasury -= 320;
+      }
+    }
+
+    if (cmp.permitted === false) {
+      deltaPct -= 0.08;
+    }
+    const taxDrag = ((cmp.taxRatePct ?? 18) - 18) * 0.002;
+    deltaPct -= taxDrag;
+
+    // Foreign branches yield profit or shrink sharply when host country is in political crisis or war
+    let branchIncome = 0;
+    if (cmp.foreignBranches && cmp.foreignBranches.length > 0) {
+      for (const br of cmp.foreignBranches) {
+        const host = state.countries[br.hostCountryId];
+        if (!host) continue;
+        const hostInWar = Object.values(host.relations).some((r) => r.atWar);
+        const hostCrisis = host.stability < 38 || host.legitimacy < 35 || hostInWar || host.unrest > 55;
+        if (hostCrisis) {
+          br.monthlyIncome = Math.round(br.investedUsd * 0.015);
+          deltaPct -= 0.025;
+        } else {
+          br.monthlyIncome = Math.round(br.investedUsd * (0.065 + (host.stability - 50) * 0.001));
+          deltaPct += 0.012;
+        }
+        branchIncome += br.monthlyIncome;
+      }
+    }
+
+    cmp.sharePrice = Math.max(12, Math.min(cmp.basePrice * 4.5, Number((cmp.sharePrice * (1 + deltaPct)).toFixed(1))));
+    const baseProfit = Math.round((cmp.sharePrice - cmp.basePrice * 0.55) * (cmp.ownership === 'state' ? 5.2 : 3.4) * logisticsFactor);
+    cmp.profitMonthly = (cmp.permitted === false ? 0 : baseProfit) + branchIncome;
+    const taxIncome = Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100)));
+
+    if (cmp.ownership === 'state' && c.economy.treasury !== undefined) {
+      c.economy.treasury += Math.round(cmp.profitMonthly * 0.4) + taxIncome;
+    } else {
+      c.economy.treasury += taxIncome;
+      if (cmp.playerShares > 0 && c.isPlayer) {
+        c.economy.treasury += Math.round((cmp.playerShares / cmp.totalShares) * cmp.profitMonthly * 0.6);
+      }
+    }
+
+    // Bankruptcy or foreign buyout risk
+    if (cmp.sharePrice <= 18 && cmp.ownership !== 'state') {
+      cmp.profitMonthly = -Math.abs(cmp.profitMonthly);
+      if (c.economy.foreignInvestmentAllowed && cmp.foreignSharePct < 65) {
+        cmp.ownership = 'foreign';
+        cmp.foreignSharePct = 60;
+        cmp.sharePrice = Math.max(24, cmp.sharePrice + 8);
+        if (c.isPlayer) {
+          news.push(
+            makeNews(
+              state,
+              c.id,
+              'economy',
+              `Borsa Şoku: ${cmp.name} Yabancı Sermayeye Geçti`,
+              `Sert değer kaybı sonrası ${cmp.name} hisselerinin çoğunluğu yabancı yatırımcılar tarafından satın alındı.`
+            )
+          );
+        }
+      }
+    }
+
+    if (!countrySumByCountry[c.id]) countrySumByCountry[c.id] = { sum: 0, count: 0 };
+    countrySumByCountry[c.id].sum += (cmp.sharePrice / cmp.basePrice) * 1000;
+    countrySumByCountry[c.id].count += 1;
+  }
+
+  for (const [cid, data] of Object.entries(countrySumByCountry)) {
+    const c = state.countries[cid];
+    if (c && data.count > 0) {
+      const baseline = c.economy.stockIndexBaseline ?? (cid === 'TUR' ? 16000 : 1000 + Math.round(c.powerScore * 2.5));
+      c.economy.stockIndex = Math.round((baseline * (data.sum / data.count)) / 1000);
+    }
+  }
+
+  return news;
+}
+
+export function foundCompany(
+  state: GameState,
+  countryId: string,
+  name: string,
+  sector: CompanySector,
+  ownership: CompanyOwnership
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  const cost = ownership === 'state' ? 8500 : 4800;
+  if (c.economy.treasury < cost) return { ok: false, msg: `En az ${cost} hazine gerekiyor.` };
+  c.economy.treasury -= cost;
+  if (!state.companies) state.companies = [];
+
+  const basePrice = 90 + Math.round(c.powerScore * 0.18);
+  const tradeFocusMap: Record<CompanySector, Company['tradeFocus']> = {
+    bank: 'trade_house',
+    oil: 'energy',
+    arms: 'arms',
+    automotive: 'mining',
+    tech: 'tech',
+    aviation: 'shipping',
+    shipyard: 'shipping',
+    food: 'food',
+  };
+  const cmp: Company = {
+    id: `CMP_${countryId}_${sector}_${Date.now()}`,
+    name: name.trim() || `${c.nameTR} ${sector.toUpperCase()} A.Ş.`,
+    countryId,
+    sector,
+    ownership,
+    sharePrice: basePrice,
+    basePrice,
+    prevSharePrice: basePrice,
+    profitMonthly: Math.round(basePrice * 2.5),
+    totalShares: 1000,
+    playerShares: ownership === 'state' ? 600 : 250,
+    foreignSharePct: ownership === 'foreign' ? 55 : 0,
+    subsidized: false,
+    foundedDay: state.day,
+    tradeFocus: tradeFocusMap[sector],
+    permitted: true,
+    taxRatePct: 18,
+    foreignBranches: [],
+  };
+  state.companies.push(cmp);
+  state.news.unshift(
+    makeNews(state, countryId, 'economy', `Yeni Stratejik Şirket: ${cmp.name}`, `${c.nameTR} borsasında ${cmp.name} faaliyete geçti.`)
+  );
+  return { ok: true, msg: `${cmp.name} kuruldu ve borsaya kote edildi.` };
+}
+
+export function buyCompanyShares(
+  state: GameState,
+  buyerCountryId: string,
+  companyId: string,
+  shares = 100
+): { ok: boolean; msg: string } {
+  const buyer = state.countries[buyerCountryId];
+  const cmp = (state.companies || []).find((x) => x.id === companyId);
+  if (!buyer || !cmp) return { ok: false, msg: 'Şirket bulunamadı.' };
+  const target = state.countries[cmp.countryId];
+  if (cmp.countryId !== buyerCountryId && !target?.economy.foreignInvestmentAllowed) {
+    return { ok: false, msg: `${target?.nameTR || 'Bu ülke'} yabancı hisse alımını yasakladı.` };
+  }
+  const cost = Math.round(cmp.sharePrice * (shares / 10));
+  if (buyer.economy.treasury < cost) return { ok: false, msg: `${cost} hazine gerekiyor.` };
+  buyer.economy.treasury -= cost;
+
+  if (cmp.countryId === buyerCountryId) {
+    cmp.playerShares = Math.min(cmp.totalShares, cmp.playerShares + shares);
+  } else {
+    cmp.foreignSharePct = Math.min(100, cmp.foreignSharePct + Math.round((shares / cmp.totalShares) * 100));
+    if (cmp.foreignSharePct >= 51) cmp.ownership = 'foreign';
+  }
+  cmp.sharePrice = Number((cmp.sharePrice * 1.04).toFixed(1));
+  return { ok: true, msg: `${cmp.name} şirketinden ${shares} lot hisse alındı (${cost}).` };
+}
+
+export function sellCompanyShares(
+  state: GameState,
+  countryId: string,
+  companyId: string,
+  shares = 100
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const cmp = (state.companies || []).find((x) => x.id === companyId);
+  if (!c || !cmp || cmp.countryId !== countryId) return { ok: false, msg: 'Şirket bulunamadı.' };
+  const sellAmt = Math.min(shares, cmp.playerShares);
+  if (sellAmt <= 0) return { ok: false, msg: 'Satılacak devlet/oyuncu hissesi yok.' };
+  const gain = Math.round(cmp.sharePrice * (sellAmt / 10));
+  cmp.playerShares -= sellAmt;
+  c.economy.treasury += gain;
+  cmp.sharePrice = Math.max(15, Number((cmp.sharePrice * 0.96).toFixed(1)));
+  return { ok: true, msg: `${cmp.name} hisselerinden ${sellAmt} lot satıldı (+${gain}).` };
+}
+
+export function changeCompanyOwnership(
+  state: GameState,
+  countryId: string,
+  companyId: string,
+  mode: 'privatize' | 'nationalize'
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const cmp = (state.companies || []).find((x) => x.id === companyId);
+  if (!c || !cmp || cmp.countryId !== countryId) return { ok: false, msg: 'Şirket bulunamadı.' };
+
+  if (mode === 'privatize') {
+    if (cmp.ownership === 'private') return { ok: false, msg: 'Şirket zaten özel sektörde.' };
+    const proceeds = Math.round(cmp.sharePrice * 32);
+    c.economy.treasury += proceeds;
+    cmp.ownership = 'private';
+    cmp.playerShares = Math.min(cmp.playerShares, 200);
+    if (c.socialClasses?.business) c.socialClasses.business.happiness = Math.min(100, c.socialClasses.business.happiness + 6);
+    if (c.socialClasses?.workers) c.socialClasses.workers.happiness = Math.max(0, c.socialClasses.workers.happiness - 4);
+    return { ok: true, msg: `${cmp.name} özelleştirildi (+${proceeds} hazine).` };
+  } else {
+    if (cmp.ownership === 'state') return { ok: false, msg: 'Şirket zaten kamu kontrolünde.' };
+    const cost = Math.round(cmp.sharePrice * 38);
+    if (c.economy.treasury < cost) return { ok: false, msg: `Kamulaştırma için ${cost} hazine gerekiyor.` };
+    c.economy.treasury -= cost;
+    cmp.ownership = 'state';
+    cmp.foreignSharePct = 0;
+    cmp.playerShares = 700;
+    if (c.socialClasses?.workers) c.socialClasses.workers.happiness = Math.min(100, c.socialClasses.workers.happiness + 5);
+    if (c.socialClasses?.business) c.socialClasses.business.happiness = Math.max(0, c.socialClasses.business.happiness - 6);
+    return { ok: true, msg: `${cmp.name} kamulaştırıldı (-${cost} hazine).` };
+  }
+}
+
+export function toggleCompanySubsidy(state: GameState, countryId: string, companyId: string): { ok: boolean; msg: string } {
+  const cmp = (state.companies || []).find((x) => x.id === companyId && x.countryId === countryId);
+  if (!cmp) return { ok: false, msg: 'Şirket bulunamadı.' };
+  cmp.subsidized = !cmp.subsidized;
+  return { ok: true, msg: cmp.subsidized ? `${cmp.name} stratejik sübvansiyon kapsamına alındı.` : `${cmp.name} sübvansiyonu durduruldu.` };
+}
+
+export function toggleForeignInvestmentPolicy(state: GameState, countryId: string): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  c.economy.foreignInvestmentAllowed = !c.economy.foreignInvestmentAllowed;
+  return {
+    ok: true,
+    msg: c.economy.foreignInvestmentAllowed
+      ? 'Yabancı yatırımcıların borsada şirket hissesi almasına izin verildi.'
+      : 'Stratejik şirketlerde yabancı sermaye alımı durduruldu.',
+  };
+}

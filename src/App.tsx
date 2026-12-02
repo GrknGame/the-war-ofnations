@@ -34,7 +34,7 @@ import { NewspaperOverlay } from './components/NewspaperOverlay';
 import { ScenarioEditorModal } from './components/ScenarioEditorModal';
 import { LabelCoord, resetAllMapLabelsInDatabase, saveMapLabelsToDatabase } from './network/mapLabelsApi';
 
-const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions'];
+const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions', 'water'];
 const SPEED_MS: Record<GameSpeed, number> = {
   0: 0,
   1: 10000, // 10s/day

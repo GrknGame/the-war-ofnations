@@ -2,6 +2,8 @@ import { Character, Country, Faction, GameState, NewsItem } from '../types/game'
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import { recomputeGlobalRanks } from './state';
+import { computeClassElectionBonus } from './governance';
+import { applyElectionAllyPacts } from './relations';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -475,11 +477,23 @@ export function runElection(state: GameState, countryId: string): NewsItem[] {
   const leader = state.characters[c.leaderId];
   const oratorBonus = leader?.traits.includes('charismatic_orator') ? 6 : 0;
   const mediaMask = c.mediaControl > 50 ? (c.mediaControl - 50) * 0.25 : 0;
+  const classBonus = computeClassElectionBonus(c);
+  const pactPre = applyElectionAllyPacts(state, countryId, false);
 
   // Calculate ruling party score
   const rulingShare = Math.max(
     18,
-    Math.min(72, 32 + (c.stability - 50) * 0.45 + (c.legitimacy - 50) * 0.25 - (c.economy.inflation - 15) * 0.2 + oratorBonus + mediaMask)
+    Math.min(
+      76,
+      32 +
+        (c.stability - 50) * 0.42 +
+        (c.legitimacy - 50) * 0.24 -
+        (c.economy.inflation - 15) * 0.2 +
+        oratorBonus +
+        mediaMask +
+        classBonus +
+        pactPre.voteBonus
+    )
   );
 
   // Update party popularity
@@ -501,6 +515,11 @@ export function runElection(state: GameState, countryId: string): NewsItem[] {
       c.isOppositionMode = true;
       c.oppositionWaitUntilDay = state.day + 365 * 5;
       c.legitimacy = 38;
+      const lossAid = applyElectionAllyPacts(state, countryId, true);
+      const aidNote =
+        lossAid.secretAidTotal > 0
+          ? ` Kişisel müttefikleriniz (${lossAid.helperNames.join(', ')}) gizli kasanıza +${lossAid.secretAidTotal.toLocaleString('tr-TR')} acil yardım aktardı!`
+          : '';
       return [
         {
           id: `n_elec_lose_${state.day}`,
@@ -508,7 +527,7 @@ export function runElection(state: GameState, countryId: string): NewsItem[] {
           dateStr,
           category: 'politics',
           title: `SEÇİM KAYBEDİLDİ: Muhalefet Dönemi Başladı!`,
-          body: `${topOpp.name} %${topOpp.popularity} oyla iktidara geldi. Siyaset panelinden Darbe, İç Savaş veya 5 Yıl Bekleme seçebilirsiniz.`,
+          body: `${topOpp.name} %${topOpp.popularity} oyla iktidara geldi. Siyaset panelinden Darbe, İç Savaş veya 5 Yıl Bekleme seçebilirsiniz.${aidNote}`,
           countryId,
         },
       ];
@@ -1018,10 +1037,14 @@ export function createPlayerFaction(
   if (!cleanName) return { ok: false, msg: 'Örgüt veya tarikat adı boş bırakılamaz.' };
 
   const isForeign = targetId !== actingCountryId;
-  const cost = isForeign ? 3500 : 2000;
-  if (isForeign) {
-    if (sponsorC.economy.secretTreasury < cost && sponsorC.economy.treasury < cost) {
-      return { ok: false, msg: `Yabancı ülkede örgüt kurmak için ${cost.toLocaleString()} gizli kasa veya hazine gerekli.` };
+  const isExileHostBuild = Boolean(sponsorC.isExileMode && targetId === sponsorC.exileHostId);
+  const cost = isExileHostBuild ? 2500 : isForeign ? 3500 : 2000;
+  if (isForeign || sponsorC.isExileMode) {
+    if (sponsorC.economy.secretTreasury < cost && (sponsorC.isExileMode || sponsorC.economy.treasury < cost)) {
+      return {
+        ok: false,
+        msg: `${isExileHostBuild ? 'Sığındığınız ülkede' : 'Yabancı ülkede'} örgüt kurmak için ${cost.toLocaleString()} kişisel servet (gizli kasa) gerekli.`,
+      };
     }
     if (sponsorC.economy.secretTreasury >= cost) sponsorC.economy.secretTreasury -= cost;
     else sponsorC.economy.treasury -= cost;
@@ -1683,6 +1706,150 @@ export function assignFactionLeader(
   return {
     ok: true,
     msg: `${f.name} liderliği ${leaderChar.name} isimli kişiye devredildi.`,
+  };
+}
+
+export function attemptExileHostTakeover(
+  state: GameState,
+  playerCountryId: string,
+  factionId: string,
+  mode: 'coup' | 'civil_war'
+): { ok: boolean; seized?: boolean; msg: string; warId?: string } {
+  const playerC = state.countries[playerCountryId];
+  if (!playerC || !playerC.isExileMode || !playerC.exileHostId) {
+    return { ok: false, msg: 'Sürgün veya ev sahibi ülke bulunamadı.' };
+  }
+  const hostId = playerC.exileHostId;
+  const hostC = state.countries[hostId];
+  if (!hostC) return { ok: false, msg: 'Sığınılan ülke aktif değil.' };
+
+  const fac = hostC.factions.find((f) => f.id === factionId && !f.isPurged);
+  if (!fac) return { ok: false, msg: 'Sığınılan ülkede bu örgüte ulaşılamadı.' };
+
+  if (mode === 'civil_war') {
+    const res = launchForeignFactionCivilWar(state, playerCountryId, hostId, fac.id);
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      warId: res.warId,
+      msg: `Sürgündeki ${fac.name} örgütünüz ${hostC.nameTR} içinde silahlı ayaklanma başlattı!`,
+    };
+  }
+
+  const cost = 5500;
+  if (playerC.economy.secretTreasury < cost) {
+    return { ok: false, msg: `Ev sahibi ülkede darbe için ${cost.toLocaleString('tr-TR')} kişisel servet gerekli.` };
+  }
+  playerC.economy.secretTreasury -= cost;
+
+  const leader = state.characters[playerC.leaderId];
+  const odds = Math.min(
+    0.88,
+    0.26 +
+      fac.power * 0.0044 +
+      ((leader?.stats.intrigue || 25) * 0.0035) +
+      Math.max(0, 60 - hostC.stability) * 0.004 +
+      (hostC.unrest || 0) * 0.003
+  );
+
+  if (Math.random() >= odds) {
+    fac.power = Math.max(10, fac.power - 18);
+    hostC.unrest = Math.min(100, hostC.unrest + 8);
+    if (hostC.relations[playerCountryId]) {
+      hostC.relations[playerCountryId].score = Math.max(-100, hostC.relations[playerCountryId].score - 25);
+    }
+    return {
+      ok: false,
+      seized: false,
+      msg: `${hostC.nameTR} içindeki ${fac.name} darbe girişimi başarısız oldu! Kişisel servet harcandı ve örgüt yıprandı.`,
+    };
+  }
+
+  const hostProvs = Object.values(state.provinces).filter((p) => p.owner === hostId);
+  for (const p of hostProvs) {
+    p.owner = playerCountryId;
+    p.occupiedBy = null;
+    p.occupationProgress = 0;
+    p.loyalty = Math.max(58, p.loyalty - 8);
+  }
+  const hostArmies = Object.values(state.armies).filter((a) => a.ownerId === hostId);
+  hostArmies.forEach((a, idx) => {
+    if (idx % 2 === 0) a.ownerId = playerCountryId;
+    else delete state.armies[a.id];
+  });
+
+  playerC.isExileMode = false;
+  playerC.exileHostId = null;
+  playerC.isOppositionMode = false;
+  playerC.nameTR = `${hostC.nameTR} (${playerC.partyName})`;
+  playerC.nameEN = `${hostC.nameEN} (${playerC.partyName})`;
+  playerC.capital = hostC.capital;
+  playerC.population = hostProvs.reduce((s, p) => s + p.population, 0);
+  playerC.areaKm2 = hostC.areaKm2;
+  playerC.economy.treasury = Math.max(8000, Math.round(hostC.economy.treasury * 0.8));
+  playerC.economy.resources = { ...hostC.economy.resources };
+  playerC.legitimacy = 56;
+  playerC.stability = 58;
+  delete state.countries[hostId];
+  recomputeGlobalRanks(state);
+
+  const dateStr = formatGameDate(state);
+  state.news.unshift({
+    id: `n_exile_coup_${state.day}`,
+    day: state.day,
+    dateStr,
+    category: 'crisis',
+    isHeadline: true,
+    title: `SÜRGÜNDE TARİHİ DARBE: ${leader?.name || 'Sürgün Lideri'} ${hostC.nameTR} Yönetimine El Koydu!`,
+    body: `Kişisel servetiyle kurduğu ${fac.name} örgütü üzerinden harekete geçen sürgün lideri, ${hostC.nameTR} devletini ele geçirerek yeni iktidarını ilan etti!`,
+    countryId: playerCountryId,
+  });
+
+  return {
+    ok: true,
+    seized: true,
+    msg: `DARBE ZAFERİ! ${hostC.nameTR} yönetimi ${fac.name} örgütünüzle tamamen ele geçirildi!`,
+  };
+}
+
+export function assumeExilePartitionControl(
+  state: GameState,
+  playerCountryId: string,
+  warId: string
+): { ok: boolean; msg: string } {
+  const playerC = state.countries[playerCountryId];
+  if (!playerC || !playerC.isExileMode) return { ok: false, msg: 'Sürgün modu aktif değil.' };
+  const res = settleSponsoredCivilWarPartition(state, warId, { makeVassal: false });
+  if (!res.ok || !res.newCountryId) return res;
+
+  const newC = state.countries[res.newCountryId];
+  const heldProvs = Object.values(state.provinces).filter((p) => p.owner === res.newCountryId);
+  if (heldProvs.length === 0) return { ok: false, msg: 'Ele geçirilmiş toprak bulunamadı.' };
+
+  for (const p of heldProvs) {
+    p.owner = playerCountryId;
+    p.occupiedBy = null;
+    p.occupationProgress = 0;
+  }
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId === res.newCountryId) a.ownerId = playerCountryId;
+  }
+  playerC.isExileMode = false;
+  playerC.exileHostId = null;
+  playerC.isOppositionMode = false;
+  if (newC) {
+    playerC.nameTR = newC.nameTR;
+    playerC.nameEN = newC.nameEN;
+    playerC.capital = newC.capital;
+    playerC.population = heldProvs.reduce((s, p) => s + p.population, 0);
+    playerC.areaKm2 = newC.areaKm2;
+    playerC.economy.treasury = Math.max(6500, newC.economy.treasury);
+    delete state.countries[res.newCountryId];
+  }
+  recomputeGlobalRanks(state);
+  return {
+    ok: true,
+    msg: `Sürgün mücadelesi zafere ulaştı! ${playerC.nameTR} artık doğrudan sizin yönetiminizde.`,
   };
 }
 

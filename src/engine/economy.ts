@@ -11,6 +11,10 @@ import {
 import { formatGameDate } from './dynasty';
 import { getCountryModifiers } from './state';
 import { adjustCharacterRelation } from './relations';
+import { getLawModifiers } from './governance';
+import { getProvinceDamName } from '../data/worldWaterAndDams';
+import { getProvinceLogisticsBonus, processIndustrialChainsMonthly } from './industrialEconomy';
+import { addCommodityStock, getCommodityStock, initializeInternationalTrade, isBlockedByEmbargo } from './internationalTrade';
 
 export type TradableResource = Exclude<ResourceType, 'industry'>;
 
@@ -82,12 +86,14 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
       straitBonus += 280 * (country.straitsTollMultiplier || 1);
     }
 
-    // Buildings
+    // Buildings + province logistics multiplier
+    const logMult = getProvinceLogisticsBonus(state, p);
+    baseTax *= 1 + (logMult - 1) * 0.35;
     for (const [bKey, count] of Object.entries(p.buildings || {})) {
       if (!count || count <= 0) continue;
       const bDef = BUILDINGS.find((b) => b.id === bKey);
       if (!bDef) continue;
-      if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count;
+      if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count * logMult;
       if (bDef.monthlyResource) {
         resProd[bDef.monthlyResource.type] += bDef.monthlyResource.amount * count;
       }
@@ -107,9 +113,10 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     resProd[k] = Math.round(resProd[k] * totalResMult);
   }
 
+  const lawMod = getLawModifiers(country);
   const warEconomyDrag = atWar ? Math.max(0.74, 0.94 - (country.warExhaustion || 0) * 0.002) : inRecovery ? 1.04 : 1.0;
   const taxIncome =
-    (baseTax * mods.taxMult * economistBonus * (1 + leaderFinance * 0.005) + buildingRev + straitBonus) *
+    (baseTax * mods.taxMult * lawMod.taxMult * economistBonus * (1 + leaderFinance * 0.005) + buildingRev + straitBonus) *
     warEconomyDrag *
     (country.sanctionedBy.length > 0 ? Math.max(0.5, 1 - country.sanctionedBy.length * 0.08) : 1);
 
@@ -124,19 +131,28 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     (armyCount * 165 + (country.economy.spending.military / 100) * Math.max(300, owned.length * 40)) *
     mobilizationMult *
     warMaintMult;
-  const welfareCost = (country.economy.spending.welfare / 100) * Math.max(250, owned.length * 36);
+  const welfareCost =
+    (country.economy.spending.welfare / 100) * Math.max(250, owned.length * 36) * lawMod.welfareCostMult +
+    (country.policyState?.subsidyExpenseMonthly || 0);
   const researchCost = (country.economy.spending.research / 100) * Math.max(200, owned.length * 28);
   const intelCost = (country.economy.spending.intel / 100) * Math.max(150, owned.length * 20);
   const mediaCostMult = leader?.traits.includes('charismatic_orator') ? 0.7 : 1.0;
   const mediaCost = (country.mediaControl / 100) * Math.max(120, owned.length * 18) * mediaCostMult;
   const interestPayment = (country.economy.debt * (country.economy.interestRate / 100)) / 12;
+  const veteranCost = country.veteranPensionActive ? Math.round(180 + owned.length * 16) : 0;
+  const armsExportIncome = (state.armsContracts || [])
+    .filter((ac) => ac.sellerId === country.id && ac.expiresDay > state.day)
+    .reduce((s, ac) => s + ac.monthlyRevenue, 0);
+  const tradeTariffAndCanal =
+    (country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.25 +
+    (country.economy.tradeProfile?.canalRevenueMonthly || 0);
 
-  const totalExpense = milCost + welfareCost + researchCost + intelCost + mediaCost + interestPayment;
+  const totalExpense = milCost + welfareCost + researchCost + intelCost + mediaCost + interestPayment + veteranCost;
 
   return {
-    income: Math.round(taxIncome),
+    income: Math.round(taxIncome + armsExportIncome + tradeTariffAndCanal),
     expense: Math.round(totalExpense),
-    net: Math.round(taxIncome - totalExpense),
+    net: Math.round(taxIncome + armsExportIncome + tradeTariffAndCanal - totalExpense),
     resProd,
     oilNeed: Math.round(
       armies.reduce((acc, a) => {
@@ -162,36 +178,69 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
 export function processEconomyMonthly(state: GameState): NewsItem[] {
   const news: NewsItem[] = [];
   const dateStr = formatGameDate(state);
+  initializeInternationalTrade(state);
 
   // Active trade contracts transfer
   const activeContracts: TradeContract[] = [];
   for (const c of state.contracts) {
     if (c.expiresDay <= state.day) continue;
+    if (c.contractKind === 'barter') {
+      activeContracts.push(c);
+      continue;
+    }
     const seller = state.countries[c.fromCountryId];
     const buyer = state.countries[c.toCountryId];
     if (!seller || !buyer) continue;
 
     // Embargo blocks non-black-market trade
-    if (!c.isBlackMarket && (seller.relations[buyer.id]?.embargo || buyer.relations[seller.id]?.embargo)) {
+    const embCheck = !c.isBlackMarket && !c.isSecret ? isBlockedByEmbargo(state, seller.id, buyer.id, c.commodity) : { blocked: false };
+    if (embCheck.blocked) {
       continue;
     }
 
-    const avail = seller.economy.resources[c.resource] || 0;
+    const comm = c.commodity;
+    const avail = comm ? getCommodityStock(seller, comm) : seller.economy.resources[c.resource] || 0;
     const delivered = Math.min(avail, c.amountPerMonth);
     if (delivered > 0) {
-      seller.economy.resources[c.resource] -= delivered;
-      buyer.economy.resources[c.resource] = (buyer.economy.resources[c.resource] || 0) + delivered;
+      if (comm) addCommodityStock(seller, comm, -delivered);
+      else seller.economy.resources[c.resource] -= delivered;
+
+      if (comm) addCommodityStock(buyer, comm, delivered);
+      else buyer.economy.resources[c.resource] = (buyer.economy.resources[c.resource] || 0) + delivered;
+
       if (c.barterResource && c.barterAmount) {
         const bAvail = buyer.economy.resources[c.barterResource] || 0;
         const bPaid = Math.min(bAvail, c.barterAmount);
         buyer.economy.resources[c.barterResource] -= bPaid;
         seller.economy.resources[c.barterResource] = (seller.economy.resources[c.barterResource] || 0) + bPaid;
       } else {
-        const usdTotal = delivered * c.pricePerUnitUsd * (c.isBlackMarket ? 1.45 : 1);
+        const usdTotal = delivered * c.pricePerUnitUsd * (c.isBlackMarket ? 1.38 : 1);
         const buyerCost = usdTotal * buyer.usdRate * 0.25;
         const sellerGain = usdTotal * seller.usdRate * 0.25;
         buyer.economy.treasury -= Math.round(buyerCost);
         seller.economy.treasury += Math.round(sellerGain);
+        if (buyer.economy.tradeProfile) {
+          buyer.economy.tradeProfile.totalImportsUsd += Math.round(usdTotal);
+        }
+        if (seller.economy.tradeProfile) {
+          seller.economy.tradeProfile.totalExportsUsd += Math.round(usdTotal);
+        }
+      }
+      // Black market interception / smuggling customs raid risk
+      if (c.isBlackMarket && Math.random() < 0.05) {
+        buyer.economy.treasury = Math.max(0, buyer.economy.treasury - 1400);
+        buyer.legitimacy = Math.max(0, buyer.legitimacy - 2);
+        if (buyer.isPlayer || seller.isPlayer) {
+          news.push({
+            id: `n_bm_raid_${state.day}_${c.id}`,
+            day: state.day,
+            dateStr,
+            category: 'economy',
+            title: 'Karaborsa Sevkiyatı Gümrükte Yakalandı!',
+            body: `${seller.nameTR} - ${buyer.nameTR} arasındaki gizli ${c.resource.toUpperCase()} hattına baskın yapıldı (-1.400 ceza, -2 Meşruiyet).`,
+            countryId: buyer.isPlayer ? buyer.id : seller.id,
+          });
+        }
       }
     }
     activeContracts.push(c);
@@ -211,10 +260,11 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
 
     const mods = getCountryModifiers(state, country);
     const budget = computeMonthlyBudget(state, country);
+    const chainRes = processIndustrialChainsMonthly(state, country);
 
-    country.economy.monthlyIncome = budget.income;
+    country.economy.monthlyIncome = budget.income + chainRes.chainRevenue;
     country.economy.monthlyExpense = budget.expense;
-    country.economy.treasury += budget.net;
+    country.economy.treasury += budget.net + chainRes.chainRevenue;
 
     // Auto-borrow if negative treasury
     if (country.economy.treasury < 0) {
@@ -236,7 +286,9 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       if (!other.damCutoffActive || other.id === country.id) return false;
       return other.relations[country.id]?.score < 10 || other.relations[country.id]?.atWar;
     });
-    const hasDownstreamRiver = owned.some((p) => p.riverRole?.endsWith('_downstream'));
+    const hasDownstreamRiver = owned.some(
+      (p) => p.riverRole?.endsWith('_down') || p.riverRole?.endsWith('_mid') || p.riverRole?.endsWith('_downstream')
+    );
     if (hasDownstreamRiver && upstreamDamCuts.length > 0) {
       country.economy.resources.food = Math.max(0, country.economy.resources.food - Math.round(budget.foodNeed * 0.65));
       country.stability = Math.max(0, country.stability - 2.5);
@@ -260,9 +312,11 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
     // Research progress
     const scienceCenters = owned.reduce((acc, p) => acc + (p.buildings.science_center || 0), 0);
     const leader = state.characters[country.leaderId];
+    const lawMod = getLawModifiers(country);
     const rPts =
       (4 + (country.economy.spending.research / 100) * 14 + scienceCenters * 14 + (leader?.stats.admin || 20) * 0.15) *
-      mods.researchMult;
+      mods.researchMult *
+      lawMod.researchMult;
     country.researchPoints += Math.round(rPts);
 
     if (country.activeTechId) {
@@ -561,6 +615,9 @@ export function constructBuilding(
   if (buildingType === 'port' && p.terrain !== 'coastal' && !p.strait) {
     return { ok: false, msg: 'Liman sadece kıyı veya boğaz illerine inşa edilebilir.' };
   }
+  if (buildingType === 'dam' && p.terrain === 'coastal' && !p.riverRole) {
+    return { ok: false, msg: 'Baraj ve HES sadece iç bölge, dağ veya nehir havzası illerine inşa edilebilir.' };
+  }
   if (bDef.dictatorOnly && !['military_dict', 'absolute_monarchy', 'one_party'].includes(c.government)) {
     return { ok: false, msg: 'Bu yapı sadece diktatörlük veya mutlak monarşide inşa edilebilir.' };
   }
@@ -571,8 +628,35 @@ export function constructBuilding(
   c.economy.treasury -= cost;
   p.buildings[buildingType] = (p.buildings[buildingType] || 0) + 1;
   if (buildingType === 'fortress') p.fortLevel = (p.fortLevel || 0) + 1;
+  if (buildingType === 'dam') {
+    if (!p.riverRole) p.riverRole = `${c.id}_upstream`;
+    if (!p.damName) p.damName = getProvinceDamName(p);
+  }
   if (bDef.loyaltyBonus) p.loyalty = Math.min(100, p.loyalty + bDef.loyaltyBonus);
-  return { ok: true, msg: `${p.name} şehrine ${bDef.nameTR} kuruldu.` };
+  return { ok: true, msg: buildingType === 'dam' ? `${p.name} iline ${p.damName} inşa edildi.` : `${p.name} şehrine ${bDef.nameTR} kuruldu.` };
+}
+
+export function getResourceUnitPrice(state: GameState, resource: TradableResource): number {
+  if (resource === 'oil') return state.globalOilPrice;
+  if (resource === 'food') return state.globalFoodPrice;
+  if (resource === 'gold') return 145;
+  if (resource === 'uranium') return 180;
+  if (resource === 'lithium') return 120;
+  if (resource === 'silver') return 72;
+  if (resource === 'iron') return 44;
+  if (resource === 'coal') return 36;
+  return 32;
+}
+
+export function getBarterSuggestedAmount(
+  state: GameState,
+  targetResource: TradableResource,
+  targetAmount: number,
+  offeredResource: TradableResource
+): number {
+  const targetVal = getResourceUnitPrice(state, targetResource) * Math.max(1, targetAmount);
+  const offeredPrice = Math.max(10, getResourceUnitPrice(state, offeredResource));
+  return Math.max(2, Math.round(targetVal / offeredPrice));
 }
 
 export function createTradeContract(
@@ -589,7 +673,10 @@ export function createTradeContract(
 ): { ok: boolean; msg: string } {
   const seller = state.countries[fromId];
   const buyer = state.countries[toId];
-  if (!seller || !buyer) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (!seller || !buyer || fromId === toId) return { ok: false, msg: 'Geçersiz ticaret ortağı.' };
+  const cleanQty = Math.max(5, Math.min(120, Math.round(amountPerMonth)));
+  const cleanYears = Math.max(1, Math.min(5, Math.round(years)));
+
   if (!isBlackMarket && (seller.relations[toId]?.atWar || seller.relations[toId]?.embargo)) {
     return { ok: false, msg: 'Savaşta veya ambargoda normal ticaret yapılamaz (Kaçakçılık kullanın).' };
   }
@@ -608,7 +695,7 @@ export function createTradeContract(
           msg: `${partner.nameTR} ticaret teklifini reddetti (İlişki: ${Math.round(relScore)}${incPenalty > 0 ? ', son gerginlikler nedeniyle güvensizlik' : ''}).`,
         };
       }
-      if (seller.economy.resources[resource] < amountPerMonth * 1.1 && Math.random() < 0.45) {
+      if (seller.economy.resources[resource] < cleanQty * 1.1 && Math.random() < 0.45) {
         return {
           ok: false,
           msg: `${seller.nameTR} kendi stok açığı nedeniyle bu kaynağın ihracat sözleşmesini reddetti.`,
@@ -617,42 +704,64 @@ export function createTradeContract(
     }
   }
   if (isBlackMarket) {
+    const smugglerId = buyer.isPlayer ? buyer.id : seller.id;
     const hasSmuggleHub = Object.values(state.provinces).some(
-      (p) => p.owner === buyer.id && p.smugglingAllowed
+      (p) => p.owner === smugglerId && p.smugglingAllowed
     );
-    if (!hasSmuggleHub && buyer.isPlayer) {
-      // Auto-mark a border province as smuggling port if player initiates black market
-      const borderProv = Object.values(state.provinces).find((p) => p.owner === buyer.id);
+    if (!hasSmuggleHub) {
+      const borderProv = Object.values(state.provinces).find((p) => p.owner === smugglerId);
       if (borderProv) borderProv.smugglingAllowed = true;
     }
   }
-  const baseUsd =
-    resource === 'oil'
-      ? state.globalOilPrice
-      : resource === 'gold'
-      ? 145
-      : resource === 'uranium'
-      ? 180
-      : resource === 'food'
-      ? state.globalFoodPrice
-      : 42;
+  const baseUsd = getResourceUnitPrice(state, resource);
+  const resolvedBarterRes = isBarter ? barterResource || 'food' : undefined;
+  const resolvedBarterAmt =
+    isBarter && resolvedBarterRes
+      ? barterAmount && barterAmount > 0
+        ? Math.round(barterAmount)
+        : getBarterSuggestedAmount(state, resource, cleanQty, resolvedBarterRes)
+      : undefined;
+
   state.contracts.push({
     id: `tr_${Date.now()}_${Math.floor(Math.random() * 999)}`,
     fromCountryId: fromId,
     toCountryId: toId,
     resource,
-    amountPerMonth,
+    amountPerMonth: cleanQty,
     pricePerUnitUsd: baseUsd,
-    barterResource: isBarter ? barterResource : undefined,
-    barterAmount: isBarter ? barterAmount : undefined,
-    expiresDay: state.day + years * 365,
+    barterResource: resolvedBarterRes,
+    barterAmount: resolvedBarterAmt,
+    expiresDay: state.day + cleanYears * 365,
     isBlackMarket,
   });
   return {
     ok: true,
     msg: isBlackMarket
-      ? `Karaborsa kaçakçılık hattı kuruldu (${years} yıl).`
-      : `${years} yıllık ticaret anlaşması imzalandı.`,
+      ? `Karaborsa kaçakçılık hattı kuruldu (${cleanYears} yıl · ${cleanQty} ${resource.toUpperCase()}/ay).`
+      : `${cleanYears} yıllık ${seller.isPlayer ? 'ihracat' : 'ithalat'} sözleşmesi imzalandı (${cleanQty} ${resource.toUpperCase()}/ay).`,
+  };
+}
+
+export function cancelTradeContract(
+  state: GameState,
+  countryId: string,
+  contractId: string
+): { ok: boolean; msg: string } {
+  const idx = state.contracts.findIndex(
+    (ct) => ct.id === contractId && (ct.fromCountryId === countryId || ct.toCountryId === countryId)
+  );
+  if (idx === -1) return { ok: false, msg: 'Sözleşme bulunamadı.' };
+  const removed = state.contracts[idx];
+  state.contracts.splice(idx, 1);
+  const otherId = removed.fromCountryId === countryId ? removed.toCountryId : removed.fromCountryId;
+  const otherC = state.countries[otherId];
+  const actorC = state.countries[countryId];
+  if (otherC && actorC && otherC.relations[countryId]) {
+    otherC.relations[countryId].score = Math.max(-100, otherC.relations[countryId].score - 4);
+  }
+  return {
+    ok: true,
+    msg: `${otherC?.nameTR || otherId} ile ${removed.resource.toUpperCase()} sözleşmesi feshedildi.`,
   };
 }
 
