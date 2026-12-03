@@ -1619,6 +1619,19 @@ export function settleSponsoredCivilWarPartition(
   }
   recomputeGlobalRanks(state);
 
+  console.log('[COUNTRY_SPLIT]', {
+    mode: 'civil_war_partition',
+    sourceCountryId: targetId,
+    sourceRemainingCount: targetRemaining.length,
+    sourceCapital: targetC?.capital,
+    newCountryId: civId,
+    newCountryName: civC.nameTR,
+    newCapital: civC.capital,
+    transferredProvinceCount: allHeldByCiv.length,
+    transferredProvinceIds: allHeldByCiv.map((p) => p.id),
+    day: state.day,
+  });
+
   const leaderName = state.characters[civC.leaderId]?.name || civC.parties[0]?.leaderName || 'Devlet Başkanı';
   state.news.unshift({
     id: `n_newstate_${state.day}_${civId}`,

@@ -4,6 +4,8 @@ import { generateRandomDNA } from '../visuals/portrait';
 import { getCountryModifiers, recomputeGlobalRanks } from './state';
 import { adjustCharacterRelation } from './relations';
 import { getHistoricalMemoryBias, recordHistoricalMemory } from './worldSystems';
+import { splitCountryContiguous } from './countrySplit';
+import { cancelAgreementsOnWarOrEmbargo } from './internationalTrade';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -267,6 +269,7 @@ export function sendDiplomaticEnvoy(
     relA.score = Math.max(-100, relA.score - 25);
     relB.score = Math.max(-100, relB.score - 25);
     recordDiplomaticIncident(state, toId, fromId, 'sanction', 20, 'Ekonomik ambargo');
+    cancelAgreementsOnWarOrEmbargo(state, fromId, toId, `${fromC.nameTR} ekonomik yaptırım uyguladığı için anlaşmalar iptal edildi.`);
     return { ok: true, msg: `${toC.nameTR} üzerine ekonomik yaptırım ve ambargo uygulandı.` };
   }
 
@@ -411,9 +414,10 @@ export function declareWar(
     recordHistoricalMemory(def, attackerId, 'occupation', `${atk.nameTR} savaş başlattı`, -18, state.day);
   }
 
-  // Stop any active envoy relation improvement missions between warring parties
+  // Stop any active envoy relation improvement missions & agreements between warring parties
   atk.activeEnvoyTargets = (atk.activeEnvoyTargets || []).filter((id) => id !== defenderId);
   def.activeEnvoyTargets = (def.activeEnvoyTargets || []).filter((id) => id !== attackerId);
+  cancelAgreementsOnWarOrEmbargo(state, attackerId, defenderId, `${atk.nameTR} ile ${def.nameTR} arasında savaş çıktığı için anlaşmalar iptal edildi.`);
 
   atk.relations[defenderId] = {
     ...(rel || {
@@ -460,9 +464,13 @@ export function declareWar(
     const oRelAtk = other.relations[attackerId];
     const oRelDef = other.relations[defenderId];
     const alliedToDef = (oRelDef?.allianceUntilDay || 0) > state.day;
+    const isBullyAttack = atk.powerScore > Math.max(100, def.powerScore * 3.0) && !hasCasusBelli;
     let delta = justMeta.globalRelationDelta;
     if (brokeTruce || brokeNap) delta -= 28;
     if (alliedToDef) delta -= 18;
+    if (isBullyAttack && other.globalRank <= 25 && (other.relations[attackerId]?.allianceUntilDay || 0) <= state.day) {
+      delta -= 14;
+    }
     if (delta !== 0) {
       const curScore = oRelAtk?.score ?? 0;
       other.relations[attackerId] = {
@@ -480,6 +488,16 @@ export function declareWar(
         score: Math.max(-100, Math.min(100, curScore + delta)),
       };
       if ((brokeTruce || brokeNap) && other.globalRank <= 15 && !atk.sanctionedBy.includes(other.id)) {
+        atk.sanctionedBy.push(other.id);
+      }
+      // Anti-Steamroll Great-Power Guarantee: if an aggressive superpower attacks a tiny state, major rivals can embargo or step in
+      if (
+        isBullyAttack &&
+        other.globalRank <= 12 &&
+        (other.relations[attackerId]?.score ?? 0) <= -30 &&
+        !atk.sanctionedBy.includes(other.id) &&
+        Math.random() < 0.35
+      ) {
         atk.sanctionedBy.push(other.id);
       }
     }
@@ -789,117 +807,32 @@ export function resolveForeignCoupRegime(
     if (owner) {
       owner.relations[targetCountryId] = { ...target.relations[ownerId] };
     }
-  } else if (target) {
-    // Split in two! Pick a contiguous half of target provinces (away from target's capital) for the new state
-    const targetProvs = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
-    const capProv = targetProvs.find((p) => p.isCapital) || targetProvs[0];
-    const nonCap = targetProvs.filter((p) => p.id !== capProv?.id);
-    const splitCount = Math.max(1, Math.floor(targetProvs.length / 2));
-
-    let splitProvs: typeof targetProvs = [];
-    if (nonCap.length > 0) {
-      // Seed BFS from province farthest from target capital so the partition is clean & contiguous
-      const seedProv = [...nonCap].sort(
-        (a, b) =>
-          Math.hypot(b.cx - (capProv?.cx || 0), b.cy - (capProv?.cy || 0)) -
-          Math.hypot(a.cx - (capProv?.cx || 0), a.cy - (capProv?.cy || 0))
-      )[0];
-      const seen = new Set<number>([seedProv.id]);
-      splitProvs.push(seedProv);
-      const queue = [...seedProv.neighbors];
-      while (splitProvs.length < splitCount && queue.length > 0) {
-        const nid = queue.shift()!;
-        if (seen.has(nid)) continue;
-        seen.add(nid);
-        const np = nonCap.find((p) => p.id === nid);
-        if (np) {
-          splitProvs.push(np);
-          queue.push(...np.neighbors);
-        }
-      }
-      for (const p of nonCap) {
-        if (splitProvs.length >= splitCount) break;
-        if (!seen.has(p.id)) {
-          splitProvs.push(p);
-          seen.add(p.id);
-        }
-      }
-    } else if (targetProvs.length > 0) {
-      splitProvs = targetProvs.slice(Math.floor(targetProvs.length / 2));
-    }
-
-    const sortedSplit = [...splitProvs].sort((a, b) => b.population - a.population);
-    const pupCapProv = sortedSplit[0];
-    const pupPop = splitProvs.reduce((s, p) => s + p.population, 0);
-    const shareRatio = targetProvs.length > 0 ? splitProvs.length / targetProvs.length : 0.5;
-    const chosenParty =
-      config.partyName.trim() ||
-      generateRandomPartyName({
-        kind: 'split',
-        government: config.government,
-        exclude: [target.partyName, ...target.parties.map((p) => p.name)],
-      });
-
-    state.countries[pupId] = {
-      ...target,
-      id: pupId,
-      iso2: 'PP',
-      nameTR: config.name || `Doğu ${target.nameTR}`,
-      nameEN: config.name || `New ${target.nameEN}`,
-      capital: pupCapProv?.name || target.capital,
-      population: Math.max(100000, pupPop || Math.round(target.population * shareRatio)),
-      areaKm2: Math.max(1000, Math.round(target.areaKm2 * shareRatio)),
-      initialProvinceCount: Math.max(1, splitProvs.length),
-      basePowerScore: target.basePowerScore ? Math.round(target.basePowerScore * shareRatio) : undefined,
-      partyName: chosenParty,
-      parties: randomizePartiesOnPoliticalShift({
-        countryId: pupId,
-        government: config.government,
-        kind: 'split',
-        rulingPartyName: chosenParty,
-        rulingLeaderName: chosenLeader,
-        isPlayerCreatedRuling: Boolean(config.partyName.trim() || config.leaderName.trim() || existingRel),
-        region: target.region,
-        civilizationId: target.civilizationId,
-        excludeLeaderNames: excludedLeaders,
-        preservePlayerCreatedParties: false,
-      }),
+  }
+  if (mode === 'split' && target) {
+    const splitRes = splitCountryContiguous(state, targetCountryId, {
+      newCountryId: pupId,
+      name: config.name || `Doğu ${target.nameTR}`,
+      nameEN: config.name || `East ${target.nameEN}`,
+      color: config.color || '#14b8a6',
       government: config.government,
       religionId: config.religionId,
-      color: config.color || '#14b8a6',
-      leaderId: puppetCharId,
-      isPlayer: false,
-      vassalOf: ownerId,
-      relations: {
-        [ownerId]: {
-          score: 95, atWar: false, allianceUntilDay: state.day + 3650,
-          nonAggressionUntilDay: state.day + 3650, militaryAccess: true, embargo: false,
-          casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: state.day,
-        },
-        [targetCountryId]: {
-          score: -85, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0,
-          militaryAccess: false, embargo: true, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: state.day,
-        },
-      },
-    };
-    for (const p of splitProvs) {
-      p.owner = pupId;
-      p.occupiedBy = null;
-      p.occupationProgress = 0;
-      p.isCapital = pupCapProv ? p.id === pupCapProv.id : false;
+      partyName: config.partyName,
+      leaderName: chosenLeader,
+      leaderCharId: puppetCharId,
+      sponsorId: ownerId,
+      makeVassal: true,
+      targetRatio: 0.48,
+    });
+    if (!splitRes.ok) {
+      // Fallback: if single-province microstate cannot be split in two, transform regime in place
+      target.nameTR = config.name || target.nameTR;
+      target.nameEN = config.name || target.nameEN;
+      target.government = config.government;
+      target.religionId = config.religionId;
+      target.color = config.color || '#14b8a6';
+      target.leaderId = puppetCharId;
+      target.vassalOf = ownerId;
     }
-    const targetRemaining = Object.values(state.provinces).filter((p) => p.owner === targetCountryId);
-    if (targetRemaining.length > 0) {
-      if (!targetRemaining.some((p) => p.isCapital)) {
-        const fallbackCap = [...targetRemaining].sort((a, b) => b.population - a.population)[0];
-        fallbackCap.isCapital = true;
-        target.capital = fallbackCap.name;
-      }
-      target.population = Math.max(100000, targetRemaining.reduce((s, p) => s + p.population, 0));
-      target.areaKm2 = Math.max(1000, Math.round(target.areaKm2 * (1 - shareRatio)));
-    }
-    if (owner) owner.relations[pupId] = { ...state.countries[pupId].relations[ownerId] };
-    recomputeGlobalRanks(state);
   }
 
   state.pendingModals.foreignCoupSuccess = undefined;

@@ -1,4 +1,6 @@
-import { BuildingType, GovernmentType, PortraitDNA, ScenarioId, StatBlock } from '../types/game';
+import { BuildingType, GovernmentType, PortraitDNA, Province, ScenarioId, StatBlock, WeaponCategory } from '../types/game';
+import { WORLD_LAKES } from './worldWaterAndDams';
+import { SCENARIO_TECH_CATALOG, CatalogResearchNode, TechEraGroup } from './techCatalog';
 
 export interface ModifierDef {
   id: string;
@@ -380,40 +382,18 @@ export const REGIONAL_FACTION_TEMPLATES: Record<string, FactionTemplate[]> = {
   ],
 };
 
-export interface ResearchNode {
-  id: string;
-  branch: keyof StatBlock | 'industry';
-  nameTR: string;
-  nameEN: string;
-  cost: number;
-  descTR: string;
-  descEN: string;
-  statBoost?: Partial<StatBlock>;
-  taxMultBonus?: number;
-  resourceMultBonus?: number;
-  militaryBonus?: number;
-}
+export type { TechEraGroup };
+export type ResearchNode = CatalogResearchNode;
+export const RESEARCH_TREE: ResearchNode[] = SCENARIO_TECH_CATALOG;
 
-export const RESEARCH_TREE: ResearchNode[] = [
-  { id: 'res_mgmt_1', branch: 'management', nameTR: 'Merkezi Devlet Reformu', nameEN: 'Central State Reform', cost: 80, descTR: '+6 Yönetim Puanı, +4 Meşruiyet', descEN: '+6 Management, +4 Legitimacy', statBoost: { management: 6 } },
-  { id: 'res_mgmt_2', branch: 'management', nameTR: 'Dijital E-Devlet Ağı', nameEN: 'Digital Governance', cost: 160, descTR: '+10 Yönetim Puanı, Yolsuzluk -%15', descEN: '+10 Management, -15% Corruption', statBoost: { management: 10 } },
-  { id: 'res_adm_1', branch: 'admin', nameTR: 'Bölgesel Valilik Sistemi', nameEN: 'Provincial Governors', cost: 80, descTR: '+6 İdare Puanı, Asimilasyon +%20', descEN: '+6 Admin, +20% Assimilation', statBoost: { admin: 6 } },
-  { id: 'res_adm_2', branch: 'admin', nameTR: 'Lojistik Karayolu Ağı', nameEN: 'Logistics Highway Grid', cost: 170, descTR: '+10 İdare Puanı, İkmal Mesafesi +%30', descEN: '+10 Admin, +30% Supply Range', statBoost: { admin: 10 } },
-  { id: 'res_mil_1', branch: 'military', nameTR: 'Kombine Silah Doktrini', nameEN: 'Combined Arms Doctrine', cost: 90, descTR: '+6 Askeri Puan, +%12 Savaş Gücü', descEN: '+6 Military, +12% Combat Power', statBoost: { military: 6 }, militaryBonus: 0.12 },
-  { id: 'res_mil_2', branch: 'military', nameTR: 'SİHA & Akıllı Füze Sistemleri', nameEN: 'UAV & Smart Missile Systems', cost: 190, descTR: '+12 Askeri Puan, +%18 Savaş Gücü', descEN: '+12 Military, +18% Combat Power', statBoost: { military: 12 }, militaryBonus: 0.18 },
-  { id: 'res_fin_1', branch: 'finance', nameTR: 'Merkez Bankası & Kur Kontrolü', nameEN: 'Central Bank Stabilization', cost: 85, descTR: '+6 Finans Puanı, +%10 Vergi Geliri', descEN: '+6 Finance, +10% Tax Income', statBoost: { finance: 6 }, taxMultBonus: 0.1 },
-  { id: 'res_fin_2', branch: 'finance', nameTR: 'Stratejik Maden Rafinajı', nameEN: 'Strategic Mineral Refining', cost: 175, descTR: '+10 Finans Puanı, +%25 Kaynak Üretimi', descEN: '+10 Finance, +25% Resource Output', statBoost: { finance: 10 }, resourceMultBonus: 0.25 },
-  { id: 'res_dip_1', branch: 'diplomacy', nameTR: 'Çok Taraflı Dışişleri', nameEN: 'Multilateral Diplomacy', cost: 80, descTR: '+6 Diplomasi Puanı, Elçi Hızı +%25', descEN: '+6 Diplomacy, +25% Envoy Speed', statBoost: { diplomacy: 6 } },
-  { id: 'res_dip_2', branch: 'diplomacy', nameTR: 'Küresel Ticaret İttifakları', nameEN: 'Global Trade Blocs', cost: 160, descTR: '+10 Diplomasi Puanı, +%15 Ticaret Geliri', descEN: '+10 Diplomacy, +15% Trade Revenue', statBoost: { diplomacy: 10 }, taxMultBonus: 0.08 },
-  { id: 'res_int_1', branch: 'intrigue', nameTR: 'Karşı İstihbarat Şebekesi', nameEN: 'Counter-Espionage Network', cost: 90, descTR: '+7 Kurnazlık Puanı, Tuzak Yakalama +%25', descEN: '+7 Intrigue, +25% Trap Detection', statBoost: { intrigue: 7 } },
-  { id: 'res_int_2', branch: 'intrigue', nameTR: 'Siber Savaş & Derin Operasyonlar', nameEN: 'Cyber Ops & Deep Intrigue', cost: 185, descTR: '+12 Kurnazlık Puanı, Dış Darbe +%10', descEN: '+12 Intrigue, +10% Coup Odds', statBoost: { intrigue: 12 } },
-];
+export const MAX_BUILDING_LEVEL = 3;
 
 export interface BuildingDef {
   id: BuildingType;
   nameTR: string;
   nameEN: string;
   costTreasury: number;
+  maxLevel?: number;
   descTR: string;
   descEN: string;
   monthlyRevenue?: number;
@@ -424,26 +404,101 @@ export interface BuildingDef {
 }
 
 export const BUILDINGS: BuildingDef[] = [
-  { id: 'oil_refinery', nameTR: 'Petrol Rafinerisi', nameEN: 'Oil Refinery', costTreasury: 4500, descTR: 'Aylık +22 Petrol ve +350 Hazine geliri', descEN: '+22 Oil & +350 Treasury/mo', monthlyRevenue: 350, monthlyResource: { type: 'oil', amount: 22 } },
-  { id: 'gold_mine', nameTR: 'Altın Madeni & Tesisi', nameEN: 'Gold Mine', costTreasury: 5200, descTR: 'Aylık +12 Altın ve +500 Hazine geliri', descEN: '+12 Gold & +500 Treasury/mo', monthlyRevenue: 500, monthlyResource: { type: 'gold', amount: 12 } },
-  { id: 'silver_mine', nameTR: 'Gümüş & Nadir Maden', nameEN: 'Silver & Rare Mine', costTreasury: 3400, descTR: 'Aylık +18 Gümüş ve +320 Hazine geliri', descEN: '+18 Silver & +320 Treasury/mo', monthlyRevenue: 320, monthlyResource: { type: 'silver', amount: 18 } },
-  { id: 'farm', nameTR: 'Modern Tarım & Gıda Fabrikası', nameEN: 'Agro-Food Complex', costTreasury: 2600, descTR: 'Aylık +45 Yiyecek ve +180 gelir', descEN: '+45 Food & +180 Treasury/mo', monthlyRevenue: 180, monthlyResource: { type: 'food', amount: 45 } },
-  { id: 'bank', nameTR: 'Ulusal Banka Şubesi', nameEN: 'National Bank', costTreasury: 4000, descTR: 'Aylık +650 Vergi & Faiz Geliri', descEN: '+650 Monthly Tax/Bank Revenue', monthlyRevenue: 650 },
-  { id: 'science_center', nameTR: 'Bilim ve Teknoloji Merkezi', nameEN: 'Science Center', costTreasury: 4200, descTR: 'Aylık +14 Araştırma Puanı üretir', descEN: '+14 Research Points/mo', researchPerMonth: 14 },
-  { id: 'happiness_center', nameTR: 'Halk Kültür & Refah Kompleksi', nameEN: 'Civic Welfare Complex', costTreasury: 3000, descTR: 'Şehir Sadakati +8, Ulusal Refah artışı', descEN: '+8 Province Loyalty & Welfare', loyaltyBonus: 8 },
-  { id: 'religious_site', nameTR: 'Din & İnanç Külliyesi', nameEN: 'Religious Sanctuary', costTreasury: 2800, descTR: 'Din Dönüştürme hızlanır, Tarikat sadakati +4', descEN: 'Faster Conversion, +4 Cleric Loyalty', loyaltyBonus: 5 },
-  { id: 'dictatorship_hq', nameTR: 'Rejim Muhafız Karargahı', nameEN: 'Regime Security HQ', costTreasury: 4800, descTR: 'Sadece Diktatörlüklerde: İsyan baskılama & Darbe savunması', descEN: 'Dictatorships only: Unrest suppression', loyaltyBonus: 6, dictatorOnly: true },
-  { id: 'fortress', nameTR: 'Savunma Hattı & Siper', nameEN: 'Fortress Line', costTreasury: 3200, descTR: 'Bu ilde +%25 savunma bonusu verir', descEN: '+25% Province Defense Bonus' },
-  { id: 'port', nameTR: 'Askeri Liman & Tersane', nameEN: 'Naval Shipyard', costTreasury: 4500, descTR: 'Donanma basımı ve deniz ticareti kapasitesi', descEN: 'Enables Naval Construction & Trade', monthlyRevenue: 240 },
-  { id: 'airbase', nameTR: 'Hava Üssü & SİHA Hangarı', nameEN: 'Airbase & Drone Hangar', costTreasury: 4800, descTR: 'Hava filosu & SİHA saldırı menzili açar', descEN: 'Enables Air Wing & Drone Strikes' },
-  { id: 'dam', nameTR: 'Baraj & Hidroelektrik Santrali', nameEN: 'Dam & Hydroelectric Plant', costTreasury: 4600, descTR: 'Aylık +28 Gıda, +320 Enerji geliri ve Su Savaşı baraj kontrolü', descEN: '+28 Food, +320 Revenue & Dam Water Control', monthlyRevenue: 320, monthlyResource: { type: 'food', amount: 28 }, loyaltyBonus: 3 },
-  { id: 'steel_mill', nameTR: 'Çelik Fabrikası (Demir → Çelik)', nameEN: 'Steel Mill', costTreasury: 4400, descTR: 'Demir + Kömür işleyerek Çelik üretir, sanayi zincirinin temeli', descEN: 'Refines Iron + Coal into Steel', monthlyRevenue: 420 },
-  { id: 'machinery_plant', nameTR: 'Makine Fabrikası (Çelik → Makine)', nameEN: 'Machinery Plant', costTreasury: 5200, descTR: 'Çelik işleyerek ağır makine ve endüstri ekipmanı üretir', descEN: 'Processes Steel into Machinery', monthlyRevenue: 560 },
-  { id: 'tank_plant', nameTR: 'Tank & Zırhlı Araç Fabrikası', nameEN: 'Tank & Armor Plant', costTreasury: 6400, descTR: 'Makine + Çelik ile zırhlı araç/tank üretir ve ordu maliyetini düşürür', descEN: 'Produces armor hardware from Machinery', monthlyRevenue: 620 },
-  { id: 'chip_fab', nameTR: 'Çip & İleri Teknoloji Tesisi', nameEN: 'Semiconductor Fab', costTreasury: 7500, descTR: 'Lityum + Uranyum işleyerek Çip ve yüksek ihracat geliri üretir', descEN: 'Produces Microchips from Lithium', monthlyRevenue: 880, researchPerMonth: 10 },
-  { id: 'railway', nameTR: 'Demiryolu Ağı', nameEN: 'Railway Line', costTreasury: 3100, descTR: 'Sanayi lojistiği +%15, ordu intikali +%12 hızlanır', descEN: '+15% Industrial Logistics, +12% Army Speed', monthlyRevenue: 190 },
-  { id: 'highway', nameTR: 'Modern Karayolu & Otoyol', nameEN: 'National Highway', costTreasury: 2500, descTR: 'Bölgesel kalkınma ve iç ticaret lojistiğini artırır', descEN: 'Boosts regional commerce and movement', monthlyRevenue: 150 },
-  { id: 'airport', nameTR: 'Sivil & Kargo Havalimanı', nameEN: 'Cargo Airport', costTreasury: 4300, descTR: 'Yüksek katma değerli ticaret ve hızlı lojistik bağlantısı', descEN: 'Air freight logistics & tax boost', monthlyRevenue: 410 },
-  { id: 'trade_port', nameTR: 'Ticaret Limanı & Konteyner Terminali', nameEN: 'Commercial Trade Port', costTreasury: 4600, descTR: 'Küresel tedarik ihracatı ve lojistik kapasitesi sağlar', descEN: 'Boosts global export logistics', monthlyRevenue: 520 },
-  { id: 'pipeline', nameTR: 'Petrol & Gaz Boru Hattı', nameEN: 'Energy Pipeline', costTreasury: 3900, descTR: 'Petrol taşıma verimliliğini artırır, aylık enerji geliri sağlar', descEN: 'Streamlines oil transport & revenue', monthlyRevenue: 380, monthlyResource: { type: 'oil', amount: 12 } },
+  { id: 'oil_refinery', nameTR: 'Petrol Rafinerisi', nameEN: 'Oil Refinery', costTreasury: 11800, maxLevel: 3, descTR: 'Aylık +22 Petrol, +240 Hazine (Sadece Petrol ili)', descEN: '+22 Oil & +240 Treasury/mo', monthlyRevenue: 240, monthlyResource: { type: 'oil', amount: 22 } },
+  { id: 'gold_mine', nameTR: 'Altın Madeni & Tesisi', nameEN: 'Gold Mine', costTreasury: 13600, maxLevel: 3, descTR: 'Aylık +12 Altın, +320 Hazine (Altın veya Dağ ili)', descEN: '+12 Gold & +320 Treasury/mo', monthlyRevenue: 320, monthlyResource: { type: 'gold', amount: 12 } },
+  { id: 'silver_mine', nameTR: 'Gümüş & Nadir Maden', nameEN: 'Silver & Rare Mine', costTreasury: 9200, maxLevel: 3, descTR: 'Aylık +18 Gümüş, +210 Hazine (Maden veya Dağ ili)', descEN: '+18 Silver & +210 Treasury/mo', monthlyRevenue: 210, monthlyResource: { type: 'silver', amount: 18 } },
+  { id: 'farm', nameTR: 'Modern Tarım & Gıda Fabrikası', nameEN: 'Agro-Food Complex', costTreasury: 6800, maxLevel: 3, descTR: 'Aylık +45 Yiyecek ve +110 Hazine geliri', descEN: '+45 Food & +110 Treasury/mo', monthlyRevenue: 110, monthlyResource: { type: 'food', amount: 45 } },
+  { id: 'bank', nameTR: 'Ulusal Banka Şubesi', nameEN: 'National Bank', costTreasury: 10800, maxLevel: 3, descTR: 'Aylık +360 Vergi & Faiz Geliri', descEN: '+360 Monthly Tax/Bank Revenue', monthlyRevenue: 360 },
+  { id: 'science_center', nameTR: 'Bilim ve Teknoloji Merkezi', nameEN: 'Science Center', costTreasury: 11200, maxLevel: 3, descTR: 'Aylık +14 Araştırma Puanı üretir', descEN: '+14 Research Points/mo', researchPerMonth: 14 },
+  { id: 'happiness_center', nameTR: 'Halk Kültür & Refah Kompleksi', nameEN: 'Civic Welfare Complex', costTreasury: 7800, maxLevel: 3, descTR: 'Şehir Sadakati +8, Ulusal Refah artışı', descEN: '+8 Province Loyalty & Welfare', loyaltyBonus: 8 },
+  { id: 'religious_site', nameTR: 'Din & İnanç Külliyesi', nameEN: 'Religious Sanctuary', costTreasury: 7200, maxLevel: 3, descTR: 'Din Dönüştürme hızlanır, Tarikat sadakati +4', descEN: 'Faster Conversion, +4 Cleric Loyalty', loyaltyBonus: 5 },
+  { id: 'dictatorship_hq', nameTR: 'Rejim Muhafız Karargahı', nameEN: 'Regime Security HQ', costTreasury: 12400, maxLevel: 3, descTR: 'Sadece Otoriter Rejimde: İsyan baskılama', descEN: 'Authoritarian only: Unrest suppression', loyaltyBonus: 6, dictatorOnly: true },
+  { id: 'fortress', nameTR: 'Savunma Hattı & Siper', nameEN: 'Fortress Line', costTreasury: 8400, maxLevel: 3, descTR: 'Bu ilde seviye başı +%22 savunma bonusu verir', descEN: '+22% Province Defense per level' },
+  { id: 'port', nameTR: 'Askeri Liman & Tersane', nameEN: 'Naval Shipyard', costTreasury: 11500, maxLevel: 3, descTR: 'Kıyı, Boğaz veya Büyük Göl: Donanma basımı', descEN: 'Enables Naval Construction & Trade', monthlyRevenue: 160 },
+  { id: 'airbase', nameTR: 'Hava Üssü & SİHA Hangarı', nameEN: 'Airbase & Drone Hangar', costTreasury: 12600, maxLevel: 3, descTR: 'Hava filosu & SİHA saldırı menzili açar', descEN: 'Enables Air Wing & Drone Strikes' },
+  { id: 'dam', nameTR: 'Baraj & Hidroelektrik Santrali', nameEN: 'Dam & Hydroelectric Plant', costTreasury: 11800, maxLevel: 3, descTR: 'Nehir/İç Bölge: +28 Gıda, +200 Enerji ve Su Savaşı', descEN: '+28 Food, +200 Revenue & Dam Water Control', monthlyRevenue: 200, monthlyResource: { type: 'food', amount: 28 }, loyaltyBonus: 3 },
+  { id: 'steel_mill', nameTR: 'Çelik Fabrikası (Demir → Çelik)', nameEN: 'Steel Mill', costTreasury: 11400, maxLevel: 3, descTR: 'Sanayi/Demir/Kömür: Çelik üretir', descEN: 'Refines Iron + Coal into Steel', monthlyRevenue: 260 },
+  { id: 'machinery_plant', nameTR: 'Makine Fabrikası (Çelik → Makine)', nameEN: 'Machinery Plant', costTreasury: 13500, maxLevel: 3, descTR: 'Sanayi/Demir/Şehir: Ağır makine üretir', descEN: 'Processes Steel into Machinery', monthlyRevenue: 340 },
+  { id: 'tank_plant', nameTR: 'Tank & Zırhlı Araç Fabrikası', nameEN: 'Tank & Armor Plant', costTreasury: 16400, maxLevel: 3, descTR: 'Sanayi/Demir/Başkent: Zırhlı araç üretir', descEN: 'Produces armor hardware from Machinery', monthlyRevenue: 380 },
+  { id: 'chip_fab', nameTR: 'Çip & İleri Teknoloji Tesisi', nameEN: 'Semiconductor Fab', costTreasury: 19500, maxLevel: 3, descTR: 'Sanayi/Lityum/Uranyum/Başkent: Çip & Ar-Ge', descEN: 'Produces Microchips from Lithium', monthlyRevenue: 520, researchPerMonth: 10 },
+  { id: 'railway', nameTR: 'Demiryolu Ağı', nameEN: 'Railway Line', costTreasury: 8200, maxLevel: 3, descTR: 'Sanayi lojistiği +%15, ordu intikali +%12 hızlanır', descEN: '+15% Industrial Logistics, +12% Army Speed', monthlyRevenue: 120 },
+  { id: 'highway', nameTR: 'Modern Karayolu & Otoyol', nameEN: 'National Highway', costTreasury: 6600, maxLevel: 3, descTR: 'Bölgesel kalkınma ve iç ticaret lojistiğini artırır', descEN: 'Boosts regional commerce and movement', monthlyRevenue: 95 },
+  { id: 'airport', nameTR: 'Sivil & Kargo Havalimanı', nameEN: 'Cargo Airport', costTreasury: 11200, maxLevel: 3, descTR: 'Yüksek katma değerli ticaret ve hızlı lojistik bağlantısı', descEN: 'Air freight logistics & tax boost', monthlyRevenue: 250 },
+  { id: 'trade_port', nameTR: 'Ticaret Limanı & Konteyner Terminali', nameEN: 'Commercial Trade Port', costTreasury: 11900, maxLevel: 3, descTR: 'Kıyı, Boğaz veya Büyük Göl: Küresel ihracat terminali', descEN: 'Boosts global export logistics', monthlyRevenue: 310 },
+  { id: 'pipeline', nameTR: 'Petrol & Gaz Boru Hattı', nameEN: 'Energy Pipeline', costTreasury: 10200, maxLevel: 3, descTR: 'Petrol taşıma verimliliğini artırır, aylık enerji geliri', descEN: 'Streamlines oil transport & revenue', monthlyRevenue: 230, monthlyResource: { type: 'oil', amount: 12 } },
 ];
+
+export function canConstructBuildingInProvince(
+  prov: Province,
+  bType: BuildingType,
+  gov: GovernmentType
+): { ok: boolean; reason?: string } {
+  const bDef = BUILDINGS.find((b) => b.id === bType);
+  if (!bDef) return { ok: false, reason: 'Geçersiz bina türü.' };
+
+  const maxLvl = bDef.maxLevel ?? MAX_BUILDING_LEVEL;
+  const curLvl = prov.buildings?.[bType] || 0;
+  if (curLvl >= maxLvl) {
+    return { ok: false, reason: `Maksimum seviye (${maxLvl}/${maxLvl}) doldu.` };
+  }
+
+  if (bDef.dictatorOnly && !['military_dict', 'absolute_monarchy', 'one_party'].includes(gov)) {
+    return { ok: false, reason: 'Sadece diktatörlük, mutlak monarşi veya tek parti rejiminde kurulabilir.' };
+  }
+
+  const nearLake = prov.lakeNearId ? WORLD_LAKES.find((l) => l.id === prov.lakeNearId) : null;
+  const hasWaterPortAccess = prov.terrain === 'coastal' || Boolean(prov.strait) || Boolean(nearLake?.allowsLakesidePort);
+
+  switch (bType) {
+    case 'oil_refinery':
+      if (prov.resource !== 'oil') return { ok: false, reason: 'Sadece Petrol kaynağı olan illere kurulabilir.' };
+      break;
+    case 'gold_mine':
+      if (prov.resource !== 'gold' && prov.terrain !== 'mountain') {
+        return { ok: false, reason: 'Sadece Altın rezervi veya Dağlık illerde açılabilir.' };
+      }
+      break;
+    case 'silver_mine':
+      if (!['silver', 'iron', 'lithium', 'uranium'].includes(prov.resource) && prov.terrain !== 'mountain') {
+        return { ok: false, reason: 'Gümüş/Demir/Nadir maden rezervi veya Dağlık arazi gerektirir.' };
+      }
+      break;
+    case 'chip_fab':
+      if (!['industry', 'lithium', 'uranium'].includes(prov.resource) && !prov.isCapital) {
+        return { ok: false, reason: 'Sanayi, Lityum/Uranyum ili veya Başkent gerektirir.' };
+      }
+      break;
+    case 'steel_mill':
+      if (!['iron', 'coal', 'industry'].includes(prov.resource) && !prov.isCapital) {
+        return { ok: false, reason: 'Demir, Kömür, Sanayi ili veya Başkent gerektirir.' };
+      }
+      break;
+    case 'machinery_plant':
+    case 'tank_plant':
+      if (!['iron', 'industry'].includes(prov.resource) && prov.terrain !== 'urban' && !prov.isCapital) {
+        return { ok: false, reason: 'Sanayi, Demir, Metropol veya Başkent gerektirir.' };
+      }
+      break;
+    case 'port':
+    case 'trade_port':
+      if (!hasWaterPortAccess) {
+        return { ok: false, reason: 'Sadece Kıyı, Boğaz veya Büyük Göl kıyısındaki illere inşa edilebilir.' };
+      }
+      break;
+    case 'dam':
+      if (prov.terrain === 'coastal' && !prov.riverRole && !prov.riverNearId) {
+        return { ok: false, reason: 'Baraj ve HES sadece iç bölge, dağ veya nehir havzası illerine kurulabilir.' };
+      }
+      break;
+    default:
+      break;
+  }
+
+  return { ok: true };
+}
+
+export function getBuildingUpgradeCost(bDef: BuildingDef, currentLevel: number, inflation: number): number {
+  const tierMult = currentLevel === 0 ? 1.0 : currentLevel === 1 ? 1.75 : 2.6;
+  const inflMult = inflation > 40 ? 1 + (inflation - 40) * 0.005 : 1;
+  return Math.round(bDef.costTreasury * tierMult * inflMult);
+}

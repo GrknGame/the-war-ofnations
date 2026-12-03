@@ -23,6 +23,8 @@ import {
   getCountryWeaponDesignBonus,
   getWarPlanCombatModifier,
 } from './warfareAdvanced';
+import { splitCountryContiguous } from './countrySplit';
+import { ensureCountryResearchSystem } from './researchAdvanced';
 import { recordHistoricalMemory } from './worldSystems';
 import {
   generateRandomPartyLeaderName,
@@ -52,7 +54,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   // KARA KUVVETLERİ
   infantry: {
     category: 'land',
-    cost: 1100,
+    cost: 2800,
     manpower: 12000,
     power: 1.0,
     mobility: 27,
@@ -63,7 +65,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   mg_infantry: {
     category: 'land',
-    cost: 1550,
+    cost: 3900,
     manpower: 10000,
     power: 1.38,
     mobility: 30,
@@ -74,7 +76,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   armor: {
     category: 'land',
-    cost: 3400,
+    cost: 8600,
     manpower: 8000,
     power: 2.35,
     mobility: 43,
@@ -85,7 +87,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   artillery: {
     category: 'land',
-    cost: 2400,
+    cost: 6200,
     manpower: 7000,
     power: 1.82,
     mobility: 20,
@@ -96,7 +98,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   paratrooper: {
     category: 'land',
-    cost: 3200,
+    cost: 7900,
     manpower: 7500,
     power: 1.9,
     mobility: 46,
@@ -107,7 +109,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   militia: {
     category: 'land',
-    cost: 550,
+    cost: 1400,
     manpower: 9000,
     power: 0.65,
     mobility: 24,
@@ -120,7 +122,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   // HAVA KUVVETLERİ
   air: {
     category: 'air',
-    cost: 4900,
+    cost: 12400,
     manpower: 3500,
     power: 2.55,
     mobility: 70,
@@ -132,7 +134,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   bomber: {
     category: 'air',
-    cost: 6800,
+    cost: 16800,
     manpower: 4000,
     power: 2.95,
     mobility: 62,
@@ -144,7 +146,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   uav: {
     category: 'air',
-    cost: 3900,
+    cost: 9600,
     manpower: 2000,
     power: 2.25,
     mobility: 76,
@@ -156,7 +158,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   air_transport_light: {
     category: 'air',
-    cost: 2900,
+    cost: 7400,
     manpower: 1500,
     power: 0.45,
     mobility: 66,
@@ -168,7 +170,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   air_transport_heavy: {
     category: 'air',
-    cost: 5600,
+    cost: 13800,
     manpower: 2000,
     power: 0.6,
     mobility: 64,
@@ -182,7 +184,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   // DENİZ KUVVETLERİ
   navy: {
     category: 'navy',
-    cost: 4600,
+    cost: 11800,
     manpower: 5500,
     power: 2.25,
     mobility: 40,
@@ -193,7 +195,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   carrier: {
     category: 'navy',
-    cost: 9200,
+    cost: 23500,
     manpower: 7500,
     power: 3.1,
     mobility: 36,
@@ -205,7 +207,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   naval_transport_light: {
     category: 'navy',
-    cost: 2200,
+    cost: 5600,
     manpower: 2000,
     power: 0.4,
     mobility: 42,
@@ -217,7 +219,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   naval_transport_medium: {
     category: 'navy',
-    cost: 4200,
+    cost: 10500,
     manpower: 3000,
     power: 0.55,
     mobility: 39,
@@ -229,7 +231,7 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   naval_transport_heavy: {
     category: 'navy',
-    cost: 7600,
+    cost: 18800,
     manpower: 4500,
     power: 0.75,
     mobility: 35,
@@ -400,6 +402,28 @@ export function recruitUnit(
   }
   if (c.economy.treasury < spec.cost) {
     return { ok: false, msg: `Yetersiz hazine (${spec.cost.toLocaleString()} ${c.currencyCode} gerekli).` };
+  }
+  // TRL 8-9 / Historical Tech & Production readiness gating for 1914 Armor & 2026 UCAV
+  if (unitType === 'armor' && state.scenarioId === '1914') {
+    const rs = ensureCountryResearchSystem(state, c);
+    const hasTank =
+      (rs.techStates['res_tank_1915'] && rs.techStates['res_tank_1915'].trl >= 8) ||
+      (rs.techStates['res_tank_1920'] && rs.techStates['res_tank_1920'].trl >= 8) ||
+      c.completedTechs.includes('res_tank_1915') ||
+      c.completedTechs.includes('res_tank_1920');
+    if (!hasTank) {
+      return {
+        ok: false,
+        msg: '1914 başlangıcında tank teknolojisi henüz hazır değil! 1915+ yılında İlk Muharebe Tankı Ar-Ge ve Prototip (TRL 8) tamamlanmalıdır.',
+      };
+    }
+  }
+  if (unitType === 'uav' && state.scenarioId !== '2026') {
+    const rs = ensureCountryResearchSystem(state, c);
+    const hasUav = (rs.techStates['res_mil_2']?.trl || 0) >= 8 || c.completedTechs.includes('res_mil_2');
+    if (!hasUav) {
+      return { ok: false, msg: 'SİHA üretimi için 5. Nesil Hava & SİHA teknolojisi (TRL 8) tamamlanmalıdır.' };
+    }
   }
 
   c.economy.treasury -= spec.cost;
@@ -1189,7 +1213,11 @@ export function computeDailyMoveSpeed(
   const equipFactor = 0.65 + ((army.equipment ?? 100) / 100) * 0.35;
 
   const finalSpeed = baseSpeed * distFactor * terrainFactor * sizeFactor * weatherFactor * infraFactor * genFactor * equipFactor;
-  return Math.max(7, Math.min(95, finalSpeed));
+  const hydroPenalty =
+    (toProv.bridgeDestroyed ? 0.58 : 1.0) *
+    (toProv.floodUntilDay && toProv.floodUntilDay > state.day ? 0.65 : 1.0) *
+    (toProv.lakeNearId && !isAirUnit(army.unitType) ? 0.92 : 1.0);
+  return Math.max(6, Math.min(95, finalSpeed * hydroPenalty));
 }
 
 function findBattleWarId(state: GameState, cA: string, cB: string): string | null {
@@ -1244,13 +1272,32 @@ function getCombatPower(
   }
   if (isDefender) {
     power *= 1 + (prov.fortLevel || 0) * 0.22;
-    if (prov.terrain === 'mountain') power *= 1.35;
+    if (prov.terrain === 'mountain') power *= 1.38;
     else if (prov.terrain === 'urban') power *= 1.25;
     else if (prov.terrain === 'forest') power *= 1.2;
     else if (prov.terrain === 'coastal') power *= 1.1;
+    if (prov.riverNearId || prov.riverRole) {
+      power *= prov.bridgeDestroyed ? 1.42 : 1.20;
+    }
+    if (prov.lakeNearId) {
+      power *= 1.12;
+    }
+    if (prov.strait) {
+      power *= 1.18;
+    }
     if (army.stance === 'defend') power *= 1.12;
-  } else if (isFrontlineBreakthrough) {
-    power *= 1.18;
+    // Anti-steamroll Homeland Guerrilla & Mobilization Resistance for smaller defenders
+    if (c && prov.owner === c.id) {
+      const defProvCount = Object.values(state.provinces).filter((pr) => pr.owner === c.id).length;
+      if (defProvCount <= 5) {
+        power *= 1.24;
+      }
+    }
+  } else {
+    if (isFrontlineBreakthrough) power *= 1.18;
+    if (prov.floodUntilDay && prov.floodUntilDay > state.day && !isAirUnit(army.unitType)) {
+      power *= 0.82;
+    }
   }
 
   power *= weather.combatMult;
@@ -3237,147 +3284,37 @@ export function applyPeaceTreaty(
     const loserRemaining = primaryLoserId
       ? Object.values(state.provinces).filter((p) => p.owner === primaryLoserId)
       : [];
-    const nonCapLoser = loserRemaining.filter((p) => !p.isCapital);
-    let splitProvs: Province[] = [];
-    if (loserRemaining.length >= 2) {
-      const want = Math.max(1, Math.floor(loserRemaining.length / 2));
-      splitProvs = nonCapLoser.length >= want ? nonCapLoser.slice(-want) : loserRemaining.slice(-want);
-    } else if (terms.annexProvinceIds.length > 0) {
-      splitProvs = terms.annexProvinceIds
-        .map((pid) => state.provinces[pid])
-        .filter((p): p is Province => Boolean(p));
-    }
+    const prefProvs =
+      loserRemaining.length >= 2
+        ? undefined
+        : terms.annexProvinceIds
+            .map((pid) => state.provinces[pid])
+            .filter((p): p is Province => Boolean(p));
 
-    if (splitProvs.length > 0) {
-      const pupId = `PUP_WAR_${primaryLoserId || winnerId}_${state.day}`;
-      const baseC = loserC || winnerC;
-      const excludedLeaders = getExcludedPlayerLeaderNames(state);
-      const existingRel = terms.splitIntoPuppet.leaderCharId
-        ? state.characters[terms.splitIntoPuppet.leaderCharId]
-        : undefined;
-
-      let pupLeaderId: string;
-      let pupLeaderName: string;
-      if (existingRel && existingRel.isAlive) {
-        existingRel.originCountryId = existingRel.originCountryId || existingRel.countryId || winnerId;
-        existingRel.countryId = pupId;
-        existingRel.role = 'puppet_ruler';
-        existingRel.opinionOfLeader = 95;
-        pupLeaderId = existingRel.id;
-        pupLeaderName = existingRel.name;
-      } else {
-        pupLeaderName =
-          terms.splitIntoPuppet.leaderName?.trim() ||
-          generateRandomPartyLeaderName({
-            countryId: pupId,
-            region: baseC.region,
-            civilizationId: baseC.civilizationId,
-            exclude: excludedLeaders,
-          });
-        pupLeaderId = `LDR_${pupId}`;
-        state.characters[pupLeaderId] = {
-          id: pupLeaderId,
-          name: pupLeaderName,
-          age: 42,
-          isAlive: true,
-          role: 'puppet_ruler',
-          countryId: pupId,
-          originCountryId: winnerId,
-          fatherId: null,
-          motherId: null,
-          spouseId: null,
-          childrenIds: [],
-          traits: ['master_diplomat'],
-          stats: { management: 27, admin: 26, military: 26, finance: 26, diplomacy: 30, intrigue: 25 },
-          ambition: 32,
-          opinionOfLeader: 90,
-          memories: {},
-          dna: generateRandomDNA('male', winnerC.government === 'military_dict' ? 'military' : 'suit'),
-        };
-      }
-
-      const pupParty = generateRandomPartyName({
-        kind: 'split',
-        government: winnerC.government,
-        exclude: [winnerC.partyName, baseC.partyName],
-      });
-      const pupParties = randomizePartiesOnPoliticalShift({
-        countryId: pupId,
-        government: winnerC.government,
-        kind: 'split',
-        rulingPartyName: pupParty,
-        rulingLeaderName: pupLeaderName,
-        isPlayerCreatedRuling: Boolean(existingRel || terms.splitIntoPuppet.leaderName?.trim()),
-        region: baseC.region,
-        civilizationId: baseC.civilizationId,
-        excludeLeaderNames: excludedLeaders,
-        preservePlayerCreatedParties: false,
-      });
-
-      const splitName =
-        terms.splitIntoPuppet.name?.trim() ||
-        `Doğu ${loserC?.nameTR || splitProvs[0].name}`;
-
-      state.countries[pupId] = {
-        ...baseC,
-        id: pupId,
-        iso2: 'SP',
-        nameTR: splitName,
+    if (primaryLoserId && loserC && loserRemaining.length >= 2) {
+      const pupId = `PUP_WAR_${primaryLoserId}_${state.day}`;
+      const splitName = terms.splitIntoPuppet.name?.trim() || `Doğu ${loserC.nameTR}`;
+      const splitRes = splitCountryContiguous(state, primaryLoserId, {
+        newCountryId: pupId,
+        name: splitName,
         nameEN: splitName,
-        capital: splitProvs[0].name,
-        leaderId: pupLeaderId,
-        partyName: pupParty,
-        parties: pupParties,
-        government: winnerC.government,
         color: terms.splitIntoPuppet.color || '#6366f1',
-        isPlayer: false,
-        vassalOf: winnerId,
-        relations: {
-          [winnerId]: {
-            score: 92,
-            atWar: false,
-            allianceUntilDay: state.day + 3650,
-            nonAggressionUntilDay: state.day + 3650,
-            militaryAccess: true,
-            embargo: false,
-            casusBelliUntilDay: 0,
-            truceUntilDay: 0,
-            lastEnvoyDay: state.day,
-          },
-          ...(primaryLoserId
-            ? {
-                [primaryLoserId]: {
-                  score: -75,
-                  atWar: false,
-                  allianceUntilDay: 0,
-                  nonAggressionUntilDay: 0,
-                  militaryAccess: false,
-                  embargo: true,
-                  casusBelliUntilDay: 0,
-                  truceUntilDay: state.day + 365 * 3,
-                  lastEnvoyDay: state.day,
-                },
-              }
-            : {}),
-        },
-      };
-      winnerC.relations[pupId] = { ...state.countries[pupId].relations[winnerId] };
-      if (loserC) loserC.relations[pupId] = { ...state.countries[pupId].relations[primaryLoserId] };
-
-      for (let idx = 0; idx < splitProvs.length; idx++) {
-        const sp = splitProvs[idx];
-        sp.owner = pupId;
-        sp.occupiedBy = null;
-        sp.occupationProgress = 0;
-        sp.loyalty = 70;
-        sp.isCapital = idx === 0;
+        government: winnerC.government,
+        religionId: loserC.religionId,
+        leaderName: terms.splitIntoPuppet.leaderName,
+        leaderCharId: terms.splitIntoPuppet.leaderCharId,
+        sponsorId: winnerId,
+        makeVassal: true,
+        targetRatio: 0.45,
+        preferredProvinces: prefProvs,
+      });
+      if (splitRes.ok) {
+        const pupLeaderName =
+          state.characters[state.countries[pupId]?.leaderId]?.name ||
+          terms.splitIntoPuppet.leaderName ||
+          'Yeni Yönetim';
+        splitCreatedNotice = ` ${splitName} (${pupLeaderName} yönetiminde, başkent ${splitRes.newCapitalName}) yeni vasal devlet olarak kuruldu!`;
       }
-      state.countries[pupId].population = Math.max(100000, splitProvs.reduce((s, p) => s + p.population, 0));
-      state.countries[pupId].initialProvinceCount = Math.max(1, splitProvs.length);
-      if (baseC.basePowerScore) {
-        state.countries[pupId].basePowerScore = Math.round(baseC.basePowerScore * 0.45);
-      }
-      splitCreatedNotice = ` ${splitName} (${pupLeaderName} yönetiminde) yeni vasal devlet olarak kuruldu!`;
     }
   }
 
@@ -3739,4 +3676,35 @@ export function retreatFromBattle(
     delete state.battles![battleId];
   }
   return { ok: true, msg: `${moved} birlik güvenli bölgeye geri çekildi.` };
+}
+
+export function destroyBridge(state: GameState, countryId: string, provinceId: number): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const p = state.provinces[provinceId];
+  if (!c || !p) return { ok: false, msg: 'İl bulunamadı.' };
+  if (p.owner !== countryId && p.occupiedBy !== countryId) {
+    return { ok: false, msg: 'Sadece kontrol ettiğiniz nehir illerindeki köprüleri yıkabilirsiniz.' };
+  }
+  if (!p.riverNearId && !p.riverRole) {
+    return { ok: false, msg: 'Bu ilde stratejik nehir köprüsü bulunmuyor.' };
+  }
+  if (p.bridgeDestroyed) return { ok: false, msg: `${p.name} köprüsü zaten yıkılmış durumda.` };
+  p.bridgeDestroyed = true;
+  return {
+    ok: true,
+    msg: `${p.name} nehri üzerindeki köprü stratejik savunma için yıkıldı (Savunma +%42, Geçiş Hızı -%42).`,
+  };
+}
+
+export function rebuildBridge(state: GameState, countryId: string, provinceId: number): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const p = state.provinces[provinceId];
+  if (!c || !p || (p.owner !== countryId && p.occupiedBy !== countryId)) {
+    return { ok: false, msg: 'Geçersiz il.' };
+  }
+  if (!p.bridgeDestroyed) return { ok: false, msg: 'Bu ilde yıkılmış köprü yok.' };
+  if (c.economy.treasury < 1800) return { ok: false, msg: 'Köprü onarımı için 1.800 hazine gerekiyor.' };
+  c.economy.treasury -= 1800;
+  p.bridgeDestroyed = false;
+  return { ok: true, msg: `${p.name} nehir köprüsü yeniden inşa edildi.` };
 }

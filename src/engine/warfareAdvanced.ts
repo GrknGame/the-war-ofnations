@@ -9,6 +9,7 @@ import {
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
+import { RESEARCH_TREE } from '../data/factionsAndLore';
 
 function makeNews(state: GameState, countryId: string, category: NewsItem['category'], title: string, body: string, isHeadline = false): NewsItem {
   const c = state.countries[countryId];
@@ -274,8 +275,28 @@ export function designCustomWeapon(
   return { ok: true, msg: `${design.name} envantere girdi (+%${powerBonusPct} etkinlik).`, design };
 }
 
+export function getUnlockedWeaponSystemsForCountry(country: GameState['countries'][string]): WeaponDesign[] {
+  const fromTech: WeaponDesign[] = [];
+  for (const techId of country?.completedTechs || []) {
+    const node = RESEARCH_TREE.find((t) => t.id === techId);
+    if (node?.weaponTier) {
+      fromTech.push({
+        id: `TECH_WPN_${node.id}`,
+        countryId: country.id,
+        category: node.weaponTier.category,
+        name: node.weaponTier.modelNameTR,
+        quality: Math.min(98, 55 + node.weaponTier.bonusPct * 1.5),
+        costMultiplier: 1.0,
+        powerBonusPct: node.weaponTier.bonusPct,
+        createdDay: 0,
+      });
+    }
+  }
+  return [...fromTech, ...(country?.weaponDesigns || [])];
+}
+
 export function getCountryWeaponDesignBonus(country: GameState['countries'][string], unitType: ArmyUnit['unitType']): number {
-  const designs = country?.weaponDesigns;
+  const designs = getUnlockedWeaponSystemsForCountry(country);
   if (!designs || designs.length === 0) return 1.0;
   let cat: WeaponCategory = 'rifle';
   if (unitType === 'armor' || unitType === 'artillery') cat = 'tank';
@@ -284,60 +305,380 @@ export function getCountryWeaponDesignBonus(country: GameState['countries'][stri
 
   const best = designs.filter((d) => d.category === cat).sort((a, b) => b.powerBonusPct - a.powerBonusPct)[0];
   if (!best) return 1.0;
-  return 1 + Math.min(0.25, best.powerBonusPct / 100);
+  return 1 + Math.min(0.32, best.powerBonusPct / 100);
 }
 
-export function createArmsExportContract(
+export function initializeWeaponInventories(state: GameState): void {
+  for (const c of Object.values(state.countries)) {
+    if (!c.weaponInventory) c.weaponInventory = {};
+    const unlocked = getUnlockedWeaponSystemsForCountry(c);
+    for (const w of unlocked) {
+      if (c.weaponInventory[w.id] === undefined) {
+        const base =
+          w.category === 'rifle'
+            ? c.globalRank <= 15 ? 45 : 22
+            : w.category === 'tank' || w.category === 'missile'
+            ? c.globalRank <= 15 ? 24 : 12
+            : c.globalRank <= 15 ? 14 : 6;
+        c.weaponInventory[w.id] = base;
+      }
+    }
+  }
+}
+
+export function produceWeaponStock(
+  state: GameState,
+  countryId: string,
+  weaponId: string,
+  batchUnits = 10
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const weapon = c ? getUnlockedWeaponSystemsForCountry(c).find((w) => w.id === weaponId) : undefined;
+  if (!c || !weapon) return { ok: false, msg: 'Silah modeli bulunamadı.' };
+  const unitUsd = weapon.category === 'warship' || weapon.category === 'fighter' ? 140 : weapon.category === 'tank' ? 85 : 32;
+  const cost = Math.round(batchUnits * unitUsd * Math.max(0.4, c.usdRate * 0.25));
+  if (c.economy.treasury < cost) {
+    return { ok: false, msg: `Üretim için ${cost.toLocaleString('tr-TR')} ${c.currencyCode} gerekiyor.` };
+  }
+  c.economy.treasury -= cost;
+  if (!c.weaponInventory) c.weaponInventory = {};
+  c.weaponInventory[weapon.id] = (c.weaponInventory[weapon.id] || 0) + batchUnits;
+  return { ok: true, msg: `${weapon.name} için +${batchUnits} adet stok üretildi (Mevcut: ${c.weaponInventory[weapon.id]}).` };
+}
+
+export function replenishWeaponInventoriesMonthly(state: GameState): void {
+  initializeWeaponInventories(state);
+  for (const c of Object.values(state.countries)) {
+    if (c.isExileMode) continue;
+    const unlocked = getUnlockedWeaponSystemsForCountry(c);
+    if (unlocked.length === 0 || !c.weaponInventory) continue;
+    const milWeight = Math.max(1, Math.round((c.economy.spending.military || 40) / 25));
+    for (const w of unlocked) {
+      const cap = w.category === 'rifle' ? 120 : 50;
+      const cur = c.weaponInventory[w.id] || 0;
+      if (cur < cap) {
+        c.weaponInventory[w.id] = Math.min(cap, cur + milWeight);
+      }
+    }
+  }
+}
+
+function getWeaponUnitPriceUsd(category: WeaponCategory, quality: number): number {
+  const base =
+    category === 'warship'
+      ? 920
+      : category === 'fighter'
+      ? 680
+      : category === 'tank' || category === 'missile'
+      ? 360
+      : 95;
+  return Math.round(base * (0.75 + quality / 140));
+}
+
+function buildArmsOfferForBuyer(
   state: GameState,
   sellerId: string,
   buyerId: string,
-  weaponId: string,
-  isLicensed = false
-): { ok: boolean; msg: string } {
+  reasonTR: string
+) {
   const seller = state.countries[sellerId];
   const buyer = state.countries[buyerId];
-  const weapon = seller?.weaponDesigns?.find((w) => w.id === weaponId);
-  if (!seller || !buyer || !weapon) return { ok: false, msg: 'Silah tasarımı veya alıcı ülke bulunamadı.' };
+  if (!seller || !buyer) return null;
+  if (!seller.weaponInventory) initializeWeaponInventories(state);
 
-  if (seller.armsEmbargoes?.includes(buyerId) || buyer.relations[sellerId]?.atWar || buyer.relations[sellerId]?.embargo) {
-    return { ok: false, msg: `${buyer.nameTR} ile aktif ambargo veya savaş nedeniyle silah satışı yapılamaz.` };
-  }
+  const unlocked = getUnlockedWeaponSystemsForCountry(seller).filter(
+    (w) => (seller.weaponInventory?.[w.id] || 0) >= 3
+  );
+  if (unlocked.length === 0) return null;
 
-  const relScore = buyer.relations[sellerId]?.score ?? 0;
-  if (relScore < -25 && !buyer.isPlayer) {
-    return { ok: false, msg: `${buyer.nameTR} ilişkiler soğuk olduğu için savunma anlaşmasını reddetti.` };
-  }
+  const weapon = unlocked[Math.floor(Math.random() * unlocked.length)];
+  const availStock = seller.weaponInventory?.[weapon.id] || 0;
+  const maxQty = Math.min(availStock, weapon.category === 'rifle' ? 28 : 12);
+  const qty = Math.max(2, Math.min(maxQty, Math.floor(3 + Math.random() * maxQty)));
+  const unitPriceUsd = getWeaponUnitPriceUsd(weapon.category, weapon.quality);
+  const wantsLicense = weapon.category !== 'warship' && Math.random() < 0.25;
+  const totalPriceUsd = Math.round(qty * unitPriceUsd * (wantsLicense ? 1.45 : 1.0));
+  const buyerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.25, buyer.usdRate) * 0.25);
+  const sellerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.25, seller.usdRate) * 0.25);
 
-  const monthlyRevenue = Math.round(weapon.quality * (isLicensed ? 28 : 42));
-  if (!state.armsContracts) state.armsContracts = [];
-  const contract: ArmsContract = {
-    id: `ARMS_${sellerId}_${buyerId}_${Date.now()}`,
-    sellerId,
-    buyerId,
+  return {
+    id: `AOFF_${buyerId}_${sellerId}_${state.day}_${Math.floor(Math.random() * 9999)}`,
+    buyerCountryId: buyerId,
+    sellerCountryId: sellerId,
     weaponId: weapon.id,
     weaponName: weapon.name,
     category: weapon.category,
-    monthlyRevenue,
-    isLicensed,
-    expiresDay: state.day + 365 * 2,
+    quantity: qty,
+    unitPriceUsd,
+    totalPriceUsd,
+    buyerCurrencyCode: buyer.currencyCode,
+    buyerCurrencyAmount,
+    sellerCurrencyCode: seller.currencyCode,
+    sellerCurrencyAmount,
+    deliveryMonths: wantsLicense ? 12 : 6,
+    wantsLicensedProduction: wantsLicense,
+    createdDay: state.day,
+    expiresDay: state.day + 60,
+    reasonTR,
+    status: 'pending' as const,
   };
-  state.armsContracts.push(contract);
+}
 
-  if (isLicensed) {
-    if (!buyer.weaponDesigns) buyer.weaponDesigns = [];
-    buyer.weaponDesigns.push({ ...weapon, id: `${weapon.id}_LIC_${buyerId}`, countryId: buyerId });
+export function generateAiArmsOffers(state: GameState): void {
+  initializeWeaponInventories(state);
+  if (!state.incomingArmsOffers) state.incomingArmsOffers = [];
+
+  // Clean expired/embargoed offers
+  const seller = state.countries[state.playerCountryId];
+  if (!seller) return;
+
+  state.incomingArmsOffers = state.incomingArmsOffers.filter((off) => {
+    if (off.status !== 'pending') return false;
+    if (off.expiresDay <= state.day) return false;
+    if (seller.armsEmbargoes?.includes(off.buyerCountryId)) return false;
+    if (seller.relations[off.buyerCountryId]?.atWar || seller.relations[off.buyerCountryId]?.embargo) return false;
+    return Boolean(state.countries[off.buyerCountryId]);
+  });
+
+  if (state.incomingArmsOffers.length >= 4) return;
+
+  const unlocked = getUnlockedWeaponSystemsForCountry(seller).filter(
+    (w) => (seller.weaponInventory?.[w.id] || 0) >= 3
+  );
+  if (unlocked.length === 0) return;
+
+  // Find eligible AI buyers based on war, tension, relations & treasury
+  const candidates = Object.values(state.countries).filter((c) => {
+    if (c.isPlayer || c.isExileMode || c.id.startsWith('REB_')) return false;
+    if (seller.armsEmbargoes?.includes(c.id)) return false;
+    const rel = c.relations[seller.id];
+    if (rel?.atWar || rel?.embargo) return false;
+    if ((rel?.score ?? 0) < -25) return false;
+    if (c.economy.treasury < 3000) return false;
+    if (state.incomingArmsOffers?.some((o) => o.buyerCountryId === c.id && o.status === 'pending')) return false;
+    return true;
+  });
+
+  const prioritized = candidates
+    .map((c) => {
+      const atWar = Object.values(c.relations || {}).some((r) => r.atWar);
+      const tenseNeighbor = Object.values(c.relations || {}).some((r) => r.score <= -30);
+      const rel = c.relations[seller.id]?.score ?? 0;
+      const weight = (atWar ? 50 : 0) + (tenseNeighbor ? 20 : 0) + Math.max(0, rel * 0.4) + (c.globalRank <= 60 ? 12 : 0);
+      const reasonTR = atWar
+        ? 'Aktif savaş cephesinde acil mühimmat ve sistem ihtiyacı'
+        : tenseNeighbor
+        ? 'Sınır gerilimi nedeniyle caydırıcı silah tedariki'
+        : 'Savunma modernizasyonu ve ikili askeri işbirliği';
+      return { country: c, weight, reasonTR };
+    })
+    .sort((a, b) => b.weight - a.weight);
+
+  const pick = prioritized.slice(0, 8)[Math.floor(Math.random() * Math.min(8, prioritized.length))];
+  if (!pick) return;
+
+  const offer = buildArmsOfferForBuyer(state, seller.id, pick.country.id, pick.reasonTR);
+  if (offer) {
+    state.incomingArmsOffers.unshift(offer);
+    state.news.unshift(
+      makeNews(
+        state,
+        seller.id,
+        'diplomacy',
+        `${pick.country.nameTR} Savunma Alım Teklifi İletti`,
+        `${pick.country.nameTR}, ${offer.quantity} adet ${offer.weaponName} için talep gönderdi (${offer.sellerCurrencyAmount.toLocaleString('tr-TR')} ${offer.sellerCurrencyCode}).`
+      )
+    );
   }
+}
+
+export function triggerDebugArmsOffer(state: GameState, sellerId: string): { ok: boolean; msg: string } {
+  initializeWeaponInventories(state);
+  const seller = state.countries[sellerId];
+  if (!seller) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (!state.incomingArmsOffers) state.incomingArmsOffers = [];
+
+  // Ensure at least one weapon has stock if testing early
+  const unlocked = getUnlockedWeaponSystemsForCountry(seller);
+  if (unlocked.length === 0) {
+    return { ok: false, msg: 'Önce en az bir silah tasarımı veya silah teknolojisi açılmalı.' };
+  }
+  const hasStock = unlocked.some((w) => (seller.weaponInventory?.[w.id] || 0) >= 3);
+  if (!hasStock) {
+    if (!seller.weaponInventory) seller.weaponInventory = {};
+    seller.weaponInventory[unlocked[0].id] = 15;
+  }
+
+  const eligible = Object.values(state.countries)
+    .filter(
+      (c) =>
+        !c.isPlayer &&
+        !c.isExileMode &&
+        !seller.armsEmbargoes?.includes(c.id) &&
+        !c.relations[sellerId]?.atWar &&
+        !c.relations[sellerId]?.embargo &&
+        (c.relations[sellerId]?.score ?? 0) >= -20
+    )
+    .sort((a, b) => (b.relations[sellerId]?.score ?? 0) - (a.relations[sellerId]?.score ?? 0));
+
+  const buyer = eligible[0];
+  if (!buyer) return { ok: false, msg: 'Ambargosuz ve uygun ilişkili alıcı ülke bulunamadı.' };
+
+  const offer = buildArmsOfferForBuyer(
+    state,
+    sellerId,
+    buyer.id,
+    'Savunma modernizasyonu ve stratejik tedarik talebi'
+  );
+  if (!offer) return { ok: false, msg: 'Stok veya teklif oluşturma koşulları sağlanamadı.' };
+
+  state.incomingArmsOffers.unshift(offer);
+  return {
+    ok: true,
+    msg: `${buyer.nameTR} ülkesinden ${offer.quantity} adet ${offer.weaponName} talebi geldi.`,
+  };
+}
+
+export function respondArmsOffer(
+  state: GameState,
+  sellerId: string,
+  offerId: string,
+  decision: 'accept' | 'decline' | 'counter',
+  counterOpts?: { quantity?: number; totalPriceUsd?: number }
+): { ok: boolean; msg: string } {
+  if (!state.incomingArmsOffers) state.incomingArmsOffers = [];
+  const idx = state.incomingArmsOffers.findIndex((o) => o.id === offerId && o.sellerCountryId === sellerId);
+  if (idx === -1) return { ok: false, msg: 'Silah talebi bulunamadı veya süresi doldu.' };
+
+  const offer = state.incomingArmsOffers[idx];
+  const seller = state.countries[sellerId];
+  const buyer = state.countries[offer.buyerCountryId];
+  if (!seller || !buyer) {
+    state.incomingArmsOffers.splice(idx, 1);
+    return { ok: false, msg: 'Alıcı ülke geçersiz.' };
+  }
+
+  if (decision === 'decline') {
+    state.incomingArmsOffers.splice(idx, 1);
+    if (buyer.relations[sellerId]) {
+      buyer.relations[sellerId].score = Math.max(-100, buyer.relations[sellerId].score - 4);
+    }
+    return { ok: true, msg: `${buyer.nameTR} silah talebi reddedildi (İlişki -4).` };
+  }
+
+  if (decision === 'counter') {
+    const newQty = Math.max(1, Math.round(counterOpts?.quantity ?? offer.quantity));
+    const newUsd = Math.max(100, Math.round(counterOpts?.totalPriceUsd ?? offer.totalPriceUsd));
+    const avail = seller.weaponInventory?.[offer.weaponId] || 0;
+    if (newQty > avail) {
+      return { ok: false, msg: `Stok yetersiz! Envanterde yalnızca ${avail} adet ${offer.weaponName} bulunuyor.` };
+    }
+    const priceRatio = newUsd / Math.max(1, offer.totalPriceUsd);
+    const buyerRel = buyer.relations[sellerId]?.score ?? 0;
+    const maxAcceptableRatio = buyerRel >= 40 ? 1.28 : 1.16;
+    if (priceRatio > maxAcceptableRatio) {
+      state.incomingArmsOffers.splice(idx, 1);
+      if (buyer.relations[sellerId]) {
+        buyer.relations[sellerId].score = Math.max(-100, buyer.relations[sellerId].score - 5);
+      }
+      return { ok: false, msg: `${buyer.nameTR}, %${Math.round((priceRatio - 1) * 100)} zamlı karşı teklifinizi yüksek bularak masadan kalktı.` };
+    }
+    offer.quantity = newQty;
+    offer.totalPriceUsd = newUsd;
+    offer.unitPriceUsd = Math.round(newUsd / newQty);
+    offer.buyerCurrencyAmount = Math.round(newUsd * Math.max(0.25, buyer.usdRate) * 0.25);
+    offer.sellerCurrencyAmount = Math.round(newUsd * Math.max(0.25, seller.usdRate) * 0.25);
+    offer.isCountered = true;
+    // Counter accepted -> fall through to finalize sale immediately!
+  }
+
+  // ACCEPT / FINALIZE SALE
+  if (seller.armsEmbargoes?.includes(buyer.id) || buyer.relations[sellerId]?.atWar || buyer.relations[sellerId]?.embargo) {
+    state.incomingArmsOffers.splice(idx, 1);
+    return { ok: false, msg: `${buyer.nameTR} ile aktif ambargo veya savaş nedeniyle satış iptal edildi.` };
+  }
+
+  const avail = seller.weaponInventory?.[offer.weaponId] || 0;
+  if (avail < offer.quantity) {
+    return { ok: false, msg: `Yetersiz stok! ${offer.weaponName} envanteriniz: ${avail}, talep: ${offer.quantity}.` };
+  }
+
+  // Deduct stock
+  if (!seller.weaponInventory) seller.weaponInventory = {};
+  seller.weaponInventory[offer.weaponId] = avail - offer.quantity;
+
+  // Currency conversion into seller treasury & buyer treasury deduction
+  const buyerCost = Math.round(offer.totalPriceUsd * Math.max(0.25, buyer.usdRate) * 0.25);
+  const sellerGain = Math.round(offer.totalPriceUsd * Math.max(0.25, seller.usdRate) * 0.25);
+  buyer.economy.treasury = Math.max(0, buyer.economy.treasury - buyerCost);
+  seller.economy.treasury += sellerGain;
+
+  // Improve buyer relations
+  buyer.relations[sellerId] = {
+    ...(buyer.relations[sellerId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+    score: Math.min(100, (buyer.relations[sellerId]?.score ?? 0) + 12),
+  };
+  seller.relations[buyer.id] = {
+    ...(seller.relations[buyer.id] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+    score: Math.min(100, (seller.relations[buyer.id]?.score ?? 0) + 8),
+  };
+
+  // Check diplomatic/reputation fallout if selling to an ally's enemy
+  let allyWarning = '';
+  for (const ally of Object.values(state.countries)) {
+    if (ally.id === sellerId || ally.id === buyer.id) continue;
+    const isAlly = (seller.relations[ally.id]?.allianceUntilDay || 0) > state.day;
+    if (isAlly && (ally.relations[buyer.id]?.atWar || (ally.relations[buyer.id]?.score ?? 0) <= -55)) {
+      if (ally.relations[sellerId]) {
+        ally.relations[sellerId].score = Math.max(-100, ally.relations[sellerId].score - 10);
+      }
+      seller.legitimacy = Math.max(10, seller.legitimacy - 3);
+      allyWarning = ` (Müttefik ${ally.nameTR} bu satışa tepki gösterdi: -10 ilişki)`;
+    }
+  }
+
+  // Record export contract / royalties if licensed production
+  if (!state.armsContracts) state.armsContracts = [];
+  const monthlyRoyalty = offer.wantsLicensedProduction ? Math.round(offer.totalPriceUsd * 0.04) : 0;
+  state.armsContracts.push({
+    id: `ARMS_${sellerId}_${buyer.id}_${Date.now()}`,
+    sellerId,
+    buyerId: buyer.id,
+    weaponId: offer.weaponId,
+    weaponName: offer.weaponName,
+    category: offer.category as WeaponCategory,
+    monthlyRevenue: monthlyRoyalty,
+    isLicensed: offer.wantsLicensedProduction,
+    expiresDay: state.day + offer.deliveryMonths * 30,
+  });
+
+  if (offer.wantsLicensedProduction) {
+    seller.techLeakRisk = Math.min(100, (seller.techLeakRisk || 0) + 8);
+    seller.licensedRoyaltiesMonthly = (seller.licensedRoyaltiesMonthly || 0) + monthlyRoyalty;
+    const baseDesign = getUnlockedWeaponSystemsForCountry(seller).find((w) => w.id === offer.weaponId);
+    if (baseDesign) {
+      if (!buyer.weaponDesigns) buyer.weaponDesigns = [];
+      buyer.weaponDesigns.push({ ...baseDesign, id: `${baseDesign.id}_LIC_${buyer.id}`, countryId: buyer.id });
+    }
+  }
+
+  state.incomingArmsOffers.splice(idx, 1);
 
   state.news.unshift(
     makeNews(
       state,
       sellerId,
       'economy',
-      `${seller.nameTR} → ${buyer.nameTR} Savunma İhracatı`,
-      `${weapon.name} sistemi için ${isLicensed ? 'lisanslı üretim' : 'doğrudan ihracat'} sözleşmesi imzalandı (+${monthlyRevenue}/ay).`
+      `Silah İhracatı İmzalandı: ${seller.nameTR} → ${buyer.nameTR}`,
+      `${offer.quantity} adet ${offer.weaponName}${offer.wantsLicensedProduction ? ' (Lisanslı Üretim dahil)' : ''} satışı tamamlandı. Gelir: +${sellerGain.toLocaleString('tr-TR')} ${seller.currencyCode}.${allyWarning}`,
+      true
     )
   );
-  return { ok: true, msg: `${buyer.nameTR} ile ${weapon.name} ihracat sözleşmesi imzalandı (+${monthlyRevenue}/ay).` };
+
+  return {
+    ok: true,
+    msg: `${buyer.nameTR} ile ${offer.quantity}x ${offer.weaponName} satışı tamamlandı (+${sellerGain.toLocaleString('tr-TR')} ${seller.currencyCode})${allyWarning}.`,
+  };
 }
 
 export function toggleArmsEmbargo(state: GameState, actorId: string, targetId: string): { ok: boolean; msg: string } {
@@ -351,6 +692,9 @@ export function toggleArmsEmbargo(state: GameState, actorId: string, targetId: s
   actor.armsEmbargoes.push(targetId);
   if (state.armsContracts) {
     state.armsContracts = state.armsContracts.filter((c) => !(c.sellerId === actorId && c.buyerId === targetId));
+  }
+  if (state.incomingArmsOffers) {
+    state.incomingArmsOffers = state.incomingArmsOffers.filter((o) => o.buyerCountryId !== targetId);
   }
   return { ok: true, msg: `${state.countries[targetId]?.nameTR || targetId} için silah satış ambargosu konuldu.` };
 }

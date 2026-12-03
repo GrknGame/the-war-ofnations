@@ -2012,30 +2012,65 @@ export function resolveCulturePoolKey(opts?: {
     if (ISO3_CULTURE_MAP[stripped]) return ISO3_CULTURE_MAP[stripped];
   }
   switch (opts?.civilizationId) {
+    case 'turk_anadolu':
+    case 'azerbaijani':
     case 'ottoman':
     case 'anatolian_seljuk':
     case 'great_seljuk':
       return 'turkish';
+    case 'kazakh':
+    case 'uzbek':
+    case 'kyrgyz':
+    case 'turkmen':
+    case 'mongol':
     case 'karahanid':
     case 'khwarazm':
     case 'uyghur':
     case 'timur':
     case 'ghaznavid':
       return 'turkic_central_asia';
+    case 'han_chinese':
+    case 'japanese':
+    case 'korean':
     case 'china':
       return 'chinese';
+    case 'indian':
     case 'hint':
     case 'mughal':
       return 'south_asian';
+    case 'vietnamese':
+    case 'indonesian_malay':
+    case 'thai':
+    case 'filipino':
+      return 'southeast_asian';
+    case 'arab':
+    case 'persian':
+    case 'kurd':
+    case 'jewish_israeli':
+    case 'berber':
     case 'babylon':
     case 'sumer':
       return 'arabic_mashriq';
+    case 'latin_mestizo':
+    case 'indigenous_americas':
     case 'maya':
     case 'aztec':
       return 'latam_spanish';
+    case 'russian':
+    case 'ukrainian':
+    case 'polish':
     case 'khazar':
     case 'golden_horde':
       return 'east_slavic';
+    case 'british':
+    case 'american':
+    case 'australian_oceanian':
+      return 'anglo';
+    case 'bantu':
+    case 'yoruba_hausa':
+    case 'ethiopian':
+    case 'zulu':
+      return 'west_african';
     default:
       break;
   }

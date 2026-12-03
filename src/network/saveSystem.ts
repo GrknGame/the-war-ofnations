@@ -1,6 +1,9 @@
 import { GameSettings, GameState, UserProfile } from '../types/game';
 import { formatGameDate } from '../engine/dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
+import { getDefaultPeopleForCountry, getPeopleById } from '../data/peoplesCatalog';
+import { initializeWaterAndStraits } from '../engine/waterControl';
+import { initializeWeaponInventories } from '../engine/warfareAdvanced';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
 const SETTINGS_KEY = 'twon_settings_v1';
@@ -24,6 +27,51 @@ export interface SaveRecord extends SaveSlotMeta {
   state: GameState;
 }
 
+export function getDefaultWaveAnimationEnabled(): boolean {
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+  } catch {}
+  return true;
+}
+
+export function normalizeLoadedGameState(rawState: GameState): GameState {
+  const mutable = rawState as unknown as Record<string, unknown>;
+  if ('blackMarketNetworks' in mutable) {
+    delete mutable.blackMarketNetworks;
+  }
+
+  if (Array.isArray(rawState.contracts)) {
+    rawState.contracts = rawState.contracts.filter((c) => {
+      const legacy = c as unknown as { isBlackMarket?: boolean };
+      if (legacy.isBlackMarket) return false;
+      delete legacy.isBlackMarket;
+      return true;
+    });
+  } else {
+    rawState.contracts = [];
+  }
+
+  if (!Array.isArray(rawState.agreements)) rawState.agreements = [];
+  if (!Array.isArray(rawState.agreementProposals)) rawState.agreementProposals = [];
+  if (!Array.isArray(rawState.agreementHistory)) rawState.agreementHistory = [];
+  if (!Array.isArray(rawState.incomingArmsOffers)) rawState.incomingArmsOffers = [];
+
+  for (const c of Object.values(rawState.countries || {})) {
+    if (!c.peopleId) {
+      const fallback = c.civilizationId
+        ? getPeopleById(c.civilizationId)
+        : getDefaultPeopleForCountry(c.id, c.region, c.civilizationId);
+      c.peopleId = fallback.id;
+    }
+  }
+
+  initializeWaterAndStraits(rawState);
+  initializeWeaponInventories(rawState);
+  return rawState;
+}
+
 export function loadUserProfile(): UserProfile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
@@ -45,9 +93,22 @@ export function saveUserProfile(p: UserProfile) {
 }
 
 export function loadGameSettings(): GameSettings {
+  const defaultWave = getDefaultWaveAnimationEnabled();
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return JSON.parse(raw) as GameSettings;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GameSettings>;
+      return {
+        language: parsed.language || 'tr',
+        volume: typeof parsed.volume === 'number' ? parsed.volume : 55,
+        muted: Boolean(parsed.muted),
+        sensitivity: typeof parsed.sensitivity === 'number' ? parsed.sensitivity : 1.0,
+        lowSpecMode: Boolean(parsed.lowSpecMode),
+        autoSaveEnabled: parsed.autoSaveEnabled !== false,
+        waveAnimationEnabled:
+          typeof parsed.waveAnimationEnabled === 'boolean' ? parsed.waveAnimationEnabled : defaultWave,
+      };
+    }
   } catch {}
   return {
     language: 'tr',
@@ -56,6 +117,7 @@ export function loadGameSettings(): GameSettings {
     sensitivity: 1.0,
     lowSpecMode: false,
     autoSaveEnabled: true,
+    waveAnimationEnabled: defaultWave,
   };
 }
 
@@ -181,7 +243,10 @@ export async function loadSaveById(id: string): Promise<SaveRecord | null> {
       req.onsuccess = () => resolve(req.result as SaveRecord | undefined);
       req.onerror = () => reject(req.error);
     });
-    if (local) return local;
+    if (local) {
+      local.state = normalizeLoadedGameState(local.state);
+      return local;
+    }
   } catch {}
 
   try {
@@ -192,7 +257,7 @@ export async function loadSaveById(id: string): Promise<SaveRecord | null> {
       };
       return {
         ...data.save,
-        state: data.save.payload.state,
+        state: normalizeLoadedGameState(data.save.payload.state),
         playerAssignments: data.save.payload.playerAssignments,
       };
     }

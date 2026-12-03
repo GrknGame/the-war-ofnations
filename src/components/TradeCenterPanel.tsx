@@ -13,7 +13,6 @@ import {
   Search,
   ShieldAlert,
   Ship,
-  Skull,
   TrendingDown,
   TrendingUp,
   X,
@@ -28,9 +27,7 @@ import {
 import {
   BARTER_ASSET_DEFS,
   COMMODITY_DEFS,
-  CONTRABAND_DEFS,
   ERA_TRADE_PROFILES,
-  blackMarketAction,
   computeCountryLocalPrices,
   createAdvancedTradeContract,
   evaluateBarterFairValue,
@@ -42,20 +39,22 @@ import {
   manageSectorEmbargo,
   manageTradeRouteAction,
   negotiateTradeProposal,
+  buyPersonalHoard,
+  getNonCoreProvincesForRationing,
   proposeMultiBarterDeal,
   runTradeIntelligenceOp,
   sanctionContractBreach,
+  sellPersonalHoard,
   setCountryTariffsAndWhitelist,
   terminateAdvancedContract,
-  toggleHoardCommodity,
   toggleRationing,
 } from '../engine/internationalTrade';
+import { getCanalAvailable, WORLD_CANALS } from '../data/worldWaterAndDams';
 
 type TradeTabId =
   | 'market'
   | 'contracts'
   | 'barter'
-  | 'blackmarket'
   | 'routes'
   | 'companies'
   | 'embargoes'
@@ -124,10 +123,6 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
   const [barterInstallments, setBarterInstallments] = useState<number>(1);
   const [barterSecret, setBarterSecret] = useState<boolean>(false);
 
-  // Black market state
-  const [bmItem, setBmItem] = useState<string>(CONTRABAND_DEFS[0].id);
-  const [bmQty, setBmQty] = useState<number>(15);
-
   // Companies state
   const [branchHostId, setBranchHostId] = useState<string>(() => tradeCountries[0]?.id || 'DEU');
 
@@ -168,7 +163,6 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
     { id: 'market', label: 'Dünya Pazarı', icon: TrendingUp },
     { id: 'contracts', label: 'Anlaşmalar', icon: Scale },
     { id: 'barter', label: 'Takas', icon: ArrowLeftRight },
-    { id: 'blackmarket', label: 'Karaborsa', icon: Skull },
     { id: 'routes', label: 'Ticaret Yolları', icon: Route },
     { id: 'companies', label: 'Şirketler', icon: Building2 },
     { id: 'embargoes', label: 'Ambargolar', icon: Ban },
@@ -343,6 +337,21 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                 </button>
               </div>
 
+              {/* Personal Vault & Occupied Rationing Info Strip */}
+              <div className="p-2.5 rounded bg-slate-900/90 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-amber-300 font-semibold">
+                    Kişisel Kasa: <b className="font-mono-num">{(playerC.economy.secretTreasury || 0).toLocaleString('tr-TR')}</b>
+                  </span>
+                  <span className="text-slate-400">
+                    Stokçuluk yalnızca kendi kişisel hesabınıza mal alıp fiyat yükselince kârla satmanızı sağlar.
+                  </span>
+                </div>
+                <span className="text-sky-300 font-mono-num">
+                  İşgal/Fetih Bölgesi (Karne): <b>{getNonCoreProvincesForRationing(state, playerC.id).length}</b> bölge
+                </span>
+              </div>
+
               {/* 14 Commodities Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {COMMODITY_DEFS.map((def) => {
@@ -351,15 +360,16 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                   const delta = wp - pp;
                   const lp = localPrices[def.id];
                   const stock = getCommodityStock(playerC, def.id);
-                  const isHoarded = tp?.hoardedCommodities.includes(def.id);
+                  const personalHeld = tp?.personalHoard?.[def.id] || 0;
                   const isRationed = tp?.rationingCommodities.includes(def.id);
+                  const nonCoreCount = getNonCoreProvincesForRationing(state, playerC.id).length;
                   return (
                     <div key={def.id} className="p-3 rounded bg-slate-900 border border-slate-800 space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="font-semibold text-slate-100">{def.labelTR}</div>
                           <div className="text-[10px] text-slate-400">
-                            Stok: <b className="font-mono-num text-slate-200">{stock} {def.unitTR}</b> · {lp?.statusLabel}
+                            Devlet: <b className="font-mono-num text-slate-200">{stock}</b> · Kişisel: <b className="font-mono-num text-amber-300">{personalHeld}</b> {def.unitTR}
                           </div>
                         </div>
                         <div className="text-right font-mono-num">
@@ -370,28 +380,39 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                           </div>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="grid grid-cols-3 gap-1 text-[10px]">
                         <button
                           type="button"
-                          onClick={() => runAction((d) => toggleHoardCommodity(d, playerC.id, def.id).msg)}
-                          className={`py-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
-                            isHoarded
-                              ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                              : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
-                          }`}
+                          onClick={() => runAction((d) => buyPersonalHoard(d, playerC.id, def.id, 15).msg)}
+                          className="py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 bg-amber-950/50 border-amber-500/40 text-amber-200 hover:bg-amber-900/60"
                         >
-                          {isHoarded ? 'Stokçuluk Aktif' : 'Stokçuluk Yap'}
+                          Hesaba Al (+15)
                         </button>
                         <button
                           type="button"
-                          onClick={() => runAction((d) => toggleRationing(d, playerC.id, def.id).msg)}
-                          className={`py-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
-                            isRationed
-                              ? 'bg-sky-500/20 border-sky-500 text-sky-300'
-                              : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
+                          disabled={personalHeld <= 0}
+                          onClick={() => runAction((d) => sellPersonalHoard(d, playerC.id, def.id, 15).msg)}
+                          className={`py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                            personalHeld > 0
+                              ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/60'
+                              : 'bg-slate-950 border-slate-800 text-slate-600 cursor-not-allowed'
                           }`}
                         >
-                          {isRationed ? 'Karne Aktif' : 'Karne Uygula'}
+                          Kârla Sat
+                        </button>
+                        <button
+                          type="button"
+                          title={nonCoreCount === 0 ? 'Yalnızca işgal veya fethedilmiş topraklarda karne uygulanabilir' : 'İşgal bölgelerinde karne'}
+                          onClick={() => runAction((d) => toggleRationing(d, playerC.id, def.id).msg)}
+                          className={`py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                            isRationed
+                              ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                              : nonCoreCount > 0
+                              ? 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
+                              : 'bg-slate-950 border-slate-800/60 text-slate-500'
+                          }`}
+                        >
+                          {isRationed ? 'Karne Aktif' : `Karne (${nonCoreCount})`}
                         </button>
                       </div>
                     </div>
@@ -806,61 +827,6 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
             </div>
           )}
 
-          {/* TAB 4: KARABORSA */}
-          {tab === 'blackmarket' && (
-            <div className="space-y-4">
-              <div className="p-3 rounded bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <label className="text-[11px] text-slate-400">Kaçak Kalem:</label>
-                  <select value={bmItem} onChange={(e) => setBmItem(e.target.value)} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
-                    {CONTRABAND_DEFS.map((cd) => (
-                      <option key={cd.id} value={cd.id}>{cd.labelTR}</option>
-                    ))}
-                  </select>
-                  <input type="number" min={5} max={150} value={bmQty} onChange={(e) => setBmQty(Number(e.target.value))} className="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono-num" />
-                </div>
-                <div className="text-[11px] text-amber-300">
-                  Not: Gümrük rüşveti yakalanma riskini düşürür; baskınlar kaçak mal ve hazine getirir.
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(state.blackMarketNetworks || []).map((net) => {
-                  const price = net.localPrices[bmItem] || 150;
-                  const raided = net.raidedUntilDay > state.day;
-                  return (
-                    <div key={net.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-semibold text-rose-300">{net.regionNameTR}</div>
-                          <div className="text-[11px] text-slate-400">Aracı: {net.brokerName}</div>
-                        </div>
-                        <div className="text-right font-mono-num text-[11px]">
-                          <div className="text-amber-300 font-bold">${price}/br</div>
-                          <div className="text-slate-400">Risk %{net.riskLevel} · Rüşvet %{net.briberyLevel}</div>
-                        </div>
-                      </div>
-
-                      {raided ? (
-                        <div className="text-[11px] text-rose-400 font-medium">
-                          Güvenlik Operasyonu Altında ({net.raidedUntilDay - state.day} gün kapalı)
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-5 gap-1 text-[10px]">
-                          <button type="button" onClick={() => runAction((d) => blackMarketAction(d, playerC.id, net.id, 'buy', bmItem, bmQty).msg)} className="py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold whitespace-nowrap shrink-0">Al</button>
-                          <button type="button" onClick={() => runAction((d) => blackMarketAction(d, playerC.id, net.id, 'sell', bmItem, bmQty).msg)} className="py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0">Sat</button>
-                          <button type="button" onClick={() => runAction((d) => blackMarketAction(d, playerC.id, net.id, 'bribe').msg)} className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-200 whitespace-nowrap shrink-0">Rüşvet</button>
-                          <button type="button" onClick={() => runAction((d) => blackMarketAction(d, playerC.id, net.id, 'support').msg)} className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 whitespace-nowrap shrink-0">{net.isSupportedByPlayer ? 'Destekli' : 'Destekle'}</button>
-                          <button type="button" onClick={() => runAction((d) => blackMarketAction(d, playerC.id, net.id, 'raid').msg)} className="py-1.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 whitespace-nowrap shrink-0">Baskın</button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {/* TAB 5: TİCARET YOLLARI */}
           {tab === 'routes' && (
             <div className="space-y-4">
@@ -881,38 +847,62 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(state.tradeRoutes || []).map((rt) => (
-                  <div key={rt.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-semibold text-slate-100 flex items-center gap-1.5">
-                          <Anchor className="w-3.5 h-3.5 text-sky-400" />
-                          <span>{rt.nameTR}</span>
+                {(state.tradeRoutes || [])
+                  .filter((rt) => {
+                    const canalDef = WORLD_CANALS.find((cn) => cn.id === rt.corridorTag);
+                    return canalDef ? getCanalAvailable(canalDef, state.scenarioId, state.day) : true;
+                  })
+                  .map((rt) => {
+                    const canalDef = WORLD_CANALS.find((cn) => cn.id === rt.corridorTag);
+                    const canalSt = canalDef ? state.canalStates?.[canalDef.id] : undefined;
+                    return (
+                      <div key={rt.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-100 flex items-center gap-1.5">
+                              <Anchor className="w-3.5 h-3.5 text-sky-400" />
+                              <span>{rt.nameTR}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              Kontrol: <b>{state.countries[rt.controllerId]?.nameTR || rt.controllerId}</b> · Tür: {rt.kind.toUpperCase()}
+                              {canalSt ? ` · Kanal Sv.${canalSt.level}/3` : ''}
+                            </div>
+                          </div>
+                          <span className={`font-semibold text-[11px] ${rt.isClosed ? 'text-rose-400' : 'text-emerald-400'}`}>
+                            {rt.isClosed ? 'KAPALI / ABLUKA' : 'AÇIK'}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-400">
-                          Kontrol: <b>{state.countries[rt.controllerId]?.nameTR || rt.controllerId}</b> · Tür: {rt.kind.toUpperCase()}
+                        <div className="grid grid-cols-4 gap-2 text-[10px] font-mono-num bg-slate-950 p-2 rounded border border-slate-800">
+                          <div>Navlun: <b>x{rt.costMult}</b></div>
+                          <div>Kapasite: <b>{rt.cargoCapacity}</b></div>
+                          <div>Korsan: <b className="text-amber-300">%{rt.piracyRisk}</b></div>
+                          <div>Gelir: <b className="text-emerald-300">+{rt.tollIncomeMonthly}</b></div>
+                        </div>
+                        <div className="flex gap-1.5 text-[10px]">
+                          <button type="button" onClick={() => runAction((d) => manageTradeRouteAction(d, playerC.id, rt.id, 'escort').msg)} className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-200 font-semibold whitespace-nowrap shrink-0">
+                            Eskort (2.200)
+                          </button>
+                          {canalSt && (
+                            <button
+                              type="button"
+                              disabled={canalSt.level >= 3}
+                              onClick={() => runAction((d) => manageTradeRouteAction(d, playerC.id, rt.id, 'expand_canal').msg)}
+                              className={`flex-1 py-1.5 rounded font-semibold whitespace-nowrap shrink-0 ${
+                                canalSt.level >= 3
+                                  ? 'bg-slate-800/50 text-slate-500 cursor-not-allowed'
+                                  : 'bg-amber-950/70 hover:bg-amber-900 border border-amber-500/40 text-amber-200'
+                              }`}
+                            >
+                              {canalSt.level >= 3 ? 'Kanal Azami' : `Genişlet (${(6500 * canalSt.level).toLocaleString('tr-TR')})`}
+                            </button>
+                          )}
+                          <button type="button" onClick={() => runAction((d) => manageTradeRouteAction(d, playerC.id, rt.id, 'toggle_blockade').msg)} className="flex-1 py-1.5 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-semibold whitespace-nowrap shrink-0">
+                            {rt.isClosed ? 'Koridoru Aç' : 'Abluka / Kapat'}
+                          </button>
                         </div>
                       </div>
-                      <span className={`font-semibold text-[11px] ${rt.isClosed ? 'text-rose-400' : 'text-emerald-400'}`}>
-                        {rt.isClosed ? 'KAPALI / ABLUKA' : 'AÇIK'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-2 text-[10px] font-mono-num bg-slate-950 p-2 rounded border border-slate-800">
-                      <div>Navlun: <b>x{rt.costMult}</b></div>
-                      <div>Süre: <b>{rt.transitDays}g</b></div>
-                      <div>Korsan: <b className="text-amber-300">%{rt.piracyRisk}</b></div>
-                      <div>Eskort: <b className="text-sky-300">%{rt.escortLevel}</b></div>
-                    </div>
-                    <div className="flex gap-2 text-[11px]">
-                      <button type="button" onClick={() => runAction((d) => manageTradeRouteAction(d, playerC.id, rt.id, 'escort').msg)} className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-200 font-semibold whitespace-nowrap shrink-0">
-                        Konvoy Eskortu (2.200)
-                      </button>
-                      <button type="button" onClick={() => runAction((d) => manageTradeRouteAction(d, playerC.id, rt.id, 'toggle_blockade').msg)} className="flex-1 py-1.5 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 font-semibold whitespace-nowrap shrink-0">
-                        {rt.isClosed ? 'Koridoru Aç' : 'Abluka / Kapat'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
               </div>
             </div>
           )}

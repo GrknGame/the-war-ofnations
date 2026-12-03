@@ -116,8 +116,35 @@ export function haveChild(
   if (!spouse || !spouse.isAlive) return { ok: false, msg: 'Önce evlenmelisiniz.' };
 
   const legitimateChildren = leader.childrenIds.filter((id) => !state.characters[id]?.isSecret);
+  const lastBirth = leader.lastChildBirthDay ?? spouse.lastChildBirthDay;
+  if (lastBirth !== undefined && state.day - lastBirth < 300) {
+    const remainingDays = 300 - (state.day - lastBirth);
+    return {
+      ok: false,
+      msg: `Gebelik ve doğum süreci devam ediyor. Yeni çocuk için yaklaşık ${remainingDays} gün (~${Math.max(1, Math.ceil(remainingDays / 30))} ay) beklemelisiniz.`,
+    };
+  }
+
+  const mother = leader.dna.gender === 'female' ? leader : spouse;
+  const father = leader.dna.gender === 'male' ? leader : spouse;
+  if (mother.age > 50 || father.age > 74) {
+    return { ok: false, msg: 'Biyolojik yaş sınırı nedeniyle yeni çocuk dünyaya getirilemiyor.' };
+  }
+  if (legitimateChildren.length >= 10) {
+    return { ok: false, msg: 'Ailenin biyolojik bakım ve doğum kapasitesi (10 çocuk) doldu.' };
+  }
+
+  // Realistic fertility probability drop-off after 4 children or age 40+
+  let conceptionChance = 1.0;
   if (legitimateChildren.length >= 4) {
-    return { ok: false, msg: 'En fazla 4 meşru çocuk sahibi olabilirsiniz.' };
+    conceptionChance -= (legitimateChildren.length - 3) * 0.1;
+  }
+  if (mother.age >= 40) {
+    conceptionChance -= (mother.age - 39) * 0.07;
+  }
+  if (conceptionChance < 1.0 && Math.random() > Math.max(0.22, conceptionChance)) {
+    leader.lastChildBirthDay = state.day - 210; // ~90 day retry window
+    return { ok: false, msg: 'Bu dönem çocuk sahibi olma girişimi sonuçsuz kaldı; birkaç ay sonra tekrar deneyebilirsiniz.' };
   }
 
   const childId = `CHAR_CH_${Date.now()}_${Math.floor(Math.random() * 999)}`;
@@ -129,8 +156,8 @@ export function haveChild(
     isAlive: true,
     role: legitimateChildren.length === 0 ? 'heir' : 'civilian',
     countryId,
-    fatherId: leader.dna.gender === 'male' ? leader.id : spouse.id,
-    motherId: leader.dna.gender === 'female' ? leader.id : spouse.id,
+    fatherId: father.id,
+    motherId: mother.id,
     spouseId: null,
     childrenIds: [],
     education,
@@ -152,6 +179,8 @@ export function haveChild(
   state.characters[childId] = child;
   leader.childrenIds.push(childId);
   spouse.childrenIds.push(childId);
+  leader.lastChildBirthDay = state.day;
+  spouse.lastChildBirthDay = state.day;
   return { ok: true, msg: `${cleanName} dünyaya geldi!` };
 }
 

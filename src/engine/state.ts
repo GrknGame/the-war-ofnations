@@ -1,5 +1,4 @@
 import {
-  CIVILIZATIONS,
   COUNTRY_FACTION_PROFILES,
   GOVERNMENTS,
   HISTORICAL_CHARACTERS,
@@ -8,6 +7,13 @@ import {
   RELIGIONS,
   RESEARCH_TREE,
 } from '../data/factionsAndLore';
+import {
+  getDefaultPeopleForCountry,
+  getPeopleById,
+  getPeopleLegacyCiv,
+} from '../data/peoplesCatalog';
+import { initializeWaterAndStraits } from './waterControl';
+import { initializeWeaponInventories } from './warfareAdvanced';
 import {
   ArmyUnit,
   Character,
@@ -37,6 +43,8 @@ import {
 import { getRealLeaderFamily, FamilyRelativeDef } from '../data/realLeaderFamilies';
 import { loadSavedMapLabels } from '../network/mapLabelsApi';
 import { initializeGovernanceForCountry } from './governance';
+import { SCENARIO_COUNTRY_RD_PROFILES } from '../data/techCatalog';
+import { ensureCountryResearchSystem } from './researchAdvanced';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -123,7 +131,8 @@ export interface GameSetupOptions {
   leaderName?: string;
   leaderAge?: number;
   gender?: 'male' | 'female';
-  civilizationId: string;
+  civilizationId?: string;
+  peopleId?: string;
   religionId: string;
   government: GovernmentType;
   traits: string[];
@@ -166,7 +175,11 @@ export async function loadWorldMapData(): Promise<WorldMapRaw> {
 }
 
 export function getCountryModifiers(state: GameState, country: Country) {
-  const civ = CIVILIZATIONS.find((c) => c.id === country.civilizationId);
+  const people = getPeopleById(
+    country.peopleId ||
+      country.civilizationId ||
+      getDefaultPeopleForCountry(country.id, country.region, country.civilizationId).id
+  );
   const rel = RELIGIONS.find((r) => r.id === country.religionId);
   const gov = GOVERNMENTS.find((g) => g.id === country.government);
 
@@ -180,7 +193,19 @@ export function getCountryModifiers(state: GameState, country: Country) {
   let assimilationMult = 1;
   let resourceMult = 1;
 
-  for (const mod of [civ, rel, gov]) {
+  if (people?.effects) {
+    const pe = people.effects;
+    if (pe.taxMult) taxMult *= pe.taxMult;
+    if (pe.researchMult) researchMult *= pe.researchMult;
+    if (pe.militaryPower) militaryPower *= pe.militaryPower;
+    if (pe.resourceMult) resourceMult *= pe.resourceMult;
+    if (pe.assimilationMult) assimilationMult *= pe.assimilationMult;
+    if (pe.moraleBonus) moraleBonus += pe.moraleBonus;
+    if (pe.diplomacyBonus) diplomacyBonus += pe.diplomacyBonus;
+    if (pe.stabilityBonus) stabilityBonus += pe.stabilityBonus;
+  }
+
+  for (const mod of [rel, gov]) {
     if (!mod) continue;
     const e = mod.effects;
     if (e.taxMult) taxMult *= e.taxMult;
@@ -245,7 +270,13 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     const chosenGov: GovernmentType = isPlayer
       ? opts.government
       : isExtraMp?.government || mc.gov;
-    const chosenCiv = isPlayer ? opts.civilizationId : mc.civ;
+    const defaultPeople = getDefaultPeopleForCountry(mc.iso3, mc.region, mc.civ);
+    const chosenPeopleId = isPlayer
+      ? (opts.peopleId || (opts.civilizationId ? getPeopleById(opts.civilizationId).id : defaultPeople.id))
+      : defaultPeople.id;
+    const chosenCiv = isPlayer
+      ? (opts.civilizationId || getPeopleLegacyCiv(chosenPeopleId))
+      : mc.civ;
     const chosenRel = isPlayer ? opts.religionId : mc.rel;
 
     const isPlayerCustomLeader = isPlayer && !opts.useHistoricalLeader;
@@ -497,12 +528,33 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       )
     );
 
+    const scenarioRussiaNameTR =
+      mc.iso3 === 'RUS'
+        ? opts.scenarioId === '1920'
+          ? 'Rusya Sovyet Federatif Sosyalist Cumhuriyeti'
+          : opts.scenarioId === '1939'
+          ? 'Sovyetler Birliği (SSCB)'
+          : opts.scenarioId === '1914'
+          ? 'Rus İmparatorluğu'
+          : mc.nameTR
+        : mc.nameTR;
+    const scenarioRussiaNameEN =
+      mc.iso3 === 'RUS'
+        ? opts.scenarioId === '1920'
+          ? 'Russian SFSR'
+          : opts.scenarioId === '1939'
+          ? 'Soviet Union (USSR)'
+          : opts.scenarioId === '1914'
+          ? 'Russian Empire'
+          : mc.nameEN
+        : mc.nameEN;
+
     countries[mc.iso3] = {
       id: mc.iso3,
       iso2: mc.iso2,
       rank: mc.rank,
-      nameTR: isPlayer && opts.customCountryName ? opts.customCountryName : mc.nameTR,
-      nameEN: isPlayer && opts.customCountryName ? opts.customCountryName : mc.nameEN,
+      nameTR: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioRussiaNameTR,
+      nameEN: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioRussiaNameEN,
       partyName,
       capital: mc.capital,
       population: mc.population,
@@ -514,6 +566,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       color: mc.color,
       region: mc.region,
       civilizationId: chosenCiv,
+      peopleId: chosenPeopleId,
       religionId: chosenRel,
       government: chosenGov,
       govLockedUntilDay: 0,
@@ -527,7 +580,16 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       mobilization: 'none',
       doctrine: 'balanced',
       researchPoints: 0,
-      completedTechs: [],
+      completedTechs: [
+        ...(SCENARIO_COUNTRY_RD_PROFILES[opts.scenarioId]?.[mc.iso3]?.startingTechs ||
+          (opts.scenarioId === '2026' && effectiveTierRank <= 30
+            ? ['res_mgmt_1', 'res_adm_1', 'res_fin_1', 'res_mil_1', 'res_adm_2']
+            : opts.scenarioId === '1939' && effectiveTierRank <= 25
+            ? ['res_mgmt_1', 'res_adm_1', 'res_mil_1']
+            : effectiveTierRank <= 20
+            ? ['res_adm_1', 'res_mil_1']
+            : [])),
+      ],
       activeTechId: null,
       techProgress: 0,
       nextElectionDay: 365 * 5,
@@ -678,13 +740,16 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   applyScenarioDiplomacy(state, opts.scenarioId);
   recomputeGlobalRanks(state);
 
-  // Initialize social classes, parliament, cabinet rivalry, state secrets & policy state
+  // Initialize social classes, parliament, cabinet rivalry, state secrets, research institutions & policy state
   for (const country of Object.values(state.countries)) {
     initializeGovernanceForCountry(state, country);
+    ensureCountryResearchSystem(state, country);
   }
   assignRealDamNamesToProvinces(state.provinces);
   initializeEconomicChainsAndCompanies(state);
   initializeInternationalTrade(state);
+  initializeWaterAndStraits(state);
+  initializeWeaponInventories(state);
   initializeAIPersonalitiesAndMemory(state);
 
   // Initial Chronicle Snapshot

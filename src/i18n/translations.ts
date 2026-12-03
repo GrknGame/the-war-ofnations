@@ -2,8 +2,8 @@ import { Language } from '../types/game';
 
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   tr: {
-    appTitle: 'The War Of Nations',
-    appSubtitle: 'Yedi İklimin Hükümdarı',
+    appTitle: 'The Rise and Fall of Nations',
+    appSubtitle: 'Büyük Strateji ve Jeopolitik Yönetimi',
     singleplayer: 'Tek Oyunculu',
     continueLastSave: 'Son Kayıttan Devam Et',
     multiplayer: 'LAN / Çok Oyunculu',
@@ -33,7 +33,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     gender: 'Cinsiyet',
     male: 'Erkek',
     female: 'Kadın',
-    civilization: 'Medeniyet',
+    civilization: 'Halk / Etnik Köken',
     religion: 'Din / İnanç',
     government: 'Yönetim Şekli',
     traits: 'Karakter Özellikleri (2 Seç)',
@@ -93,8 +93,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     language: 'Dil / Language',
   },
   en: {
-    appTitle: 'The War Of Nations',
-    appSubtitle: 'Ruler of the Seven Climes',
+    appTitle: 'The Rise and Fall of Nations',
+    appSubtitle: 'Grand Strategy & Geopolitical Command',
     singleplayer: 'Single-Player',
     continueLastSave: 'Continue Last Save',
     multiplayer: 'LAN / Multiplayer',

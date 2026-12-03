@@ -301,7 +301,7 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   }
 
   return {
-    chainRevenue: Math.round(chainRevenue),
+    chainRevenue: Math.round(chainRevenue * 0.52),
     electricitySupply,
     electricityDemand,
     logisticsScore: metrics.logisticsScore,

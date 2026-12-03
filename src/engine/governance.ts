@@ -13,6 +13,7 @@ import {
 import { formatGameDate } from './dynasty';
 import { generateRandomPartyLeaderName } from '../data/politicalParties';
 import { generateRandomDNA } from '../visuals/portrait';
+import { getRealCabinetRoster } from '../data/realCabinets';
 
 export interface SocialClassDef {
   id: SocialClassId;
@@ -306,6 +307,11 @@ export function initializeParliament(country: Country): Country['parliament'] {
 
 export function initializeCabinetMinisters(state: GameState, country: Country): Record<MinisterRole, CabinetMinister> {
   const roles: MinisterRole[] = ['economy', 'defense', 'interior', 'foreign', 'intel'];
+  const roster = getRealCabinetRoster(country.id, state.scenarioId);
+  if (roster) {
+    country.fullCabinetMembers = roster.fullCabinet.map((m) => ({ ...m }));
+  }
+
   const existingChars = Object.values(state.characters).filter(
     (ch) => ch.countryId === country.id && ch.isAlive && ch.id !== country.leaderId
   );
@@ -314,6 +320,48 @@ export function initializeCabinetMinisters(state: GameState, country: Country): 
   const usedIds = new Set<string>();
 
   const pickOrCreate = (role: MinisterRole, idx: number) => {
+    const realEntry = roster?.primaryMinisters[role];
+    if (realEntry) {
+      const charId = `MIN_${country.id}_${role}_${idx}`;
+      const existingReal = state.characters[charId];
+      if (existingReal) {
+        existingReal.name = realEntry.name;
+        existingReal.ambition = realEntry.ambition;
+        usedIds.add(existingReal.id);
+        return existingReal;
+      }
+      const newChar = {
+        id: charId,
+        name: realEntry.name,
+        age: 44 + ((idx * 6) % 18),
+        isAlive: true,
+        role: 'minister' as const,
+        countryId: country.id,
+        fatherId: null,
+        motherId: null,
+        spouseId: null,
+        childrenIds: [],
+        traits: [],
+        stats: {
+          management: Math.round(realEntry.skill * 0.55),
+          admin: Math.round(realEntry.skill * 0.52),
+          military: role === 'defense' ? Math.round(realEntry.skill * 0.6) : 28,
+          finance: role === 'economy' ? Math.round(realEntry.skill * 0.62) : 30,
+          diplomacy: role === 'foreign' ? Math.round(realEntry.skill * 0.64) : 32,
+          intrigue: role === 'intel' ? Math.round(realEntry.skill * 0.65) : 30,
+        },
+        ambition: realEntry.ambition,
+        opinionOfLeader: 74,
+        memories: {},
+        civilizationId: country.civilizationId,
+        religionId: country.religionId,
+        dna: generateRandomDNA('male', role === 'defense' ? 'military' : 'suit'),
+      };
+      state.characters[charId] = newChar;
+      usedIds.add(charId);
+      return newChar;
+    }
+
     let picked =
       role === 'defense'
         ? generals.find((g) => !usedIds.has(g.id))
@@ -366,21 +414,23 @@ export function initializeCabinetMinisters(state: GameState, country: Country): 
   roles.forEach((role, idx) => {
     const ch = pickOrCreate(role, idx);
     const meta = MINISTER_ROLE_META[role];
-    const baseSkill =
-      role === 'economy'
-        ? Math.max(country.cabinet.economistSkill || 35, ch.stats.finance)
-        : role === 'defense'
-        ? Math.max(country.cabinet.marshalSkill || 35, ch.stats.military)
-        : role === 'intel'
-        ? Math.max(country.cabinet.securityChiefSkill || 35, ch.stats.intrigue)
-        : 34 + ((country.rank + idx * 5) % 22);
+    const realEntry = roster?.primaryMinisters[role];
+    const baseSkill = realEntry
+      ? realEntry.skill
+      : role === 'economy'
+      ? Math.max(country.cabinet.economistSkill || 35, ch.stats.finance)
+      : role === 'defense'
+      ? Math.max(country.cabinet.marshalSkill || 35, ch.stats.military)
+      : role === 'intel'
+      ? Math.max(country.cabinet.securityChiefSkill || 35, ch.stats.intrigue)
+      : 34 + ((country.rank + idx * 5) % 22);
     out[role] = {
       role,
       charId: ch.id,
       name: ch.name,
-      skill: Math.min(90, baseSkill),
+      skill: Math.min(95, baseSkill),
       loyalty: Math.max(48, Math.min(86, ch.opinionOfLeader || 68)),
-      ambition: Math.max(30, Math.min(82, ch.ambition || 48 + idx * 6)),
+      ambition: Math.max(30, Math.min(88, realEntry ? realEntry.ambition : ch.ambition || 48 + idx * 6)),
       influence: role === 'economy' ? 48 : role === 'defense' ? 46 : 34,
       rivalRole: meta.defaultRival,
       alliedRoles: role === 'interior' ? ['intel'] : role === 'intel' ? ['interior'] : [],
@@ -388,6 +438,15 @@ export function initializeCabinetMinisters(state: GameState, country: Country): 
       lastClashDay: 0,
     };
   });
+
+  if (!country.fullCabinetMembers) {
+    country.fullCabinetMembers = roles.map((role) => ({
+      ministryTR: MINISTER_ROLE_META[role].titleTR,
+      name: out[role].name,
+      titleTR: MINISTER_ROLE_META[role].titleTR,
+      skill: out[role].skill,
+    }));
+  }
 
   return out;
 }
@@ -600,7 +659,7 @@ export function proposeParliamentLaw(
       yesSeats,
       noSeats,
       day: state.day,
-      msg: `${catDef.nameTR} (${tierDef.nameTR}) Parlamentoda reddedildi! (${yesSeats} Evet / ${noSeats} Hayır)`,
+      msg: `${catDef.nameTR} (${tierDef.nameTR}) Mecliste reddedildi! (${yesSeats} Evet / ${noSeats} Hayır)`,
     };
     c.legitimacy = Math.max(0, c.legitimacy - 2);
     return { ok: true, passed: false, msg: parl.lastBillResult.msg };
@@ -628,7 +687,7 @@ export function proposeParliamentLaw(
 
   const msg = byDecree
     ? `${catDef.nameTR}: ${tierDef.nameTR} Meclis çoğunluğu olmadığı halde Kararname ile geçirildi (-6 Meşruiyet).`
-    : `${catDef.nameTR}: ${tierDef.nameTR} Parlamentoda kabul edildi (${yesSeats} Evet / ${noSeats} Hayır)!`;
+    : `${catDef.nameTR}: ${tierDef.nameTR} Mecliste kabul edildi (${yesSeats} Evet / ${noSeats} Hayır)!`;
 
   parl.lastBillResult = {
     category,

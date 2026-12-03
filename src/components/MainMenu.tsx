@@ -275,7 +275,7 @@ export const MainMenu: React.FC<Props> = ({
               <div className="border-t border-slate-800 pt-4 text-xs text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
                 <span>195 Ülke · 3.556 Eyalet</span>
                 <span>·</span>
-                <span>20 Medeniyet · 10 Din · 5 Rejim</span>
+                <span>38 Halk / Köken · 10 Din · 5 Rejim</span>
                 <span>·</span>
                 <span>LAN / Online Oda Kodu</span>
                 <span>·</span>
@@ -576,6 +576,20 @@ export const MainMenu: React.FC<Props> = ({
                     checked={settings.lowSpecMode}
                     onChange={(e) => onUpdateSettings({ ...settings, lowSpecMode: e.target.checked })}
                     className="w-4 h-4 accent-amber-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between p-3 rounded bg-slate-950 border border-slate-800 cursor-pointer">
+                  <div>
+                    <div className="text-sm text-slate-100">Dalga Animasyonu</div>
+                    <div className="text-xs text-slate-400">
+                      {(settings.waveAnimationEnabled ?? true) ? 'Açık' : 'Kapalı'} — Deniz dalgaları ve kıyı köpüğü efekti
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.waveAnimationEnabled ?? true}
+                    onChange={(e) => onUpdateSettings({ ...settings, waveAnimationEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-sky-500"
                   />
                 </label>
               </div>

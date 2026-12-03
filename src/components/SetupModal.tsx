@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { Dices, Search, ArrowLeft, Play, Users, Plus, Trash2 } from 'lucide-react';
 import {
-  CIVILIZATIONS,
   GOVERNMENTS,
   HISTORICAL_CHARACTERS,
   LEADER_TRAITS,
   RELIGIONS,
   SCENARIOS,
 } from '../data/factionsAndLore';
+import {
+  PEOPLE_GROUPS,
+  PEOPLES_CATALOG,
+  getDefaultPeopleForCountry,
+  getPeopleById,
+  getPeopleLegacyCiv,
+  isAlternateHistoryPeople,
+} from '../data/peoplesCatalog';
 import { CustomExtendedRelative, GameSetupOptions, WorldMapRaw } from '../engine/state';
 import { GovernmentType, Language, PortraitDNA, ScenarioId } from '../types/game';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -50,7 +57,11 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [leaderName, setLeaderName] = useState('Alparslan Demir');
   const [leaderAge, setLeaderAge] = useState(42);
   const [gender, setGender] = useState<'male' | 'female'>('male');
-  const [civilizationId, setCivilizationId] = useState(selectedMeta?.civ || 'ottoman');
+  const [peopleId, setPeopleId] = useState(() =>
+    getDefaultPeopleForCountry(selectedMeta?.iso3 || 'TUR', selectedMeta?.region, selectedMeta?.civ).id
+  );
+  const [peopleSearch, setPeopleSearch] = useState('');
+  const [peopleGroupFilter, setPeopleGroupFilter] = useState<string>('all');
   const [religionId, setReligionId] = useState(selectedMeta?.rel || 'islam');
   const [government, setGovernment] = useState<GovernmentType>(selectedMeta?.gov || 'republic');
   const [traits, setTraits] = useState<string[]>(['charismatic_orator', 'econ_professor']);
@@ -70,6 +81,9 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [maternalGM, setMaternalGM] = useState('');
   const [extendedRelatives, setExtendedRelatives] = useState<CustomExtendedRelative[]>([]);
 
+  const activePeople = useMemo(() => getPeopleById(peopleId), [peopleId]);
+  const derivedCivId = activePeople.legacyCivId;
+
   const scenarioParties = useMemo(
     () =>
       getRealCountryParties(
@@ -79,9 +93,9 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         undefined,
         undefined,
         selectedMeta?.region,
-        civilizationId
+        derivedCivId
       ),
-    [countryId, selectedMeta, scenarioId, civilizationId]
+    [countryId, selectedMeta, scenarioId, derivedCivId]
   );
 
   const activeExistingPartyId = useMemo(() => {
@@ -94,8 +108,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const realLeaderName = useMemo(
     () =>
       histPreset?.name ||
-      getScenarioRealLeaderName(countryId, scenarioId, selectedMeta?.region, civilizationId),
-    [histPreset?.name, countryId, scenarioId, selectedMeta?.region, civilizationId]
+      getScenarioRealLeaderName(countryId, scenarioId, selectedMeta?.region, derivedCivId),
+    [histPreset?.name, countryId, scenarioId, selectedMeta?.region, derivedCivId]
   );
 
   const realLeaderAge = histPreset?.age || 44 + ((selectedMeta?.rank || 1) % 15);
@@ -114,7 +128,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
     setCountryId(iso3);
     const meta = mapData.countries.find((c) => c.iso3 === iso3);
     if (meta) {
-      setCivilizationId(meta.civ);
+      const defPeople = getDefaultPeopleForCountry(iso3, meta.region, meta.civ);
+      setPeopleId(defPeople.id);
       setReligionId(meta.rel);
       setGovernment(meta.gov);
       setCustomCountryName('');
@@ -124,7 +139,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         generateRandomPartyLeaderName({
           countryId: iso3,
           region: meta.region,
-          civilizationId: meta.civ,
+          civilizationId: defPeople.legacyCivId,
           gender,
         })
       );
@@ -137,7 +152,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
       const n = generateRandomPartyLeaderName({
         countryId,
         region: selectedMeta?.region,
-        civilizationId,
+        civilizationId: derivedCivId,
         gender: g,
         exclude: used,
       });
@@ -184,7 +199,19 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
     });
   };
 
-  const activeCiv = CIVILIZATIONS.find((c) => c.id === civilizationId);
+  const isAltHistory = isAlternateHistoryPeople(countryId, peopleId, selectedMeta?.region, selectedMeta?.civ);
+  const filteredPeoples = useMemo(() => {
+    const q = peopleSearch.trim().toLowerCase();
+    return PEOPLES_CATALOG.filter((p) => {
+      if (peopleGroupFilter !== 'all' && p.groupId !== peopleGroupFilter) return false;
+      if (!q) return true;
+      return (
+        p.nameTR.toLowerCase().includes(q) ||
+        p.regionTR.toLowerCase().includes(q) ||
+        p.languageFamilyTR.toLowerCase().includes(q)
+      );
+    });
+  }, [peopleSearch, peopleGroupFilter]);
   const activeRel = RELIGIONS.find((r) => r.id === religionId);
   const activeGov = GOVERNMENTS.find((g) => g.id === government);
 
@@ -218,7 +245,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               leaderName,
               leaderAge,
               gender,
-              civilizationId,
+              peopleId,
+              civilizationId: getPeopleLegacyCiv(peopleId),
               religionId,
               government,
               traits,
@@ -400,7 +428,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                             generateRandomPartyLeaderName({
                               countryId,
                               region: selectedMeta?.region,
-                              civilizationId,
+                              civilizationId: getPeopleLegacyCiv(peopleId),
                               gender,
                             })
                           )
@@ -807,28 +835,83 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </div>
         </div>
 
-        {/* Column 3: Civilization (20), Religion (10), Government (5) */}
+        {/* Column 3: Halk / Etnik Köken (38), Religion (10), Government (5) */}
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1.5">
-                {t.civilization} (20 Seçenek)
-              </label>
-              <select
-                value={civilizationId}
-                onChange={(e) => setCivilizationId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-xs text-slate-100"
-              >
-                {CIVILIZATIONS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {lang === 'tr' ? c.nameTR : c.nameEN}
-                  </option>
-                ))}
-              </select>
-              {activeCiv && (
-                <div className="mt-1.5 p-2 rounded bg-slate-950 border border-slate-800 text-[11px]">
-                  <div className="text-emerald-400">+ {lang === 'tr' ? activeCiv.prosTR : activeCiv.prosEN}</div>
-                  <div className="text-rose-400">− {lang === 'tr' ? activeCiv.consTR : activeCiv.consEN}</div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                  Halk / Etnik Köken (38 Seçenek)
+                </label>
+                {isAltHistory && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-semibold whitespace-nowrap shrink-0">
+                    Alternatif Tarih
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  value={peopleSearch}
+                  onChange={(e) => setPeopleSearch(e.target.value)}
+                  placeholder="Halk / dil ailesi ara..."
+                  className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                />
+                <select
+                  value={peopleGroupFilter}
+                  onChange={(e) => setPeopleGroupFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                >
+                  <option value="all">Tüm Bölgeler (6 Grup)</option>
+                  {PEOPLE_GROUPS.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.nameTR}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                {filteredPeoples.map((p) => {
+                  const selected = peopleId === p.id;
+                  const grp = PEOPLE_GROUPS.find((g) => g.id === p.groupId);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPeopleId(p.id)}
+                      className={`w-full text-left p-2 rounded border text-xs transition ${
+                        selected
+                          ? 'bg-amber-500/15 border-amber-500 text-amber-100'
+                          : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">{p.nameTR}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{grp?.nameTR}</span>
+                      </div>
+                      <div className="text-[10px] text-sky-300 mt-0.5">
+                        {p.regionTR} · Dil Ailesi: {p.languageFamilyTR}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{p.descTR}</div>
+                      <div className="text-[10px] text-emerald-400 mt-0.5">{p.bonusSummaryTR}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activePeople && (
+                <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[11px] space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-amber-300">Seçili: {activePeople.nameTR}</span>
+                    {isAltHistory && (
+                      <span className="text-[10px] text-amber-300">Alternatif Tarih</span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {activePeople.regionTR} · {activePeople.languageFamilyTR}
+                  </div>
+                  <div className="text-[10px] text-emerald-400">{activePeople.bonusSummaryTR}</div>
                 </div>
               )}
             </div>

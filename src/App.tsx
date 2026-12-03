@@ -19,6 +19,7 @@ import {
   loadLastSave,
   loadSaveById,
   loadUserProfile,
+  normalizeLoadedGameState,
   saveGameOfflineAndCloud,
   saveGameSettings,
   saveUserProfile,
@@ -137,24 +138,26 @@ export default function App() {
         setLobby(r);
         const myPlayer = r.players.find((p) => p.playerId === profile.playerId);
         const myCountry = myPlayer?.countryId || snapshot.playerCountryId;
-        const localized: GameState = {
+        const localized: GameState = normalizeLoadedGameState({
           ...snapshot,
           playerCountryId: myCountry,
           isMultiplayer: true,
           roomCode: r.code,
           speed: r.speed,
-        };
+        });
         seenPlayerBattleIdsRef.current.clear();
         setActiveClashBattleId(null);
         setGameState(localized);
         setView('game');
       },
       onStateSync: (snapshot) => {
-        setGameState((prev) => ({
-          ...snapshot,
-          playerCountryId: prev?.playerCountryId || snapshot.playerCountryId,
-          isMultiplayer: true,
-        }));
+        setGameState((prev) =>
+          normalizeLoadedGameState({
+            ...snapshot,
+            playerCountryId: prev?.playerCountryId || snapshot.playerCountryId,
+            isMultiplayer: true,
+          })
+        );
       },
       onSpeedSync: (speed) => {
         setGameState((prev) => (prev ? { ...prev, speed } : prev));
@@ -492,26 +495,28 @@ export default function App() {
   const handleContinueLastSave = async () => {
     const rec = await loadLastSave();
     if (!rec) return;
+    const normalized = normalizeLoadedGameState(rec.state);
     seenPlayerBattleIdsRef.current = new Set(
-      Object.values(rec.state.battles || {})
-        .filter((b) => b.attackerCountryId === rec.state.playerCountryId || b.defenderCountryId === rec.state.playerCountryId)
+      Object.values(normalized.battles || {})
+        .filter((b) => b.attackerCountryId === normalized.playerCountryId || b.defenderCountryId === normalized.playerCountryId)
         .map((b) => b.id)
     );
     setActiveClashBattleId(null);
-    setGameState(rec.state);
+    setGameState(normalized);
     setView('game');
   };
 
   const handleLoadSave = async (id: string) => {
     const rec = await loadSaveById(id);
     if (!rec) return;
+    const normalized = normalizeLoadedGameState(rec.state);
     seenPlayerBattleIdsRef.current = new Set(
-      Object.values(rec.state.battles || {})
-        .filter((b) => b.attackerCountryId === rec.state.playerCountryId || b.defenderCountryId === rec.state.playerCountryId)
+      Object.values(normalized.battles || {})
+        .filter((b) => b.attackerCountryId === normalized.playerCountryId || b.defenderCountryId === normalized.playerCountryId)
         .map((b) => b.id)
     );
     setActiveClashBattleId(null);
-    setGameState(rec.state);
+    setGameState(normalized);
     setView('game');
   };
 
@@ -521,7 +526,7 @@ export default function App() {
     if (savedSaveId) {
       const rec = await loadSaveById(savedSaveId);
       if (rec) {
-        savedSnapshot = rec.state;
+        savedSnapshot = normalizeLoadedGameState(rec.state);
         savedAssignments = rec.playerAssignments;
       }
     }
@@ -621,6 +626,7 @@ export default function App() {
           armyInspectorOpen={armyInspectorOpen}
           sensitivity={settings.sensitivity}
           lowSpecMode={settings.lowSpecMode}
+          waveAnimationEnabled={settings.waveAnimationEnabled}
           focusProvinceRequest={focusProvinceRequest}
           focusCountryRequest={focusCountryRequest}
           labelEditorActive={labelEditorOpen}

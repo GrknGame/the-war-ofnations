@@ -1,20 +1,33 @@
 import {
+  AgreementHistoryItem,
+  AgreementProposal,
+  AgreementStatus,
+  AgreementType,
   BarterAssetId,
-  BlackMarketNetwork,
   Company,
   Country,
   CountryTradeProfile,
   GameState,
   MarketCommodityId,
   NewsItem,
+  ResourceType,
+  RiverBasinId,
   ScenarioId,
   SectorEmbargo,
   SettlementCurrency,
+  StrategicStraitId,
   TradeContract,
   TradeRouteState,
+  TreatyAgreement,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
-import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
+import {
+  getCanalAvailable,
+  getCountryNewspaperProfile,
+  projectLonLat,
+  WORLD_CANALS,
+  WORLD_LAKES,
+} from '../data/worldWaterAndDams';
 
 export interface CommodityDef {
   id: MarketCommodityId;
@@ -52,16 +65,16 @@ export const BARTER_ASSET_DEFS: Array<{ id: BarterAssetId; labelTR: string; unit
   { id: 'trade_privilege', labelTR: 'Ticari Ayrıcalık', unitTR: 'hak', baseUsd: 580 },
 ];
 
-export const CONTRABAND_DEFS = [
-  { id: 'embargoed_energy', labelTR: 'Ambargolu Petrol & Gaz', baseUsd: 135, resource: 'oil' as MarketCommodityId },
-  { id: 'illegal_arms', labelTR: 'Kaçak Silah & Mühimmat', baseUsd: 340, resource: 'weapons' as MarketCommodityId },
-  { id: 'rare_minerals', labelTR: 'Nadir Metaller & Altın', baseUsd: 380, resource: 'gold' as MarketCommodityId },
-  { id: 'tech_components', labelTR: 'Çip & Teknoloji Parçaları', baseUsd: 360, resource: 'chips' as MarketCommodityId },
-  { id: 'emergency_food', labelTR: 'İlaç & Temel Gıda', baseUsd: 68, resource: 'food' as MarketCommodityId },
-  { id: 'banned_milgear', labelTR: 'Yasaklı Zırh & Mühimmat', baseUsd: 420, resource: 'weapons' as MarketCommodityId },
-  { id: 'contraband_fx', labelTR: 'Kayıt Dışı Döviz & Külçe', baseUsd: 260, resource: 'silver' as MarketCommodityId },
-  { id: 'forged_docs', labelTR: 'Sahte Gümrük & Kimlik Belgeleri', baseUsd: 195, resource: 'timber' as MarketCommodityId },
-];
+export const AGREEMENT_TYPE_LABELS: Record<AgreementType, string> = {
+  trade_import: 'İthalat Anlaşması',
+  trade_export: 'İhracat Anlaşması',
+  barter: 'Mal Takası Anlaşması',
+  free_trade: 'Serbest Ticaret & Gümrük Anlaşması',
+  energy: 'Enerji Tedarik Anlaşması',
+  water_sharing: 'Su Paylaşım Anlaşması',
+  transit_rights: 'Stratejik Geçiş Hakkı',
+  military_base: 'Askeri Üs & Ortak Tatbikat',
+};
 
 export interface EraTradeRegime {
   scenarioId: ScenarioId;
@@ -154,6 +167,7 @@ function getDefaultCountryTradeProfile(c: Country): CountryTradeProfile {
     cargoShips: c.globalRank <= 15 ? 24 : c.globalRank <= 40 ? 10 : 4,
     portCapacity: c.globalRank <= 15 ? 350 : c.globalRank <= 40 ? 180 : 90,
     hoardedCommodities: [],
+    personalHoard: {},
     rationingCommodities: [],
     revealedSecretsOf: [],
   };
@@ -181,32 +195,9 @@ export function initializeInternationalTrade(state: GameState): void {
     };
   }
 
-  if (!state.blackMarketNetworks || state.blackMarketNetworks.length === 0) {
-    const seeds: Array<{ id: string; regionNameTR: string; brokerName: string; riskLevel: number; demandMult: number }> = [
-      { id: 'BM_MED', regionNameTR: 'Doğu Akdeniz & Karadeniz', brokerName: 'Kaptan İskender Şebekesi', riskLevel: 34, demandMult: 1.25 },
-      { id: 'BM_GULF', regionNameTR: 'Körfez & Basra', brokerName: 'Şattülarap Kargo Ağı', riskLevel: 42, demandMult: 1.38 },
-      { id: 'BM_BALKAN', regionNameTR: 'Doğu Avrupa & Balkan', brokerName: 'Tuna Gölge Konsorsiyumu', riskLevel: 29, demandMult: 1.22 },
-      { id: 'BM_MALACCA', regionNameTR: 'Güney Çin Denizi & Malakka', brokerName: 'Kızıl Fener Armatörleri', riskLevel: 46, demandMult: 1.44 },
-      { id: 'BM_LATAM', regionNameTR: 'Latin Amerika', brokerName: 'And & Karayip Kartel Hattı', riskLevel: 51, demandMult: 1.35 },
-    ];
-    state.blackMarketNetworks = seeds.map((s): BlackMarketNetwork => {
-      const localPrices: Record<string, number> = {};
-      for (const cd of CONTRABAND_DEFS) {
-        localPrices[cd.id] = Math.round(cd.baseUsd * s.demandMult);
-      }
-      return {
-        id: s.id,
-        regionNameTR: s.regionNameTR,
-        brokerName: s.brokerName,
-        riskLevel: s.riskLevel,
-        briberyLevel: 20,
-        demandMult: s.demandMult,
-        isSupportedByPlayer: false,
-        raidedUntilDay: 0,
-        localPrices,
-      };
-    });
-  }
+  if (!Array.isArray(state.agreements)) state.agreements = [];
+  if (!Array.isArray(state.agreementProposals)) state.agreementProposals = [];
+  if (!Array.isArray(state.agreementHistory)) state.agreementHistory = [];
 
   if (!state.tradeRoutes || state.tradeRoutes.length === 0) {
     state.tradeRoutes = [
@@ -215,10 +206,39 @@ export function initializeInternationalTrade(state: GameState): void {
       { id: 'RT_GIBRALTAR', nameTR: 'Cebelitarık & Akdeniz-Atlantik', kind: 'sea', corridorTag: 'gibraltar', controllerId: state.countries.ESP ? 'ESP' : state.playerCountryId, isClosed: false, piracyRisk: 8, submarineThreat: 6, costMult: 0.96, transitDays: 9, cargoCapacity: 420, escortLevel: 68, tollIncomeMonthly: 1120 },
       { id: 'RT_MALACCA', nameTR: 'Malakka Boğazı & Hint-Pasifik', kind: 'sea', corridorTag: 'malacca', controllerId: state.countries.MYS ? 'MYS' : state.countries.IDN ? 'IDN' : state.playerCountryId, isClosed: false, piracyRisk: 24, submarineThreat: 10, costMult: 1.05, transitDays: 15, cargoCapacity: 560, escortLevel: 60, tollIncomeMonthly: 2150 },
       { id: 'RT_PANAMA', nameTR: 'Panama Kanalı Koridoru', kind: 'sea', corridorTag: 'panama', controllerId: state.countries.PAN ? 'PAN' : state.countries.USA ? 'USA' : state.playerCountryId, isClosed: false, piracyRisk: 9, submarineThreat: 4, costMult: 1.02, transitDays: 10, cargoCapacity: 440, escortLevel: 70, tollIncomeMonthly: 1680 },
+      { id: 'RT_KIEL', nameTR: 'Kiel Kanalı (Kuzey-Baltık)', kind: 'sea', corridorTag: 'kiel', controllerId: state.countries.DEU ? 'DEU' : state.playerCountryId, isClosed: false, piracyRisk: 3, submarineThreat: 5, costMult: 0.94, transitDays: 4, cargoCapacity: 280, escortLevel: 76, tollIncomeMonthly: 920 },
+      { id: 'RT_CORINTH', nameTR: 'Korint Kanalı (Ege-İyon)', kind: 'sea', corridorTag: 'corinth', controllerId: state.countries.GRC ? 'GRC' : state.playerCountryId, isClosed: false, piracyRisk: 4, submarineThreat: 4, costMult: 0.95, transitDays: 3, cargoCapacity: 170, escortLevel: 68, tollIncomeMonthly: 520 },
+      { id: 'RT_VOLGA_DON', nameTR: 'Volga-Don Kanalı (Hazar-Azak)', kind: 'sea', corridorTag: 'volga_don', controllerId: state.countries.RUS ? 'RUS' : state.playerCountryId, isClosed: false, piracyRisk: 4, submarineThreat: 2, costMult: 1.04, transitDays: 8, cargoCapacity: 220, escortLevel: 72, tollIncomeMonthly: 690 },
+      { id: 'RT_WHITE_SEA', nameTR: 'Beyaz Deniz-Baltık Kanalı', kind: 'sea', corridorTag: 'white_sea_baltic', controllerId: state.countries.RUS ? 'RUS' : state.playerCountryId, isClosed: false, piracyRisk: 3, submarineThreat: 4, costMult: 1.08, transitDays: 9, cargoCapacity: 180, escortLevel: 70, tollIncomeMonthly: 540 },
       { id: 'RT_MIDDLE_RAIL', nameTR: 'Orta Koridor Demir & Karayolu', kind: 'rail', corridorTag: 'middle_corridor', controllerId: state.countries.TUR ? 'TUR' : state.playerCountryId, isClosed: false, piracyRisk: 4, submarineThreat: 0, costMult: 1.12, transitDays: 14, cargoCapacity: 240, escortLevel: 65, tollIncomeMonthly: 840 },
       { id: 'RT_NATLANTIC', nameTR: 'Kuzey Atlantik Konvoy Hattı', kind: 'sea', corridorTag: 'north_atlantic', controllerId: state.countries.USA ? 'USA' : state.playerCountryId, isClosed: false, piracyRisk: 5, submarineThreat: 14, costMult: 0.95, transitDays: 8, cargoCapacity: 510, escortLevel: 78, tollIncomeMonthly: 1350 },
       { id: 'RT_AIRCARGO', nameTR: 'Kıtalararası Hava Kargo Ağı', kind: 'air', corridorTag: 'red_sea', controllerId: state.countries.DEU ? 'DEU' : state.playerCountryId, isClosed: false, piracyRisk: 2, submarineThreat: 0, costMult: 1.48, transitDays: 2, cargoCapacity: 140, escortLevel: 85, tollIncomeMonthly: 760 },
     ];
+  }
+
+  if (!state.canalStates) {
+    state.canalStates = {};
+    for (const cn of WORLD_CANALS) {
+      const ctrl = cn.borderCountries.find((id) => Boolean(state.countries[id])) || state.playerCountryId;
+      state.canalStates[cn.id] = {
+        isClosed: false,
+        expanded: false,
+        level: 1,
+        tollMult: 1.0,
+        controllerId: ctrl,
+      };
+    }
+  }
+
+  if (!state.lakeHealth) {
+    state.lakeHealth = {};
+    for (const lk of WORLD_LAKES) {
+      state.lakeHealth[lk.id] = {
+        waterLevel: lk.poly2026 && state.scenarioId === '2026' ? 42 : 95,
+        pollution: lk.poly2026 && state.scenarioId === '2026' ? 45 : 12,
+        droughtUntilDay: 0,
+      };
+    }
   }
 
   if (!state.sectorEmbargoes) {
@@ -228,6 +248,8 @@ export function initializeInternationalTrade(state: GameState): void {
   for (const c of Object.values(state.countries)) {
     if (!c.economy.tradeProfile) {
       c.economy.tradeProfile = getDefaultCountryTradeProfile(c);
+    } else if (!c.economy.tradeProfile.personalHoard) {
+      c.economy.tradeProfile.personalHoard = {};
     }
   }
 }
@@ -315,10 +337,8 @@ export function computeCountryLocalPrices(
       continue;
     }
     const stock = getCommodityStock(c, def.id);
-    const isHoarded = tp?.hoardedCommodities.includes(def.id);
     let mult = 1.0;
     let statusLabel: 'Üretici İndirimi' | 'Dengeli' | 'İthalat Primi' | 'Kıtlık Baskısı' = 'Dengeli';
-
     if (stock >= 180) {
       mult = 0.72;
       statusLabel = 'Üretici İndirimi';
@@ -333,7 +353,6 @@ export function computeCountryLocalPrices(
       statusLabel = 'İthalat Primi';
     }
 
-    if (isHoarded) mult *= 1.15;
     if (c.sanctionedBy.length > 0) mult *= 1 + Math.min(0.32, c.sanctionedBy.length * 0.09);
 
     const localUsd = Math.max(8, Math.round(worldUsd * mult * (statusLabel === 'İthalat Primi' || statusLabel === 'Kıtlık Baskısı' ? tariffBoost : 1) * fxStress));
@@ -383,7 +402,7 @@ export function isBlockedByEmbargo(state: GameState, aId: string, bId: string, c
       return { blocked: true, reason: 'Teknoloji & çip ambargosu aktif.' };
     }
     if (emb.scope === 'banking') {
-      return { blocked: true, reason: 'Bankacılık & SWIFT ödeme kısıtlaması aktif (yalnızca altın/takas/karaborsa).' };
+      return { blocked: true, reason: 'Bankacılık & SWIFT ödeme kısıtlaması aktif (yalnızca altın veya mal takası mümkün).' };
     }
   }
   return { blocked: false };
@@ -781,17 +800,91 @@ export function setCountryTariffsAndWhitelist(
   };
 }
 
+export function buyPersonalHoard(
+  state: GameState,
+  countryId: string,
+  commodity: MarketCommodityId,
+  qty = 15
+): { ok: boolean; msg: string } {
+  initializeInternationalTrade(state);
+  const c = state.countries[countryId];
+  const tp = c?.economy.tradeProfile;
+  if (!c || !tp) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (!tp.personalHoard) tp.personalHoard = {};
+
+  const cleanQty = Math.max(5, Math.min(100, Math.round(qty)));
+  const worldUsd = state.worldMarket?.prices[commodity] || 50;
+  const cost = Math.round(cleanQty * worldUsd * 0.4);
+  if (c.economy.secretTreasury < cost) {
+    return {
+      ok: false,
+      msg: `Kişisel kasanızda yeterli bakiye yok (${cost.toLocaleString('tr-TR')} gerekli, mevcut: ${c.economy.secretTreasury.toLocaleString('tr-TR')}).`,
+    };
+  }
+
+  c.economy.secretTreasury -= cost;
+  tp.personalHoard[commodity] = (tp.personalHoard[commodity] || 0) + cleanQty;
+  if (commodity === 'oil') c.economy.secretOil = (c.economy.secretOil || 0) + cleanQty;
+  if (commodity === 'food') c.economy.secretFood = (c.economy.secretFood || 0) + cleanQty;
+  if (!tp.hoardedCommodities.includes(commodity)) tp.hoardedCommodities.push(commodity);
+
+  return {
+    ok: true,
+    msg: `Kişisel hesabınıza ${cleanQty} br ${commodity.toUpperCase()} stoklandı (-${cost.toLocaleString('tr-TR')} Kişisel Kasa).`,
+  };
+}
+
+export function sellPersonalHoard(
+  state: GameState,
+  countryId: string,
+  commodity: MarketCommodityId,
+  qty = 15
+): { ok: boolean; msg: string } {
+  initializeInternationalTrade(state);
+  const c = state.countries[countryId];
+  const tp = c?.economy.tradeProfile;
+  if (!c || !tp) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if (!tp.personalHoard) tp.personalHoard = {};
+
+  const held = tp.personalHoard[commodity] || 0;
+  if (held <= 0) {
+    return { ok: false, msg: `Kişisel stoğunuzda satılacak ${commodity.toUpperCase()} bulunmuyor.` };
+  }
+  const sellQty = Math.min(held, Math.max(5, Math.round(qty)));
+  const worldUsd = state.worldMarket?.prices[commodity] || 50;
+  const revenue = Math.round(sellQty * worldUsd * 0.44);
+
+  tp.personalHoard[commodity] = held - sellQty;
+  if (commodity === 'oil') c.economy.secretOil = Math.max(0, (c.economy.secretOil || 0) - sellQty);
+  if (commodity === 'food') c.economy.secretFood = Math.max(0, (c.economy.secretFood || 0) - sellQty);
+  c.economy.secretTreasury += revenue;
+  tp.lastHoardSaleDay = state.day;
+
+  if ((tp.personalHoard[commodity] || 0) <= 0) {
+    tp.hoardedCommodities = tp.hoardedCommodities.filter((x) => x !== commodity);
+  }
+
+  return {
+    ok: true,
+    msg: `Kişisel stoktan ${sellQty} br ${commodity.toUpperCase()} satıldı (+${revenue.toLocaleString('tr-TR')} Kişisel Kasa kârı).`,
+  };
+}
+
 export function toggleHoardCommodity(state: GameState, countryId: string, commodity: MarketCommodityId): { ok: boolean; msg: string } {
   initializeInternationalTrade(state);
   const tp = state.countries[countryId]?.economy.tradeProfile;
   if (!tp) return { ok: false, msg: 'Ülke bulunamadı.' };
-  const idx = tp.hoardedCommodities.indexOf(commodity);
-  if (idx >= 0) {
-    tp.hoardedCommodities.splice(idx, 1);
-    return { ok: true, msg: `${commodity.toUpperCase()} stokçuluk / stratejik tutma kararı kaldırıldı.` };
+  const held = tp.personalHoard?.[commodity] || 0;
+  if (held > 0) {
+    return sellPersonalHoard(state, countryId, commodity, held);
   }
-  tp.hoardedCommodities.push(commodity);
-  return { ok: true, msg: `${commodity.toUpperCase()} piyasaya arzdan çekildi (stokçuluk / yüksek iç fiyat).` };
+  return buyPersonalHoard(state, countryId, commodity, 15);
+}
+
+export function getNonCoreProvincesForRationing(state: GameState, countryId: string) {
+  return Object.values(state.provinces).filter(
+    (p) => (p.occupiedBy === countryId && p.owner !== countryId) || (p.owner === countryId && p.core !== countryId)
+  );
 }
 
 export function toggleRationing(state: GameState, countryId: string, commodity: MarketCommodityId): { ok: boolean; msg: string } {
@@ -803,97 +896,62 @@ export function toggleRationing(state: GameState, countryId: string, commodity: 
     tp.rationingCommodities.splice(idx, 1);
     return { ok: true, msg: `${commodity.toUpperCase()} karne rejimi sona erdi.` };
   }
+  const nonCoreProvs = getNonCoreProvincesForRationing(state, countryId);
+  if (nonCoreProvs.length === 0) {
+    return {
+      ok: false,
+      msg: 'Karne uygulaması yalnızca işgal edilmiş veya ana vatan dışındaki fethedilmiş topraklarda uygulanabilir.',
+    };
+  }
   tp.rationingCommodities.push(commodity);
-  return { ok: true, msg: `${commodity.toUpperCase()} için karne ile dağıtım başlatıldı (tüketim %30 azalır).` };
+  return {
+    ok: true,
+    msg: `${nonCoreProvs.length} işgal/fetih bölgesinde ${commodity.toUpperCase()} karne ile dağıtıma alındı.`,
+  };
 }
 
-export function blackMarketAction(
-  state: GameState,
-  actorId: string,
-  networkId: string,
-  action: 'buy' | 'sell' | 'bribe' | 'support' | 'raid',
-  itemId = 'embargoed_energy',
-  qty = 15
-): { ok: boolean; msg: string } {
-  initializeInternationalTrade(state);
-  const actor = state.countries[actorId];
-  const net = state.blackMarketNetworks?.find((n) => n.id === networkId);
-  if (!actor || !net) return { ok: false, msg: 'Karaborsa ağı bulunamadı.' };
+// Black market system removed permanently; trade agreements managed via Agreements system below.
 
-  if (action === 'bribe') {
-    if (actor.economy.secretTreasury < 1800 && actor.economy.treasury < 1800) {
-      return { ok: false, msg: 'Gümrük rüşveti için 1.800 bütçe gerekiyor.' };
-    }
-    if (actor.economy.secretTreasury >= 1800) actor.economy.secretTreasury -= 1800;
-    else actor.economy.treasury -= 1800;
-    net.briberyLevel = Math.min(95, net.briberyLevel + 22);
-    net.riskLevel = Math.max(8, net.riskLevel - 14);
-    return { ok: true, msg: `${net.regionNameTR} sınır gümrüklerine rüşvet verildi (Yakalanma riski %${net.riskLevel}).` };
-  }
+const CORRIDOR_ANCHORS: Record<string, { lon: number; lat: number; canalId?: string }> = {
+  suez: { lon: 32.33, lat: 30.58, canalId: 'suez' },
+  turkish_straits: { lon: 29.0, lat: 41.1 },
+  gibraltar: { lon: -5.6, lat: 35.95 },
+  malacca: { lon: 100.8, lat: 2.6 },
+  panama: { lon: -79.75, lat: 9.15, canalId: 'panama' },
+  kiel: { lon: 9.66, lat: 54.18, canalId: 'kiel' },
+  corinth: { lon: 22.98, lat: 37.93, canalId: 'corinth' },
+  volga_don: { lon: 44.0, lat: 48.58, canalId: 'volga_don' },
+  white_sea_baltic: { lon: 32.85, lat: 61.85, canalId: 'white_sea_baltic' },
+  middle_corridor: { lon: 45.0, lat: 40.5 },
+  north_atlantic: { lon: -35.0, lat: 48.0 },
+  red_sea: { lon: 38.6, lat: 20.5 },
+};
 
-  if (action === 'support') {
-    if (actor.economy.secretTreasury < 2400) return { ok: false, msg: 'Ağı gizlice desteklemek için 2.400 Gizli Kasa gerekiyor.' };
-    actor.economy.secretTreasury -= 2400;
-    net.isSupportedByPlayer = !net.isSupportedByPlayer;
-    return { ok: true, msg: net.isSupportedByPlayer ? `${net.brokerName} gizlice finanse ediliyor.` : 'Gizli destek çekildi.' };
-  }
+function hasCorridorControlOrFleet(state: GameState, actorId: string, corridorTag: string): boolean {
+  const anc = CORRIDOR_ANCHORS[corridorTag];
+  if (!anc) return false;
+  const [ax, ay] = projectLonLat(anc.lon, anc.lat);
 
-  if (action === 'raid') {
-    if (actor.economy.treasury < 1500) return { ok: false, msg: 'Operasyon için 1.500 hazine gerekiyor.' };
-    actor.economy.treasury -= 1500;
-    net.raidedUntilDay = state.day + 120;
-    net.riskLevel = Math.min(95, net.riskLevel + 25);
-    const seizedCash = Math.round(2800 + net.demandMult * 1200);
-    actor.economy.treasury += seizedCash;
-    actor.legitimacy = Math.min(100, actor.legitimacy + 2);
-    return { ok: true, msg: `${net.regionNameTR} kaçakçılık hattına baskın düzenlendi (+${seizedCash} hazine, +2 Meşruiyet).` };
-  }
+  const controlsAdjacentLand = Object.values(state.provinces).some((p) => {
+    const ctrl = p.occupiedBy || p.owner;
+    return ctrl === actorId && Math.hypot(p.cx - ax, p.cy - ay) < 46;
+  });
+  if (controlsAdjacentLand) return true;
 
-  if (net.raidedUntilDay > state.day) {
-    return { ok: false, msg: `${net.regionNameTR} ağı operasyon altında (${net.raidedUntilDay - state.day} gün kapalı).` };
-  }
-
-  const def = CONTRABAND_DEFS.find((d) => d.id === itemId) || CONTRABAND_DEFS[0];
-  const unitPrice = net.localPrices[def.id] || def.baseUsd;
-  const cleanQty = Math.max(5, Math.min(150, Math.round(qty)));
-  const cashTotal = Math.round(cleanQty * unitPrice * 0.35);
-
-  if (action === 'buy') {
-    const useSecret = actor.economy.secretTreasury >= cashTotal;
-    if (!useSecret && actor.economy.treasury < cashTotal) {
-      return { ok: false, msg: `Karaborsa alımı için ${cashTotal} bütçe gerekiyor.` };
-    }
-    if (useSecret) actor.economy.secretTreasury -= cashTotal;
-    else actor.economy.treasury -= cashTotal;
-    addCommodityStock(actor, def.resource, cleanQty);
-    net.demandMult = Math.min(1.9, +(net.demandMult + 0.04).toFixed(2));
-    net.localPrices[def.id] = Math.round(def.baseUsd * net.demandMult);
-  } else {
-    const avail = getCommodityStock(actor, def.resource);
-    if (avail < cleanQty) return { ok: false, msg: `Satılacak yeterli ${def.labelTR} stoğu yok.` };
-    addCommodityStock(actor, def.resource, -cleanQty);
-    actor.economy.secretTreasury += cashTotal;
-    net.demandMult = Math.max(1.05, +(net.demandMult - 0.03).toFixed(2));
-  }
-
-  // Catch risk check
-  const effectiveRisk = Math.max(4, net.riskLevel - net.briberyLevel * 0.35);
-  if (Math.random() * 100 < effectiveRisk) {
-    actor.legitimacy = Math.max(10, actor.legitimacy - 3);
-    state.news.unshift(
-      makeNews(state, actorId, 'intrigue', `GÜMRÜK SKANDALI: ${net.regionNameTR} Kaçakçılık İzleri`, `${actor.nameTR} ile ${net.brokerName} arasındaki gizli sevkiyata yönelik sınır soruşturması açıldı.`)
-    );
-    return { ok: true, msg: `${def.labelTR} işlemi yapıldı ancak gümrük alarmı çaldı (-3 Meşruiyet).` };
-  }
-
-  return { ok: true, msg: `${net.regionNameTR} ağında ${cleanQty} br ${def.labelTR} ${action === 'buy' ? 'satın alındı' : 'gizli kasaya satıldı'} (${cashTotal}).` };
+  const hasNearbyCombatNavy = Object.values(state.armies).some((a) => {
+    if (a.ownerId !== actorId) return false;
+    if (a.unitType !== 'navy' && a.unitType !== 'carrier') return false;
+    const p = state.provinces[a.provinceId];
+    return Boolean(p && Math.hypot(p.cx - ax, p.cy - ay) < 74);
+  });
+  return hasNearbyCombatNavy;
 }
 
 export function manageTradeRouteAction(
   state: GameState,
   actorId: string,
   routeId: string,
-  action: 'buy_ship' | 'upgrade_port' | 'escort' | 'toggle_blockade'
+  action: 'buy_ship' | 'upgrade_port' | 'escort' | 'toggle_blockade' | 'expand_canal'
 ): { ok: boolean; msg: string } {
   initializeInternationalTrade(state);
   const actor = state.countries[actorId];
@@ -925,11 +983,46 @@ export function manageTradeRouteAction(
     return { ok: true, msg: `${route.nameTR} konvoy koruması %${route.escortLevel} seviyesine çıkarıldı.` };
   }
 
-  // toggle_blockade
-  if (route.controllerId !== actorId && actor.powerScore < 220) {
-    return { ok: false, msg: `Bu koridorun kontrolü ${state.countries[route.controllerId]?.nameTR || route.controllerId} elinde.` };
+  if (action === 'expand_canal') {
+    const canalId = CORRIDOR_ANCHORS[route.corridorTag]?.canalId;
+    if (!canalId || !state.canalStates?.[canalId]) {
+      return { ok: false, msg: 'Yalnızca yapay su kanalları genişletilebilir.' };
+    }
+    if (route.controllerId !== actorId && !hasCorridorControlOrFleet(state, actorId, route.corridorTag)) {
+      return { ok: false, msg: `Kanal genişletmesi için ${state.countries[route.controllerId]?.nameTR || route.controllerId} kontrolü gerekir.` };
+    }
+    const cState = state.canalStates[canalId];
+    if (cState.level >= 3) {
+      return { ok: false, msg: `${route.nameTR} zaten azami genişlikte (Sv.3/3).` };
+    }
+    const expCost = 6500 * cState.level;
+    if (actor.economy.treasury < expCost) {
+      return { ok: false, msg: `Kanal genişletmesi için ${expCost.toLocaleString('tr-TR')} hazine gerekiyor.` };
+    }
+    actor.economy.treasury -= expCost;
+    cState.level += 1;
+    cState.expanded = true;
+    route.cargoCapacity += 140;
+    route.tollIncomeMonthly = Math.round(route.tollIncomeMonthly * 1.32);
+    return {
+      ok: true,
+      msg: `${route.nameTR} Sv.${cState.level}/3 genişletildi (Kapasite: ${route.cargoCapacity}, Geçiş Geliri: +${route.tollIncomeMonthly}/ay).`,
+    };
+  }
+
+  // toggle_blockade: strictly requires route control, adjacent land control, or deployed naval combat fleet near corridor
+  const canBlockade = route.controllerId === actorId || hasCorridorControlOrFleet(state, actorId, route.corridorTag);
+  if (!canBlockade) {
+    return {
+      ok: false,
+      msg: `Bu koridora abluka koymak için koridorun kontrolüne, kıyı topraklarına veya yakında konuşlu bir savaş donanmasına sahip olmalısınız.`,
+    };
   }
   route.isClosed = !route.isClosed;
+  const canalId = CORRIDOR_ANCHORS[route.corridorTag]?.canalId;
+  if (canalId && state.canalStates?.[canalId]) {
+    state.canalStates[canalId].isClosed = route.isClosed;
+  }
   if (route.isClosed) {
     route.costMult = Number((route.costMult * 1.45).toFixed(2));
     route.transitDays = Math.round(route.transitDays * 1.6);
@@ -1190,8 +1283,13 @@ export function processWorldMarketAndTradeMonthly(state: GameState): NewsItem[] 
   state.globalOilPrice = market.prices.oil;
   state.globalFoodPrice = market.prices.food;
 
-  // 3. Process Trade Route Tolls
+  // 3. Process Trade Route & Canal Tolls (era-gated canals only)
   for (const rt of state.tradeRoutes || []) {
+    const canalId = CORRIDOR_ANCHORS[rt.corridorTag]?.canalId;
+    if (canalId) {
+      const canalDef = WORLD_CANALS.find((c) => c.id === canalId);
+      if (canalDef && !getCanalAvailable(canalDef, state.scenarioId, state.day)) continue;
+    }
     const ctrl = state.countries[rt.controllerId];
     if (!ctrl?.economy.tradeProfile) continue;
     const toll = rt.isClosed ? 0 : Math.round(rt.tollIncomeMonthly * (ctrl.straitsTollMultiplier || 1));
@@ -1281,18 +1379,601 @@ export function processWorldMarketAndTradeMonthly(state: GameState): NewsItem[] 
   }
   state.contracts = kept;
 
-  // 5. Country rationing & famine check + FX competitiveness
+  // 5. Country non-core rationing & famine check
   for (const c of Object.values(state.countries)) {
     const tp = c.economy.tradeProfile;
     if (!tp) continue;
-    if (tp.rationingCommodities.includes('food')) {
-      c.economy.resources.food += 12;
-      c.stability = Math.max(10, c.stability - 0.6);
+    if (tp.rationingCommodities.length > 0) {
+      const nonCoreProvs = getNonCoreProvincesForRationing(state, c.id);
+      if (nonCoreProvs.length === 0) {
+        tp.rationingCommodities = [];
+      } else {
+        if (tp.rationingCommodities.includes('food')) {
+          c.economy.resources.food += Math.min(18, nonCoreProvs.length * 3);
+        }
+        for (const p of nonCoreProvs) {
+          p.loyalty = Math.max(5, p.loyalty - 0.8);
+        }
+      }
     }
     if (c.economy.resources.food <= 5 && c.isPlayer) {
-      news.push(makeNews(state, c.id, 'crisis', `KITLIK ALARMI: ${c.nameTR} Gıda Stokları Tükendi`, `Acil tahıl ithalatı veya karne rejimi uygulanmazsa halk refahı sert düşecek.`));
+      news.push(makeNews(state, c.id, 'crisis', `KITLIK ALARMI: ${c.nameTR} Gıda Stokları Tükendi`, `Acil tahıl ithalatı veya gıda anlaşması yapılmazsa halk refahı sert düşecek.`));
     }
   }
 
   return news;
 }
+
+// ── PACK A: CENTRALIZED ANLAŞMALAR (TREATY & TRADE AGREEMENTS) SYSTEM ────────
+
+export function convertUsdToCountryTreasury(usdAmount: number, country: Country): number {
+  return Math.round(usdAmount * Math.max(0.25, country.usdRate) * 0.25);
+}
+
+export function convertCurrencyBetweenCountries(amount: number, fromCountry: Country, toCountry: Country): number {
+  return Math.round(amount * (Math.max(0.1, toCountry.usdRate) / Math.max(0.1, fromCountry.usdRate)));
+}
+
+function getAgreementResourcePriceUsd(state: GameState, resource: Exclude<ResourceType, 'industry'>): number {
+  const mk = state.worldMarket?.prices;
+  if (mk && (mk as Record<string, number>)[resource]) return (mk as Record<string, number>)[resource];
+  const def = COMMODITY_DEFS.find((c) => c.id === resource);
+  if (def) return def.baseUsd;
+  return resource === 'oil' ? state.globalOilPrice || 78 : resource === 'food' ? state.globalFoodPrice || 28 : 48;
+}
+
+function pushAgreementHistory(
+  state: GameState,
+  ag: Pick<TreatyAgreement, 'id' | 'type' | 'fromCountryId' | 'toCountryId' | 'createdDay' | 'titleTR'>,
+  status: AgreementStatus,
+  endReasonTR: string
+) {
+  if (!state.agreementHistory) state.agreementHistory = [];
+  state.agreementHistory.unshift({
+    id: `HIST_${ag.id}_${state.day}`,
+    type: ag.type,
+    fromCountryId: ag.fromCountryId,
+    toCountryId: ag.toCountryId,
+    status,
+    startedDay: ag.createdDay,
+    endedDay: state.day,
+    summaryTR: ag.titleTR,
+    endReasonTR,
+  });
+  if (state.agreementHistory.length > 80) state.agreementHistory = state.agreementHistory.slice(0, 80);
+}
+
+export function evaluateAiAgreementAcceptance(
+  state: GameState,
+  proposerId: string,
+  partnerId: string,
+  payload: {
+    type: AgreementType;
+    resource?: Exclude<ResourceType, 'industry'>;
+    amountPerMonth?: number;
+    barterGiveResource?: Exclude<ResourceType, 'industry'>;
+    barterGiveAmount?: number;
+    barterTakeResource?: Exclude<ResourceType, 'industry'>;
+    barterTakeAmount?: number;
+    durationYears: number;
+  }
+): { accepted: boolean; reasonTR: string } {
+  const proposer = state.countries[proposerId];
+  const partner = state.countries[partnerId];
+  if (!proposer || !partner) return { accepted: false, reasonTR: 'Ülke bulunamadı.' };
+
+  const rel = partner.relations[proposerId];
+  if (rel?.atWar || proposer.relations[partnerId]?.atWar) {
+    return { accepted: false, reasonTR: `${partner.nameTR} ile savaş halindeyken anlaşma yapılamaz.` };
+  }
+  if (rel?.embargo || proposer.relations[partnerId]?.embargo) {
+    return { accepted: false, reasonTR: `${partner.nameTR} ile aktif ticaret ambargosu anlaşmayı engelliyor.` };
+  }
+  const hasSectorEmbargo = (state.sectorEmbargoes || []).some(
+    (e) =>
+      ((e.imposerId === partnerId && e.targetId === proposerId) ||
+        (e.imposerId === proposerId && e.targetId === partnerId)) &&
+      (e.scope === 'full' || (e.scope === 'oil_gas' && (payload.resource === 'oil' || payload.type === 'energy')))
+  );
+  if (hasSectorEmbargo) {
+    return { accepted: false, reasonTR: 'Aktif sektör ambargosu bu anlaşmayı yasaklıyor.' };
+  }
+
+  if (partner.isPlayer) return { accepted: true, reasonTR: 'Oyuncu onayı bekleniyor.' };
+
+  const score = rel?.score ?? 0;
+  const isAllied = (rel?.allianceUntilDay || 0) > state.day;
+  const effectiveScore = score + (isAllied ? 30 : 0) + (partner.religionId === proposer.religionId ? 5 : 0);
+
+  if (payload.type === 'military_base' && effectiveScore < 28 && !isAllied) {
+    return { accepted: false, reasonTR: `${partner.nameTR}, askeri üs / ortak tatbikat için daha yüksek güven (ilişki +28 veya ittifak) istiyor.` };
+  }
+  if (payload.type === 'free_trade' && effectiveScore < 10) {
+    return { accepted: false, reasonTR: `${partner.nameTR}, Serbest Ticaret Anlaşması için en az +10 ilişki talep ediyor.` };
+  }
+  if (payload.type === 'water_sharing' && effectiveScore < -15) {
+    return { accepted: false, reasonTR: `${partner.nameTR}, su paylaşım kotasını siyasi gerilim nedeniyle reddetti.` };
+  }
+  if (payload.type === 'transit_rights' && effectiveScore < -10) {
+    return { accepted: false, reasonTR: `${partner.nameTR}, boğaz/liman geçiş hakkı imtiyazını onaylamadı.` };
+  }
+  if (effectiveScore < -20) {
+    return { accepted: false, reasonTR: `${partner.nameTR} ilişkiler soğuk olduğu için teklifi reddetti (İlişki: ${Math.round(score)}).` };
+  }
+
+  // Stock availability check for AI exporter
+  if ((payload.type === 'trade_import' || payload.type === 'energy') && payload.resource) {
+    const qty = payload.amountPerMonth || 20;
+    const stock = partner.economy.resources[payload.resource] || 0;
+    if (stock < qty * 0.5) {
+      return { accepted: false, reasonTR: `${partner.nameTR} bu miktarda ${payload.resource.toUpperCase()} ihraç edecek rezerve sahip değil.` };
+    }
+  }
+
+  return { accepted: true, reasonTR: `${partner.nameTR} anlaşma şartlarını uygun buldu ve onayladı.` };
+}
+
+export function proposeNewAgreement(
+  state: GameState,
+  actorId: string,
+  payload: {
+    partnerId: string;
+    type: AgreementType;
+    resource?: Exclude<ResourceType, 'industry'>;
+    amountPerMonth?: number;
+    barterGiveResource?: Exclude<ResourceType, 'industry'>;
+    barterGiveAmount?: number;
+    barterTakeResource?: Exclude<ResourceType, 'industry'>;
+    barterTakeAmount?: number;
+    pricePerUnitUsd?: number;
+    pricingMode?: 'fixed' | 'floating';
+    durationYears: number;
+    riverBasinId?: RiverBasinId;
+    waterQuotaPct?: number;
+    straitIds?: StrategicStraitId[];
+  }
+): { ok: boolean; msg: string; agreement?: TreatyAgreement } {
+  initializeInternationalTrade(state);
+  const actor = state.countries[actorId];
+  const partner = state.countries[payload.partnerId];
+  if (!actor || !partner || actorId === payload.partnerId) {
+    return { ok: false, msg: 'Geçersiz taraf seçimi.' };
+  }
+
+  const years = Math.max(1, Math.min(10, Math.round(payload.durationYears || 2)));
+  const totalMonths = years * 12;
+  const qty = Math.max(5, Math.min(160, Math.round(payload.amountPerMonth || 20)));
+  const res = payload.resource || (payload.type === 'energy' ? 'oil' : 'oil');
+  const unitUsd = payload.pricePerUnitUsd || getAgreementResourcePriceUsd(state, res);
+
+  const evalRes = evaluateAiAgreementAcceptance(state, actorId, payload.partnerId, {
+    type: payload.type,
+    resource: res,
+    amountPerMonth: qty,
+    barterGiveResource: payload.barterGiveResource,
+    barterGiveAmount: payload.barterGiveAmount,
+    barterTakeResource: payload.barterTakeResource,
+    barterTakeAmount: payload.barterTakeAmount,
+    durationYears: years,
+  });
+
+  const baseTitle = `${AGREEMENT_TYPE_LABELS[payload.type]} (${actor.iso2} ↔ ${partner.iso2})`;
+
+  if (!evalRes.accepted) {
+    pushAgreementHistory(
+      state,
+      {
+        id: `AG_${Date.now()}`,
+        type: payload.type,
+        fromCountryId: actorId,
+        toCountryId: payload.partnerId,
+        createdDay: state.day,
+        titleTR: baseTitle,
+      },
+      'rejected',
+      evalRes.reasonTR
+    );
+    return { ok: false, msg: evalRes.reasonTR };
+  }
+
+  let detailsTR = '';
+  if (payload.type === 'trade_import') {
+    detailsTR = `${partner.nameTR} → ${actor.nameTR}: Aylık ${qty} ${res.toUpperCase()} ithalatı (${years} yıl)`;
+  } else if (payload.type === 'trade_export') {
+    detailsTR = `${actor.nameTR} → ${partner.nameTR}: Aylık ${qty} ${res.toUpperCase()} ihracatı (${years} yıl)`;
+  } else if (payload.type === 'barter') {
+    const gRes = payload.barterGiveResource || 'food';
+    const gAmt = Math.max(5, Math.round(payload.barterGiveAmount || qty));
+    const tRes = payload.barterTakeResource || 'oil';
+    const tAmt = Math.max(5, Math.round(payload.barterTakeAmount || qty));
+    detailsTR = `Takas: ${gAmt} ${gRes.toUpperCase()} karşılığı ${tAmt} ${tRes.toUpperCase()} (${years} yıl)`;
+  } else if (payload.type === 'free_trade') {
+    detailsTR = `Karşılıklı gümrük indirimi (%60) ve ticaret kolaylığı (${years} yıl)`;
+  } else if (payload.type === 'energy') {
+    detailsTR = `Uzun vadeli aylık ${qty} ${res.toUpperCase()} enerji koridoru (${years} yıl)`;
+  } else if (payload.type === 'water_sharing') {
+    const q = Math.max(20, Math.min(80, payload.waterQuotaPct || 45));
+    const b = (payload.riverBasinId || 'firat').toUpperCase();
+    detailsTR = `${b} Havzası için %${q} su akışı güvencesi (${years} yıl)`;
+  } else if (payload.type === 'transit_rights') {
+    detailsTR = `Boğaz, liman ve hava sahası öncelikli geçiş hakkı (${years} yıl)`;
+  } else {
+    detailsTR = `Ortak askeri tatbikat ve üs lojistik erişimi (${years} yıl)`;
+  }
+
+  const ag: TreatyAgreement = {
+    id: `AG_${actorId}_${partner.id}_${state.day}_${Math.floor(Math.random() * 9999)}`,
+    type: payload.type,
+    fromCountryId: actorId,
+    toCountryId: partner.id,
+    resource: res,
+    amountPerMonth: qty,
+    barterGiveResource: payload.barterGiveResource,
+    barterGiveAmount: payload.barterGiveAmount ? Math.max(5, Math.round(payload.barterGiveAmount)) : qty,
+    barterTakeResource: payload.barterTakeResource,
+    barterTakeAmount: payload.barterTakeAmount ? Math.max(5, Math.round(payload.barterTakeAmount)) : qty,
+    pricePerUnitUsd: unitUsd,
+    pricingMode: payload.pricingMode || 'fixed',
+    durationYears: years,
+    durationMonths: totalMonths,
+    remainingMonths: totalMonths,
+    createdDay: state.day,
+    expiresDay: state.day + years * 365,
+    status: 'active',
+    titleTR: baseTitle,
+    detailsTR,
+    riverBasinId: payload.riverBasinId || 'firat',
+    waterQuotaPct: payload.waterQuotaPct || 45,
+    straitIds: payload.straitIds || ['istanbul_canakkale', 'suez'],
+    tariffReductionPct: payload.type === 'free_trade' ? 60 : undefined,
+    militaryBaseMonthlyUsd: payload.type === 'military_base' ? 650 : undefined,
+    transitFeeDiscountPct: payload.type === 'transit_rights' ? 50 : undefined,
+  };
+
+  if (!state.agreements) state.agreements = [];
+  state.agreements.unshift(ag);
+
+  // Diplomatic & immediate structural bonuses
+  const relGain = payload.type === 'free_trade' || payload.type === 'military_base' ? 8 : 5;
+  actor.relations[partner.id] = {
+    ...(actor.relations[partner.id] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+    score: Math.min(100, (actor.relations[partner.id]?.score ?? 0) + relGain),
+    militaryAccess: payload.type === 'military_base' ? true : Boolean(actor.relations[partner.id]?.militaryAccess),
+  };
+  partner.relations[actorId] = {
+    ...(partner.relations[actorId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+    score: Math.min(100, (partner.relations[actorId]?.score ?? 0) + relGain),
+    militaryAccess: payload.type === 'military_base' ? true : Boolean(partner.relations[actorId]?.militaryAccess),
+  };
+
+  state.news.unshift(
+    makeNews(state, actorId, 'diplomacy', `${baseTitle} İmzalandı`, `${detailsTR}.`, payload.type === 'free_trade' || payload.type === 'water_sharing')
+  );
+  return { ok: true, msg: `${partner.nameTR} ile ${AGREEMENT_TYPE_LABELS[payload.type]} imzalandı!`, agreement: ag };
+}
+
+export function respondAgreementProposal(
+  state: GameState,
+  actorId: string,
+  proposalId: string,
+  decision: 'accept' | 'reject'
+): { ok: boolean; msg: string } {
+  if (!state.agreementProposals) state.agreementProposals = [];
+  const idx = state.agreementProposals.findIndex((p) => p.id === proposalId && p.toCountryId === actorId);
+  if (idx === -1) return { ok: false, msg: 'Anlaşma teklifi bulunamadı.' };
+
+  const prop = state.agreementProposals[idx];
+  const sender = state.countries[prop.fromCountryId];
+  const receiver = state.countries[actorId];
+  state.agreementProposals.splice(idx, 1);
+
+  if (!sender || !receiver) return { ok: false, msg: 'Ülke verisi geçersiz.' };
+
+  if (decision === 'reject') {
+    if (sender.relations[actorId]) {
+      sender.relations[actorId].score = Math.max(-100, sender.relations[actorId].score - 4);
+    }
+    pushAgreementHistory(
+      state,
+      {
+        id: prop.id,
+        type: prop.type,
+        fromCountryId: prop.fromCountryId,
+        toCountryId: prop.toCountryId,
+        createdDay: prop.createdDay,
+        titleTR: `${AGREEMENT_TYPE_LABELS[prop.type]} (${sender.iso2} → ${receiver.iso2})`,
+      },
+      'rejected',
+      `${receiver.nameTR} teklifi reddetti.`
+    );
+    return { ok: true, msg: `${sender.nameTR} anlaşma teklifi reddedildi.` };
+  }
+
+  // Flip perspective if AI proposed to buy/sell cleanly
+  const res = proposeNewAgreement(state, actorId, {
+    partnerId: prop.fromCountryId,
+    type: prop.type,
+    resource: prop.resource,
+    amountPerMonth: prop.amountPerMonth,
+    barterGiveResource: prop.barterTakeResource,
+    barterGiveAmount: prop.barterTakeAmount,
+    barterTakeResource: prop.barterGiveResource,
+    barterTakeAmount: prop.barterGiveAmount,
+    pricePerUnitUsd: prop.pricePerUnitUsd,
+    durationYears: prop.durationYears,
+    riverBasinId: prop.riverBasinId,
+    waterQuotaPct: prop.waterQuotaPct,
+    straitIds: prop.straitIds,
+  });
+  return res;
+}
+
+export function counterAgreementProposal(
+  state: GameState,
+  actorId: string,
+  proposalId: string,
+  counter: { amountPerMonth?: number; pricePerUnitUsd?: number; durationYears?: number }
+): { ok: boolean; msg: string } {
+  if (!state.agreementProposals) state.agreementProposals = [];
+  const idx = state.agreementProposals.findIndex((p) => p.id === proposalId && p.toCountryId === actorId);
+  if (idx === -1) return { ok: false, msg: 'Anlaşma teklifi bulunamadı.' };
+
+  const prop = state.agreementProposals[idx];
+  const sender = state.countries[prop.fromCountryId];
+  if (!sender) {
+    state.agreementProposals.splice(idx, 1);
+    return { ok: false, msg: 'Ülke bulunamadı.' };
+  }
+
+  const baseAmt = prop.amountPerMonth || 20;
+  const newAmt = Math.max(5, Math.min(160, Math.round(counter.amountPerMonth ?? baseAmt)));
+  const basePrice = prop.pricePerUnitUsd || 60;
+  const newPrice = Math.max(10, Math.round(counter.pricePerUnitUsd ?? basePrice));
+  const newYears = Math.max(1, Math.min(10, Math.round(counter.durationYears ?? prop.durationYears)));
+
+  const priceDeltaRatio = Math.abs(newPrice - basePrice) / Math.max(1, basePrice);
+  const amtDeltaRatio = Math.abs(newAmt - baseAmt) / Math.max(1, baseAmt);
+  const rel = sender.relations[actorId]?.score ?? 0;
+
+  state.agreementProposals.splice(idx, 1);
+  if (priceDeltaRatio > (rel > 20 ? 0.35 : 0.22) || amtDeltaRatio > 0.65) {
+    if (sender.relations[actorId]) sender.relations[actorId].score = Math.max(-100, sender.relations[actorId].score - 3);
+    pushAgreementHistory(
+      state,
+      {
+        id: prop.id,
+        type: prop.type,
+        fromCountryId: prop.fromCountryId,
+        toCountryId: prop.toCountryId,
+        createdDay: prop.createdDay,
+        titleTR: `${AGREEMENT_TYPE_LABELS[prop.type]} (${sender.iso2} ↔ ${state.countries[actorId]?.iso2 || actorId})`,
+      },
+      'rejected',
+      `${sender.nameTR} karşı teklifi aşırı bularak geri çevirdi.`
+    );
+    return { ok: false, msg: `${sender.nameTR} karşı teklif şartlarınızı kabul etmedi.` };
+  }
+
+  return proposeNewAgreement(state, actorId, {
+    partnerId: prop.fromCountryId,
+    type: prop.type,
+    resource: prop.resource,
+    amountPerMonth: newAmt,
+    barterGiveResource: prop.barterTakeResource,
+    barterGiveAmount: prop.barterTakeAmount,
+    barterTakeResource: prop.barterGiveResource,
+    barterTakeAmount: prop.barterGiveAmount,
+    pricePerUnitUsd: newPrice,
+    durationYears: newYears,
+    riverBasinId: prop.riverBasinId,
+    waterQuotaPct: prop.waterQuotaPct,
+    straitIds: prop.straitIds,
+  });
+}
+
+export function terminateAgreement(state: GameState, actorId: string, agreementId: string): { ok: boolean; msg: string } {
+  if (!state.agreements) return { ok: false, msg: 'Anlaşma bulunamadı.' };
+  const idx = state.agreements.findIndex(
+    (a) => a.id === agreementId && (a.fromCountryId === actorId || a.toCountryId === actorId)
+  );
+  if (idx === -1) return { ok: false, msg: 'Aktif anlaşma bulunamadı.' };
+
+  const ag = state.agreements[idx];
+  state.agreements.splice(idx, 1);
+
+  const actor = state.countries[actorId];
+  const partnerId = ag.fromCountryId === actorId ? ag.toCountryId : ag.fromCountryId;
+  const partner = state.countries[partnerId];
+
+  if (partner?.relations[actorId]) {
+    partner.relations[actorId].score = Math.max(-100, partner.relations[actorId].score - 10);
+  }
+  if (actor?.economy.tradeProfile) {
+    actor.economy.tradeProfile.tradeReliability = Math.max(10, actor.economy.tradeProfile.tradeReliability - 6);
+  }
+
+  pushAgreementHistory(state, ag, 'terminated', `${actor?.nameTR || actorId} tarafından erken feshedildi.`);
+  state.news.unshift(
+    makeNews(state, actorId, 'diplomacy', `Anlaşma Feshedildi: ${ag.titleTR}`, `${actor?.nameTR || actorId}, ${partner?.nameTR || partnerId} ile olan anlaşmayı tek taraflı sonlandırdı (-10 İlişki, -6 Ticaret Güvenilirliği).`)
+  );
+  return { ok: true, msg: `${ag.titleTR} feshedildi (İlişki -10, Güvenilirlik -6).` };
+}
+
+export function cancelAgreementsOnWarOrEmbargo(
+  state: GameState,
+  countryA: string,
+  countryB: string,
+  reasonLabel = 'Savaş veya ambargo nedeniyle otomatik iptal'
+): void {
+  if (state.agreements) {
+    const kept: TreatyAgreement[] = [];
+    for (const ag of state.agreements) {
+      const matches =
+        (ag.fromCountryId === countryA && ag.toCountryId === countryB) ||
+        (ag.fromCountryId === countryB && ag.toCountryId === countryA);
+      if (matches) {
+        pushAgreementHistory(state, ag, 'cancelled_war', reasonLabel);
+        state.news.unshift(
+          makeNews(state, countryA, 'diplomacy', `Anlaşma İptal Oldu: ${ag.titleTR}`, reasonLabel)
+        );
+      } else {
+        kept.push(ag);
+      }
+    }
+    state.agreements = kept;
+  }
+
+  if (state.agreementProposals) {
+    state.agreementProposals = state.agreementProposals.filter(
+      (p) =>
+        !(
+          (p.fromCountryId === countryA && p.toCountryId === countryB) ||
+          (p.fromCountryId === countryB && p.toCountryId === countryA)
+        )
+    );
+  }
+}
+
+export function generateAiAgreementProposals(state: GameState): void {
+  initializeInternationalTrade(state);
+  const player = state.countries[state.playerCountryId];
+  if (!player) return;
+
+  if (!state.agreementProposals) state.agreementProposals = [];
+  state.agreementProposals = state.agreementProposals.filter((p) => {
+    if (p.expiresDay <= state.day) return false;
+    const rel = player.relations[p.fromCountryId];
+    if (rel?.atWar || rel?.embargo) return false;
+    return Boolean(state.countries[p.fromCountryId]);
+  });
+
+  if (state.agreementProposals.length >= 4) return;
+
+  const candidates = Object.values(state.countries).filter((c) => {
+    if (c.isPlayer || c.isExileMode || c.id.startsWith('REB_')) return false;
+    const rel = c.relations[player.id];
+    if (rel?.atWar || rel?.embargo) return false;
+    if ((rel?.score ?? 0) < -5) return false;
+    if (state.agreementProposals?.some((p) => p.fromCountryId === c.id)) return false;
+    return c.globalRank <= 75;
+  });
+
+  if (candidates.length === 0 || Math.random() > 0.35) return;
+  const sender = candidates[Math.floor(Math.random() * candidates.length)];
+
+  const types: AgreementType[] = ['trade_import', 'trade_export', 'barter', 'free_trade', 'energy', 'transit_rights'];
+  const pickedType = types[Math.floor(Math.random() * types.length)];
+  const resources: Array<Exclude<ResourceType, 'industry'>> = ['oil', 'food', 'iron', 'coal', 'gold', 'timber'];
+  const res = resources[Math.floor(Math.random() * resources.length)];
+  const amt = Math.round(15 + Math.random() * 25);
+  const unitUsd = getAgreementResourcePriceUsd(state, res);
+
+  const proposal: AgreementProposal = {
+    id: `APROP_${sender.id}_${player.id}_${state.day}_${Math.floor(Math.random() * 999)}`,
+    fromCountryId: sender.id,
+    toCountryId: player.id,
+    type: pickedType,
+    resource: res,
+    amountPerMonth: amt,
+    barterGiveResource: res,
+    barterGiveAmount: amt,
+    barterTakeResource: res === 'food' ? 'oil' : 'food',
+    barterTakeAmount: Math.max(8, Math.round(amt * 0.85)),
+    pricePerUnitUsd: unitUsd,
+    durationYears: pickedType === 'energy' || pickedType === 'free_trade' ? 5 : 3,
+    createdDay: state.day,
+    expiresDay: state.day + 60,
+    reasonTR: `${sender.nameTR}, ikili ticaret hacmini büyütmek ve stratejik tedarik güvenliği kurmak istiyor.`,
+    status: 'pending',
+  };
+
+  state.agreementProposals.unshift(proposal);
+}
+
+export function processAgreementsMonthly(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  initializeInternationalTrade(state);
+  if (!state.agreements) state.agreements = [];
+
+  const kept: TreatyAgreement[] = [];
+
+  for (const ag of state.agreements) {
+    const actorA = state.countries[ag.fromCountryId];
+    const actorB = state.countries[ag.toCountryId];
+    if (!actorA || !actorB) {
+      pushAgreementHistory(state, ag, 'expired', 'Taraflardan biri artık mevcut değil.');
+      continue;
+    }
+
+    // Automatic cancellation on war or embargo
+    const relAB = actorA.relations[actorB.id];
+    const relBA = actorB.relations[actorA.id];
+    if (relAB?.atWar || relBA?.atWar || relAB?.embargo || relBA?.embargo) {
+      pushAgreementHistory(state, ag, 'cancelled_war', 'Savaş veya ambargo nedeniyle otomatik iptal edildi.');
+      news.push(makeNews(state, actorA.id, 'diplomacy', `Anlaşma Sona Erdi: ${ag.titleTR}`, `${actorA.nameTR} ile ${actorB.nameTR} arasındaki savaş/ambargo sebebiyle anlaşma iptal edildi.`));
+      continue;
+    }
+
+    if (ag.status === 'active') {
+      if ((ag.type === 'trade_import' || ag.type === 'trade_export' || ag.type === 'energy') && ag.resource && ag.amountPerMonth) {
+        // For trade_import: actorA is buyer importing from actorB (seller)
+        // For trade_export / energy: actorA is seller exporting to actorB (buyer)
+        const seller = ag.type === 'trade_import' ? actorB : actorA;
+        const buyer = ag.type === 'trade_import' ? actorA : actorB;
+        const resKey = ag.resource;
+        const avail = seller.economy.resources[resKey] || 0;
+        const delivered = Math.min(avail, ag.amountPerMonth);
+        if (delivered > 0) {
+          seller.economy.resources[resKey] = Math.max(0, seller.economy.resources[resKey] - delivered);
+          buyer.economy.resources[resKey] = (buyer.economy.resources[resKey] || 0) + delivered;
+
+          const unitUsd = ag.pricingMode === 'floating' ? getAgreementResourcePriceUsd(state, resKey) : (ag.pricePerUnitUsd || getAgreementResourcePriceUsd(state, resKey));
+          const usdTotal = delivered * unitUsd;
+          const buyerCost = convertUsdToCountryTreasury(usdTotal, buyer);
+          const sellerGain = convertUsdToCountryTreasury(usdTotal, seller);
+
+          buyer.economy.treasury = Math.max(0, buyer.economy.treasury - buyerCost);
+          seller.economy.treasury += sellerGain;
+          if (buyer.economy.tradeProfile) buyer.economy.tradeProfile.totalImportsUsd += Math.round(usdTotal);
+          if (seller.economy.tradeProfile) seller.economy.tradeProfile.totalExportsUsd += Math.round(usdTotal);
+        }
+      } else if (ag.type === 'barter' && ag.barterGiveResource && ag.barterTakeResource) {
+        const giveAmt = Math.min(actorA.economy.resources[ag.barterGiveResource] || 0, ag.barterGiveAmount || 10);
+        const takeAmt = Math.min(actorB.economy.resources[ag.barterTakeResource] || 0, ag.barterTakeAmount || 10);
+        if (giveAmt > 0 && takeAmt > 0) {
+          actorA.economy.resources[ag.barterGiveResource] -= giveAmt;
+          actorB.economy.resources[ag.barterGiveResource] = (actorB.economy.resources[ag.barterGiveResource] || 0) + giveAmt;
+          actorB.economy.resources[ag.barterTakeResource] -= takeAmt;
+          actorA.economy.resources[ag.barterTakeResource] = (actorA.economy.resources[ag.barterTakeResource] || 0) + takeAmt;
+        }
+      } else if (ag.type === 'free_trade') {
+        const boostA = convertUsdToCountryTreasury(240, actorA);
+        const boostB = convertUsdToCountryTreasury(240, actorB);
+        actorA.economy.treasury += boostA;
+        actorB.economy.treasury += boostB;
+      } else if (ag.type === 'transit_rights') {
+        const feeUsd = 180;
+        actorB.economy.treasury += convertUsdToCountryTreasury(feeUsd, actorB);
+      } else if (ag.type === 'military_base') {
+        const rentUsd = ag.militaryBaseMonthlyUsd || 650;
+        const payA = convertUsdToCountryTreasury(rentUsd, actorA);
+        if (actorA.economy.treasury >= payA) {
+          actorA.economy.treasury -= payA;
+          actorB.economy.treasury += convertUsdToCountryTreasury(rentUsd, actorB);
+        }
+      }
+    }
+
+    ag.remainingMonths = Math.max(0, ag.remainingMonths - 1);
+    if (ag.remainingMonths <= 0 || ag.expiresDay <= state.day + 1) {
+      pushAgreementHistory(state, ag, 'expired', 'Sözleşme süresi başarıyla tamamlandı.');
+      news.push(makeNews(state, actorA.id, 'economy', `Anlaşma Süresi Doldu: ${ag.titleTR}`, `${ag.detailsTR} vadesini tamamladı.`));
+    } else {
+      kept.push(ag);
+    }
+  }
+
+  state.agreements = kept;
+  return news;
+}
+

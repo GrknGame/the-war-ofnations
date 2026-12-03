@@ -47,27 +47,40 @@ import {
   LawCategoryId,
   MapMode,
   MinisterRole,
+  ScientistSpecialty,
   UnitType,
-  WeaponCategory,
 } from '../types/game';
 import { PortraitAvatar } from './PortraitAvatar';
 import { TradeCenterPanel } from './TradeCenterPanel';
-import { formatGameDate } from '../engine/dynasty';
+import { AgreementsPanel } from './AgreementsPanel';
+import { formatGameDate, getCurrentYear } from '../engine/dynasty';
 import {
-  cancelTradeContract,
   computeMonthlyBudget,
   constructBuilding,
-  createTradeContract,
   divertPersonalResource,
   generateAdvisorReport,
-  getBarterSuggestedAmount,
   getPersonalDiversionCaps,
   injectPersonalResourceToState,
   printUnbackedMoney,
   repayDebt,
   takeLoan,
-  TradableResource,
 } from '../engine/economy';
+import {
+  assignScientistToTech,
+  buyForeignTechOrLicense,
+  computeMonthlyApOutput,
+  ensureCountryResearchSystem,
+  getDynamicTechCost,
+  getVisibleTechCatalog,
+  hireScientist,
+  produceTechEquipment,
+  runPrototypeTest,
+  runTechEspionage,
+  setResearchSecrecy,
+  startAdvancedTechResearch,
+  updateResearchBudgetMix,
+  upgradeResearchInstitution,
+} from '../engine/researchAdvanced';
 import {
   appointGeneralFromPool,
   assignFactionLeader,
@@ -102,6 +115,7 @@ import {
   UNIT_COSTS,
   airStrikeProvince,
   assignAirTransportToArmy,
+  destroyBridge,
   formatWarDuration,
   getAirStrikeRangeStatus,
   getCountryNavalTransportCapacity,
@@ -112,11 +126,10 @@ import {
   mergeArmiesInProvince,
   mergeSelectedArmies,
   orderArmyMove,
+  rebuildBridge,
   recruitUnit,
   sendArmiesToFrontline,
   setMobilization,
-  setStraitsToll,
-  toggleDamCutoff,
 } from '../engine/military';
 import {
   attemptForeignCoup,
@@ -136,7 +149,26 @@ import {
 } from '../engine/relations';
 import { haveSecretAffair, launchIntriguePlot } from '../engine/intrigue';
 import { arrangeMarriage, haveChild } from '../engine/dynasty';
-import { BUILDINGS, CIVILIZATIONS, GOVERNMENTS, RELIGIONS, RESEARCH_TREE } from '../data/factionsAndLore';
+import {
+  BUILDINGS,
+  GOVERNMENTS,
+  MAX_BUILDING_LEVEL,
+  RELIGIONS,
+  canConstructBuildingInProvince,
+  getBuildingUpgradeCost,
+} from '../data/factionsAndLore';
+import {
+  PEOPLES_CATALOG,
+  getPeopleById,
+  isAlternateHistoryPeople,
+} from '../data/peoplesCatalog';
+import {
+  INSTITUTION_DEFS,
+  SCENARIO_TECH_CATALOG,
+  SCIENTIST_SPECIALTY_LABELS,
+  TIER_META,
+  TRL_LABELS,
+} from '../data/techCatalog';
 import {
   buyCompanyShares,
   changeCompanyOwnership,
@@ -147,14 +179,25 @@ import {
   toggleForeignInvestmentPolicy,
 } from '../engine/industrialEconomy';
 import {
-  createArmsExportContract,
   createWarPlan,
   deleteWarPlan,
-  designCustomWeapon,
+  getUnlockedWeaponSystemsForCountry,
+  produceWeaponStock,
+  respondArmsOffer,
   toggleArmsEmbargo,
   toggleVeteranPension,
   toggleWarPlanActive,
+  triggerDebugArmsOffer,
 } from '../engine/warfareAdvanced';
+import {
+  STRATEGIC_STRAITS,
+  airstrikeDam,
+  canControl,
+  covertSabotageDam,
+  setDamFlowAction,
+  setStraitPolicyAction,
+  toggleStraitNavalBlockade,
+} from '../engine/waterControl';
 import {
   depositDisasterFund,
   fundDisasterRelief,
@@ -215,9 +258,14 @@ const RESOURCE_INFO_TR: Record<string, string> = {
 
 const STRAIT_LABELS_TR: Record<string, string> = {
   bosphorus: 'Türk Boğazları',
+  istanbul_canakkale: 'İstanbul ve Çanakkale Boğazları',
   gibraltar: 'Cebelitarık Boğazı',
   suez: 'Süveyş Kanalı',
   panama: 'Panama Kanalı',
+  hormuz: 'Hürmüz Boğazı',
+  malacca: 'Malakka Boğazı',
+  bab_el_mandeb: 'Babülmendep Boğazı',
+  danish_straits: 'Danimarka Boğazları',
 };
 
 export type HudTab =
@@ -393,18 +441,17 @@ export const GameHUD: React.FC<Props> = ({
 
   // Local UI form controls
   const [targetCountryId, setTargetCountryId] = useState('USA');
-  const [tradeDirection, setTradeDirection] = useState<'import' | 'export'>('import');
-  const [tradeRes, setTradeRes] = useState<TradableResource>('oil');
-  const [tradeQty, setTradeQty] = useState(20);
-  const [tradeYears, setTradeYears] = useState(2);
-  const [tradeBarter, setTradeBarter] = useState(false);
-  const [tradeBarterRes, setTradeBarterRes] = useState<TradableResource>('food');
-  const [tradeBlackMarket, setTradeBlackMarket] = useState(false);
   const [politicsSubTab, setPoliticsSubTab] = useState<'general' | 'classes' | 'parliament' | 'cabinet' | 'secrets' | 'crises'>('general');
   const [econSubTab, setEconSubTab] = useState<'budget' | 'chains' | 'logistics' | 'market'>('budget');
   const [showTradeCenter, setShowTradeCenter] = useState(false);
+  const [showAgreementsPanel, setShowAgreementsPanel] = useState(false);
   const [milSubTab, setMilSubTab] = useState<'forces' | 'plans' | 'arms' | 'veterans'>('forces');
   const [dipSubTab, setDipSubTab] = useState<'bilateral' | 'council' | 'memory'>('bilateral');
+  const [rdSubTab, setRdSubTab] = useState<'projects' | 'institutions' | 'budget' | 'intl'>('projects');
+  const [hireSpec, setHireSpec] = useState<ScientistSpecialty>('mechanical');
+  const [poachCountryId, setPoachCountryId] = useState('');
+  const [intlPartnerId, setIntlPartnerId] = useState('USA');
+  const [intlTechId, setIntlTechId] = useState('');
   const [newCompName, setNewCompName] = useState('');
   const [newCompSector, setNewCompSector] = useState<CompanySector>('tech');
   const [newCompOwner, setNewCompOwner] = useState<CompanyOwnership>('state');
@@ -415,10 +462,10 @@ export const GameHUD: React.FC<Props> = ({
   const [planSecondaryProvId, setPlanSecondaryProvId] = useState<number | ''>('');
   const [planDefenseProvId, setPlanDefenseProvId] = useState<number | ''>('');
   const [planGeneralId, setPlanGeneralId] = useState('');
-  const [weaponName, setWeaponName] = useState('');
-  const [weaponCat, setWeaponCat] = useState<WeaponCategory>('tank');
-  const [weaponQuality, setWeaponQuality] = useState<'budget' | 'balanced' | 'elite'>('balanced');
-  const [armsBuyerId, setArmsBuyerId] = useState('');
+  const [armsEmbargoTargetId, setArmsEmbargoTargetId] = useState('RUS');
+  const [armsCounterId, setArmsCounterId] = useState<string | null>(null);
+  const [armsCounterQty, setArmsCounterQty] = useState<number>(20);
+  const [armsCounterUsd, setArmsCounterUsd] = useState<number>(15000);
   const [testamentNote, setTestamentNote] = useState('');
   const [testamentSuccessorId, setTestamentSuccessorId] = useState('');
   const [studyAbroadCid, setStudyAbroadCid] = useState('USA');
@@ -990,7 +1037,7 @@ export const GameHUD: React.FC<Props> = ({
                     {(['military', 'welfare', 'research', 'intel', 'media'] as const).map((sk) => (
                       <div key={sk}>
                         <div className="flex justify-between text-[11px] text-slate-400">
-                          <span>{sk === 'military' ? 'Savunma' : sk === 'welfare' ? 'Halk Refahı' : sk === 'research' ? 'Bilim & Ar-Ge' : sk === 'intel' ? 'İstihbarat' : 'Medya'}</span>
+                          <span>{sk === 'military' ? 'Savunma' : sk === 'welfare' ? 'Halk Refahı' : sk === 'research' ? 'Bilim & Ar-Ge' : sk === 'intel' ? 'İstihbarat' : 'Medya İletişim'}</span>
                           <span className="font-mono-num">%{playerC.economy.spending[sk]}</span>
                         </div>
                         <input
@@ -1018,209 +1065,22 @@ export const GameHUD: React.FC<Props> = ({
                     </button>
                   </div>
 
-                  {/* Upgraded Trade, Barter & Black Market Contracts */}
-                  {(() => {
-                    const tradeOptions: TradableResource[] = [
-                      'oil',
-                      'food',
-                      'gold',
-                      'silver',
-                      'iron',
-                      'coal',
-                      'timber',
-                      'uranium',
-                      'lithium',
-                    ];
-                    const suggestedBarter = getBarterSuggestedAmount(state, tradeRes, tradeQty, tradeBarterRes);
-                    const myContracts = state.contracts.filter(
-                      (ct) => ct.fromCountryId === playerC.id || ct.toCountryId === playerC.id
-                    );
-                    const fromCid = tradeDirection === 'import' ? targetCountryId : playerC.id;
-                    const toCid = tradeDirection === 'import' ? playerC.id : targetCountryId;
-                    return (
-                      <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-200">Ticaret / Takas / Karaborsa</span>
-                          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-0.5 rounded border border-slate-800 text-[10px]">
-                            <button
-                              type="button"
-                              onClick={() => setTradeDirection('import')}
-                              className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap shrink-0 ${
-                                tradeDirection === 'import' ? 'bg-emerald-600 text-white' : 'text-slate-400'
-                              }`}
-                            >
-                              İthalat Al
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTradeDirection('export')}
-                              className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap shrink-0 ${
-                                tradeDirection === 'export' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
-                              }`}
-                            >
-                              İhracat Sat
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                          <select
-                            value={targetCountryId}
-                            onChange={(e) => setTargetCountryId(e.target.value)}
-                            className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
-                          >
-                            {filteredDipCountries.slice(0, 60).map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.nameTR}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={tradeRes}
-                            onChange={(e) => setTradeRes(e.target.value as TradableResource)}
-                            className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
-                          >
-                            {tradeOptions.map((r) => (
-                              <option key={r} value={r}>
-                                {RESOURCE_INFO_TR[r] || r.toUpperCase()}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                          <select
-                            value={tradeQty}
-                            onChange={(e) => setTradeQty(Number(e.target.value))}
-                            className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
-                          >
-                            {[10, 20, 40, 60, 100].map((q) => (
-                              <option key={q} value={q}>
-                                {q} Birim / Ay
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={tradeYears}
-                            onChange={(e) => setTradeYears(Number(e.target.value))}
-                            className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
-                          >
-                            {[1, 2, 5].map((yr) => (
-                              <option key={yr} value={yr}>
-                                {yr} Yıllık Sözleşme
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                          <label className="flex items-center gap-1 text-slate-300">
-                            <input type="checkbox" checked={tradeBarter} onChange={(e) => setTradeBarter(e.target.checked)} />
-                            Mal Takası
-                          </label>
-                          <label className="flex items-center gap-1 text-rose-300">
-                            <input
-                              type="checkbox"
-                              checked={tradeBlackMarket}
-                              onChange={(e) => setTradeBlackMarket(e.target.checked)}
-                            />
-                            Karaborsa (Baskın Riski)
-                          </label>
-                        </div>
-
-                        {tradeBarter && (
-                          <div className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-[10px]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">Takas Karşılığı Kaynak:</span>
-                              <select
-                                value={tradeBarterRes}
-                                onChange={(e) => setTradeBarterRes(e.target.value as TradableResource)}
-                                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-slate-100"
-                              >
-                                {tradeOptions
-                                  .filter((r) => r !== tradeRes)
-                                  .map((r) => (
-                                    <option key={r} value={r}>
-                                      {RESOURCE_INFO_TR[r] || r.toUpperCase()}
-                                    </option>
-                                  ))}
-                              </select>
-                            </div>
-                            <div className="text-amber-300 font-mono-num">
-                              Adil Kur: {tradeQty} {RESOURCE_INFO_TR[tradeRes]} ↔ {suggestedBarter} {RESOURCE_INFO_TR[tradeBarterRes]}/ay
-                            </div>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            mutate(
-                              (d) =>
-                                createTradeContract(
-                                  d,
-                                  fromCid,
-                                  toCid,
-                                  tradeRes,
-                                  tradeQty,
-                                  tradeYears,
-                                  tradeBarter,
-                                  tradeBarterRes,
-                                  suggestedBarter,
-                                  tradeBlackMarket
-                                ).msg
-                            )
-                          }
-                          className="w-full py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]"
-                        >
-                          {tradeDirection === 'import' ? 'İthalat Sözleşmesi İmzala' : 'İhracat Sözleşmesi İmzala'}
-                        </button>
-
-                        {myContracts.length > 0 && (
-                          <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                            <div className="text-[10px] font-semibold text-slate-400">
-                              Aktif Sözleşmeler ({myContracts.length})
-                            </div>
-                            <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
-                              {myContracts.map((ct) => {
-                                const isImp = ct.toCountryId === playerC.id;
-                                const partnerId = isImp ? ct.fromCountryId : ct.toCountryId;
-                                const partnerName = state.countries[partnerId]?.nameTR || partnerId;
-                                const remDays = Math.max(0, ct.expiresDay - state.day);
-                                return (
-                                  <div
-                                    key={ct.id}
-                                    className="px-2 py-1.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-[10px]"
-                                  >
-                                    <div className="min-w-0">
-                                      <div className="text-slate-200 truncate font-medium">
-                                        {isImp ? 'İthalat' : 'İhracat'} · {partnerName}
-                                        {ct.isBlackMarket ? ' · Karaborsa' : ''}
-                                      </div>
-                                      <div className="text-slate-400 font-mono-num truncate">
-                                        {ct.amountPerMonth} {RESOURCE_INFO_TR[ct.resource] || ct.resource}/ay ·{' '}
-                                        {ct.barterResource
-                                          ? `Takas: ${ct.barterAmount} ${RESOURCE_INFO_TR[ct.barterResource]}`
-                                          : `$${ct.pricePerUnitUsd}/br`}{' '}
-                                        · {remDays}g
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => mutate((d) => cancelTradeContract(d, playerC.id, ct.id).msg)}
-                                      className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 whitespace-nowrap shrink-0"
-                                    >
-                                      Feshet
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
+                  {/* Shortcut to dedicated Agreements Menu */}
+                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-slate-200">Uluslararası Ticaret, Takas & Anlaşmalar</div>
+                      <div className="text-[10px] text-slate-400">
+                        İthalat, ihracat, mal takası, su ve transit anlaşmaları Anlaşmalar panelinde yönetilir.
                       </div>
-                    );
-                  })()}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAgreementsPanel(true)}
+                      className="px-2.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] whitespace-nowrap shrink-0"
+                    >
+                      Anlaşmalar'a Git
+                    </button>
+                  </div>
                     </div>
                   )}
 
@@ -1570,7 +1430,7 @@ export const GameHUD: React.FC<Props> = ({
                       [
                         ['general', 'Örgüt & Parti'],
                         ['classes', 'Sınıflar'],
-                        ['parliament', 'Parlamento'],
+                        ['parliament', 'Meclis'],
                         ['cabinet', 'Kabine'],
                         ['secrets', 'Sırlar'],
                         ['crises', 'Afet & Göç'],
@@ -1910,13 +1770,13 @@ export const GameHUD: React.FC<Props> = ({
                                 <option value="female">Kadın</option>
                               </select>
                               <select
-                                value={newFacCivId || targetFacC.civilizationId}
+                                value={newFacCivId || targetFacC.peopleId || targetFacC.civilizationId}
                                 onChange={(e) => setNewFacCivId(e.target.value)}
                                 className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-200"
                               >
-                                {CIVILIZATIONS.map((cv) => (
-                                  <option key={cv.id} value={cv.id}>
-                                    {cv.nameTR}
+                                {PEOPLES_CATALOG.map((pp) => (
+                                  <option key={pp.id} value={pp.id}>
+                                    {pp.nameTR}
                                   </option>
                                 ))}
                               </select>
@@ -1989,7 +1849,7 @@ export const GameHUD: React.FC<Props> = ({
                     })()}
 
                     {playerC.factions.map((f) => {
-                      const facCiv = CIVILIZATIONS.find((x) => x.id === (f.civilizationId || playerC.civilizationId));
+                      const facCiv = getPeopleById(f.civilizationId || playerC.peopleId || playerC.civilizationId);
                       const facRel = RELIGIONS.find((x) => x.id === (f.religionId || playerC.religionId));
                       const isReassignOpen = reassignFacId === f.id;
                       return (
@@ -2118,13 +1978,13 @@ export const GameHUD: React.FC<Props> = ({
                                       <option value="female">Kadın</option>
                                     </select>
                                     <select
-                                      value={reassignCivId || playerC.civilizationId}
+                                      value={reassignCivId || playerC.peopleId || playerC.civilizationId}
                                       onChange={(e) => setReassignCivId(e.target.value)}
                                       className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-200"
                                     >
-                                      {CIVILIZATIONS.map((cv) => (
-                                        <option key={cv.id} value={cv.id}>
-                                          {cv.nameTR}
+                                      {PEOPLES_CATALOG.map((pp) => (
+                                        <option key={pp.id} value={pp.id}>
+                                          {pp.nameTR}
                                         </option>
                                       ))}
                                     </select>
@@ -2396,10 +2256,10 @@ export const GameHUD: React.FC<Props> = ({
                         {!parl ? (
                           <button
                             type="button"
-                            onClick={() => mutate((d) => { initializeGovernanceForCountry(d, d.countries[playerC.id]); return 'Parlamento ve yasa sistemi başlatıldı.'; })}
+                            onClick={() => mutate((d) => { initializeGovernanceForCountry(d, d.countries[playerC.id]); return 'Meclis ve yasa sistemi başlatıldı.'; })}
                             className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold text-xs"
                           >
-                            Parlamentoyu Başlat
+                            Meclisi Başlat
                           </button>
                         ) : (
                           <>
@@ -2515,9 +2375,10 @@ export const GameHUD: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Sub-Tab 4: Cabinet Minister Rivalry */}
+                  {/* Sub-Tab 4: Cabinet Minister Rivalry & Full Real Ministry Roster */}
                   {politicsSubTab === 'cabinet' && (() => {
                     const minsList = playerC.ministers ? Object.values(playerC.ministers) : [];
+                    const fullRoster = playerC.fullCabinetMembers || [];
                     return (
                       <div className="space-y-2">
                         <div className="text-[11px] text-slate-400">
@@ -2532,69 +2393,91 @@ export const GameHUD: React.FC<Props> = ({
                             Kabineyi Kur
                           </button>
                         ) : (
-                          minsList.map((m) => {
-                            const meta = MINISTER_ROLE_META[m.role as MinisterRole];
-                            const rivalMeta = m.rivalRole ? MINISTER_ROLE_META[m.rivalRole as MinisterRole] : null;
-                            const isDiscredited = (m.discreditedUntilDay || 0) > state.day;
-                            return (
-                              <div key={m.role} className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="text-[11px] font-semibold text-slate-100 truncate">
-                                      {m.name} <span className="text-amber-400 font-normal">· {meta?.titleTR}</span>
-                                    </div>
-                                    <div className="text-[10px] text-slate-400 font-mono-num">
-                                      Yetkinlik {m.skill} · Sadakat %{Math.round(m.loyalty)} · İhtiras %{Math.round(m.ambition)} · Güç %{Math.round(m.influence)}
-                                    </div>
-                                    <div className="text-[10px] text-slate-400">
-                                      {rivalMeta ? `Rakip: ${rivalMeta.titleTR}` : 'Rakip Yok'}
-                                      {m.alliedRoles.length > 0
-                                        ? ` · İttifak: ${m.alliedRoles.map((ar) => MINISTER_ROLE_META[ar as MinisterRole]?.titleTR).join(', ')}`
-                                        : ''}
-                                      {isDiscredited ? ' · İtibar Kaybı Aktif' : ''}
+                          <>
+                            {minsList.map((m) => {
+                              const meta = MINISTER_ROLE_META[m.role as MinisterRole];
+                              const rivalMeta = m.rivalRole ? MINISTER_ROLE_META[m.rivalRole as MinisterRole] : null;
+                              const isDiscredited = (m.discreditedUntilDay || 0) > state.day;
+                              return (
+                                <div key={m.role} className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="text-[11px] font-semibold text-slate-100 truncate">
+                                        {m.name} <span className="text-amber-400 font-normal">· {meta?.titleTR}</span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 font-mono-num">
+                                        Yetkinlik {m.skill} · Sadakat %{Math.round(m.loyalty)} · İhtiras %{Math.round(m.ambition)} · Güç %{Math.round(m.influence)}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">
+                                        {rivalMeta ? `Rakip: ${rivalMeta.titleTR}` : 'Rakip Yok'}
+                                        {m.alliedRoles.length > 0
+                                          ? ` · İttifak: ${m.alliedRoles.map((ar) => MINISTER_ROLE_META[ar as MinisterRole]?.titleTR).join(', ')}`
+                                          : ''}
+                                        {isDiscredited ? ' · İtibar Kaybı Aktif' : ''}
+                                      </div>
                                     </div>
                                   </div>
+                                  <div className="grid grid-cols-5 gap-1 text-[10px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'mediate').msg)}
+                                      className="py-1 px-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
+                                    >
+                                      Uzlaştır
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'back').msg)}
+                                      className="py-1 px-1 rounded bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 whitespace-nowrap shrink-0"
+                                    >
+                                      Destekle
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'ally').msg)}
+                                      className="py-1 px-1 rounded bg-sky-900/50 hover:bg-sky-800 text-sky-200 whitespace-nowrap shrink-0"
+                                    >
+                                      İttifak
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'discredit').msg)}
+                                      className="py-1 px-1 rounded bg-amber-900/50 hover:bg-amber-800 text-amber-200 whitespace-nowrap shrink-0"
+                                    >
+                                      Yıprat
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'dismiss').msg)}
+                                      className="py-1 px-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-200 whitespace-nowrap shrink-0"
+                                    >
+                                      Azlet
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="grid grid-cols-5 gap-1 text-[10px]">
-                                  <button
-                                    type="button"
-                                    onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'mediate').msg)}
-                                    className="py-1 px-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
-                                  >
-                                    Uzlaştır
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'back').msg)}
-                                    className="py-1 px-1 rounded bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 whitespace-nowrap shrink-0"
-                                  >
-                                    Destekle
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'ally').msg)}
-                                    className="py-1 px-1 rounded bg-sky-900/50 hover:bg-sky-800 text-sky-200 whitespace-nowrap shrink-0"
-                                  >
-                                    İttifak
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'discredit').msg)}
-                                    className="py-1 px-1 rounded bg-amber-900/50 hover:bg-amber-800 text-amber-200 whitespace-nowrap shrink-0"
-                                  >
-                                    Yıprat
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => mutate((d) => performMinisterAction(d, playerC.id, m.role, 'dismiss').msg)}
-                                    className="py-1 px-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-200 whitespace-nowrap shrink-0"
-                                  >
-                                    Azlet
-                                  </button>
+                              );
+                            })}
+
+                            {fullRoster.length > 0 && (
+                              <div className="p-2.5 rounded bg-slate-900/90 border border-slate-800 space-y-1.5">
+                                <div className="text-[11px] font-semibold text-amber-300 flex items-center justify-between">
+                                  <span>Kabine Tam Listesi (Bakanlıklar)</span>
+                                  <span className="font-mono-num text-slate-400">{fullRoster.length} Makam</span>
+                                </div>
+                                <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+                                  {fullRoster.map((cm, idx) => (
+                                    <div key={`${cm.ministryTR}_${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-950 border border-slate-800/80 text-[10px]">
+                                      <div className="min-w-0">
+                                        <div className="text-slate-100 font-semibold truncate">{cm.name}</div>
+                                        <div className="text-slate-400 truncate">{cm.ministryTR}</div>
+                                      </div>
+                                      <span className="font-mono-num text-amber-400 shrink-0">Yet. {cm.skill}</span>
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
-                            );
-                          })
+                            )}
+                          </>
                         )}
                       </div>
                     );
@@ -2789,7 +2672,7 @@ export const GameHUD: React.FC<Props> = ({
                       [
                         ['forces', 'Kuvvetler'],
                         ['plans', 'Savaş Planı'],
-                        ['arms', 'Silah Üret'],
+                        ['arms', 'Silah & İhracat'],
                         ['veterans', 'Gaziler'],
                       ] as const
                     ).map(([id, lbl]) => (
@@ -3397,114 +3280,252 @@ export const GameHUD: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Military Sub-Tab 3: Defense Industry, Custom Weapons & Arms Export */}
+                  {/* Military Sub-Tab 3: Demand-Driven Arms Export & Defense Stock */}
                   {milSubTab === 'arms' && (() => {
-                    const designs = playerC.weaponDesigns || [];
-                    const buyerId = armsBuyerId || targetC?.id || foreignTargetCountries[0]?.id || 'USA';
+                    const designs = getUnlockedWeaponSystemsForCountry(playerC);
+                    const embargoTargetId = armsEmbargoTargetId || targetC?.id || foreignTargetCountries[0]?.id || 'USA';
                     const contracts = (state.armsContracts || []).filter(
                       (c) => c.sellerId === playerC.id || c.buyerId === playerC.id
                     );
-                    const catLabel: Record<WeaponCategory, string> = {
-                      tank: 'Ana Muharebe Tankı',
-                      fighter: 'Savaş Uçağı / SİHA',
-                      warship: 'Savaş Gemisi',
-                      rifle: 'Piyade Tüfeği',
-                      missile: 'Stratejik Füze',
-                    };
+                    const incomingOffers = (state.incomingArmsOffers || []).filter(
+                      (o) => o.sellerCountryId === playerC.id && o.expiresDay >= state.day
+                    );
                     return (
                       <div className="space-y-2.5">
                         <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[11px]">
-                          <div className="font-semibold text-amber-300">Yerli Silah & Savunma Tasarımı</div>
-                          <input
-                            value={weaponName}
-                            onChange={(e) => setWeaponName(e.target.value)}
-                            placeholder="Proje adı (örn: Altay-II, Kaan-X)"
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
-                          />
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <select
-                              value={weaponCat}
-                              onChange={(e) => setWeaponCat(e.target.value as WeaponCategory)}
-                              className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
-                            >
-                              {Object.entries(catLabel).map(([k, v]) => (
-                                <option key={k} value={k}>{v}</option>
-                              ))}
-                            </select>
-                            <select
-                              value={weaponQuality}
-                              onChange={(e) => setWeaponQuality(e.target.value as 'budget' | 'balanced' | 'elite')}
-                              className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
-                            >
-                              <option value="budget">Ekonomik (2.800)</option>
-                              <option value="balanced">Dengeli (4.800)</option>
-                              <option value="elite">Elit Ar-Ge (7.500)</option>
-                            </select>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              mutate((d) => {
-                                const res = designCustomWeapon(d, playerC.id, weaponCat, weaponName, weaponQuality);
-                                if (res.ok) setWeaponName('');
-                                return res.msg;
-                              })
-                            }
-                            className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0"
-                          >
-                            Silah Modeli Geliştir
-                          </button>
-                        </div>
-
-                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-sky-300">İhracat Alıcısı & Ambargo</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-amber-300">Savunma Sanayisi & Stok Yönetimi</span>
                             <button
                               type="button"
-                              onClick={() => mutate((d) => toggleArmsEmbargo(d, playerC.id, buyerId).msg)}
-                              className="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-500/40 text-rose-200 whitespace-nowrap shrink-0"
+                              onClick={() => onSetTab('research')}
+                              className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
                             >
-                              {playerC.armsEmbargoes?.includes(buyerId) ? 'Ambargoyu Kaldır' : 'Silah Ambargosu Koy'}
+                              Bilim & Silah Ağacı
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                            <span>
+                              Teknoloji Sızıntı Riski: <b className="text-amber-300 font-mono-num">%{Math.round(playerC.techLeakRisk || 0)}</b> · Lisans Geliri: <b className="text-emerald-300 font-mono-num">+{(playerC.licensedRoyaltiesMonthly || 0).toLocaleString('tr-TR')} USD/ay</b>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => triggerDebugArmsOffer(d, playerC.id).msg)}
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold whitespace-nowrap shrink-0"
+                            >
+                              Test Silah Talebi Üret
+                            </button>
+                          </div>
+
+                          {designs.length === 0 ? (
+                            <div className="text-[10px] text-slate-400">
+                              Henüz araştırma ağacından açılmış silah sistemi yok. Bilim sekmesinden silah teknolojilerini araştırın.
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                              {designs.map((w) => {
+                                const stock = playerC.weaponInventory?.[w.id] ?? 0;
+                                return (
+                                  <div key={w.id} className="p-2 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-[10px]">
+                                    <div className="min-w-0">
+                                      <div className="text-slate-100 font-semibold truncate">{w.name}</div>
+                                      <div className="text-slate-400 font-mono-num">
+                                        Stok: <b className={stock < 10 ? 'text-amber-300' : 'text-emerald-400'}>{stock}</b> · Kalite {w.quality} · +%{w.powerBonusPct}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => produceWeaponStock(d, playerC.id, w.id, 10).msg)}
+                                      className="px-2 py-1 rounded bg-emerald-800/60 hover:bg-emerald-700 text-emerald-100 font-semibold whitespace-nowrap shrink-0"
+                                    >
+                                      +10 Üret
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Gelen Silah Talepleri */}
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-emerald-300">Gelen Silah Talepleri ({incomingOffers.length})</span>
+                            <span className="text-[10px] text-slate-400">Talep odaklı ihracat</span>
+                          </div>
+
+                          {incomingOffers.length === 0 ? (
+                            <div className="p-3 rounded bg-slate-950 border border-slate-800 text-center space-y-1">
+                              <div className="text-slate-200 font-semibold">Şu an teklif yok</div>
+                              <div className="text-slate-500">
+                                Savaş, gerilim veya modernizasyon yaşayan ülkeler envanterinize ve ambargo durumunuza göre resmi silah talebi gönderir.
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {incomingOffers.map((offer) => {
+                                const buyer = state.countries[offer.buyerCountryId];
+                                const curStock = playerC.weaponInventory?.[offer.weaponId] ?? 0;
+                                const hasEnough = curStock >= offer.quantity;
+                                const remDays = Math.max(0, offer.expiresDay - state.day);
+                                const isCountering = armsCounterId === offer.id;
+                                return (
+                                  <div key={offer.id} className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-bold text-slate-100 truncate">
+                                          {buyer?.nameTR || offer.buyerCountryId} → {offer.quantity}x {offer.weaponName}
+                                        </div>
+                                        <div className="text-[10px] text-slate-400">{offer.reasonTR}</div>
+                                      </div>
+                                      <span className="font-mono-num text-[10px] text-amber-300 shrink-0">{remDays}g kaldı</span>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-1.5 font-mono-num bg-slate-900/70 p-1.5 rounded border border-slate-800/80">
+                                      <div>
+                                        <div className="text-slate-500">Alıcı Ödemesi</div>
+                                        <div className="text-slate-200">
+                                          {offer.buyerCurrencyAmount.toLocaleString('tr-TR')} {buyer?.currencyCode || 'USD'} (${offer.totalPriceUsd.toLocaleString('tr-TR')})
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-slate-500">Hazinene Geçen</div>
+                                        <div className="text-emerald-400 font-semibold">
+                                          +{offer.sellerCurrencyAmount.toLocaleString('tr-TR')} {playerC.currencyCode}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                                      <span className={hasEnough ? 'text-emerald-400 font-mono-num' : 'text-rose-400 font-mono-num'}>
+                                        Stok Durumu: {curStock} / {offer.quantity}
+                                      </span>
+                                      {offer.wantsLicensedProduction && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200">
+                                          Lisanslı Üretim Talebi (Sızıntı Riski +8%)
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {isCountering && (
+                                      <div className="p-2 rounded bg-slate-900 border border-sky-500/40 space-y-1.5">
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                          <label className="space-y-0.5">
+                                            <span className="text-slate-400 block">Miktar (Adet)</span>
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              max={Math.max(1, curStock)}
+                                              value={armsCounterQty}
+                                              onChange={(e) => setArmsCounterQty(Number(e.target.value))}
+                                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
+                                            />
+                                          </label>
+                                          <label className="space-y-0.5">
+                                            <span className="text-slate-400 block">Toplam Fiyat (USD)</span>
+                                            <input
+                                              type="number"
+                                              min={100}
+                                              value={armsCounterUsd}
+                                              onChange={(e) => setArmsCounterUsd(Number(e.target.value))}
+                                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
+                                            />
+                                          </label>
+                                        </div>
+                                        <div className="flex gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              mutate((d) => {
+                                                const res = respondArmsOffer(d, playerC.id, offer.id, 'counter', {
+                                                  quantity: armsCounterQty,
+                                                  totalPriceUsd: armsCounterUsd,
+                                                });
+                                                if (res.ok) setArmsCounterId(null);
+                                                return res.msg;
+                                              })
+                                            }
+                                            className="flex-1 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                                          >
+                                            Karşı Teklifi Gönder
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setArmsCounterId(null)}
+                                            className="px-2 py-1 rounded bg-slate-800 text-slate-300"
+                                          >
+                                            İptal
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    <div className="grid grid-cols-3 gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={!hasEnough}
+                                        onClick={() => mutate((d) => respondArmsOffer(d, playerC.id, offer.id, 'accept').msg)}
+                                        className={`py-1 rounded font-semibold whitespace-nowrap shrink-0 ${
+                                          hasEnough
+                                            ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                        }`}
+                                      >
+                                        Kabul Et
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (isCountering) {
+                                            setArmsCounterId(null);
+                                          } else {
+                                            setArmsCounterId(offer.id);
+                                            setArmsCounterQty(offer.quantity);
+                                            setArmsCounterUsd(Math.round(offer.totalPriceUsd * 1.12));
+                                          }
+                                        }}
+                                        className="py-1 rounded bg-sky-800/70 hover:bg-sky-700 text-sky-100 font-semibold whitespace-nowrap shrink-0"
+                                      >
+                                        Karşı Teklif
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => respondArmsOffer(d, playerC.id, offer.id, 'decline').msg)}
+                                        className="py-1 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 font-semibold whitespace-nowrap shrink-0"
+                                      >
+                                        Reddet
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Silah Ambargosu */}
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-sky-300">Silah Ambargosu Yönetimi</span>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => toggleArmsEmbargo(d, playerC.id, embargoTargetId).msg)}
+                              className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 whitespace-nowrap shrink-0"
+                            >
+                              {playerC.armsEmbargoes?.includes(embargoTargetId) ? 'Ambargoyu Kaldır' : 'Silah Ambargosu Koy'}
                             </button>
                           </div>
                           <select
-                            value={buyerId}
-                            onChange={(e) => setArmsBuyerId(e.target.value)}
+                            value={embargoTargetId}
+                            onChange={(e) => setArmsEmbargoTargetId(e.target.value)}
                             className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
                           >
                             {foreignTargetCountries.slice(0, 60).map((c) => (
                               <option key={c.id} value={c.id}>#{c.globalRank} {c.nameTR}</option>
                             ))}
                           </select>
-
-                          {designs.length === 0 ? (
-                            <div className="text-slate-400">Henüz yerli silah tasarımınız yok.</div>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {designs.map((w) => (
-                                <div key={w.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1">
-                                  <div className="flex justify-between font-mono-num">
-                                    <span className="text-slate-100 font-semibold truncate">{w.name}</span>
-                                    <span className="text-emerald-400 shrink-0">Kalite {w.quality} · +%{w.powerBonusPct}</span>
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => mutate((d) => createArmsExportContract(d, playerC.id, buyerId, w.id, false).msg)}
-                                      className="py-1 rounded bg-emerald-800/60 hover:bg-emerald-700 text-emerald-100"
-                                    >
-                                      İhracat Satışı
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => mutate((d) => createArmsExportContract(d, playerC.id, buyerId, w.id, true).msg)}
-                                      className="py-1 rounded bg-sky-800/60 hover:bg-sky-700 text-sky-100"
-                                    >
-                                      Lisanslı Üretim Ver
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
+                          {playerC.armsEmbargoes && playerC.armsEmbargoes.length > 0 && (
+                            <div className="text-slate-400">
+                              Ambargolu Ülkeler: {playerC.armsEmbargoes.map((id) => state.countries[id]?.nameTR || id).join(', ')}
                             </div>
                           )}
                         </div>
@@ -3515,7 +3536,9 @@ export const GameHUD: React.FC<Props> = ({
                             {contracts.map((ac) => (
                               <div key={ac.id} className="flex justify-between font-mono-num text-slate-300">
                                 <span className="truncate">{ac.weaponName} → {state.countries[ac.buyerId]?.nameTR}</span>
-                                <span className="text-emerald-400 shrink-0">+{ac.monthlyRevenue}/ay</span>
+                                <span className="text-emerald-400 shrink-0">
+                                  {ac.isLicensed ? `+${ac.monthlyRevenue}/ay Lisans` : 'Teslimat'}
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -3838,29 +3861,162 @@ export const GameHUD: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Straits & Water Wars */}
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                  {/* Straits & Water Wars (Central canControl enforcement) */}
+                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2.5">
                     <div className="font-semibold text-cyan-300 flex items-center gap-1.5">
                       <Anchor className="w-3.5 h-3.5" />
                       Stratejik Boğazlar & <Droplets className="w-3.5 h-3.5" /> Su Savaşları
                     </div>
-                    <div className="flex gap-1.5">
-                      {[1, 2, 3.5].map((m) => (
-                        <button
-                          key={m}
-                          onClick={() => mutate((d) => setStraitsToll(d, playerC.id, m).msg)}
-                          className="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 font-mono-num"
-                        >
-                          Boğaz {m}x
-                        </button>
-                      ))}
+
+                    {/* 8 Strategic Straits */}
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                      {STRATEGIC_STRAITS.map((stDef) => {
+                        const stState = state.straitStates?.[stDef.id];
+                        const ctrl = canControl(state, playerC.id, 'strait', stDef.id);
+                        return (
+                          <div key={stDef.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-[10px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-100 truncate">{stDef.nameTR}</span>
+                              <span className={`px-1.5 py-0.5 rounded font-mono-num shrink-0 ${
+                                ctrl.seviye === 'full'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : ctrl.seviye === 'treaty'
+                                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}>
+                                {stState?.policy === 'closed'
+                                  ? 'KAPALI'
+                                  : stState?.blockadedByCountryId
+                                  ? 'ABLUKA'
+                                  : `${stState?.tollMultiplier ?? 1}x`}
+                              </span>
+                            </div>
+                            <div className="text-slate-400">{ctrl.sebep}</div>
+                            {ctrl.izinVar && ctrl.seviye === 'full' ? (
+                              <div className="grid grid-cols-4 gap-1 pt-0.5">
+                                {([
+                                  ['open', 1, 'Açık'],
+                                  ['toll', 2, '2x'],
+                                  ['toll', 3.5, '3.5x'],
+                                  ['closed', 1, 'Kapat'],
+                                ] as const).map(([pol, mult, lbl], idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => mutate((d) => setStraitPolicyAction(d, playerC.id, stDef.id, pol, mult).msg)}
+                                    className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold"
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {ctrl.mümkünEylemler.includes('request_transit') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAgreementsPanel(true)}
+                                    className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold"
+                                  >
+                                    Geçiş Hakkı İste
+                                  </button>
+                                )}
+                                {ctrl.mümkünEylemler.includes('naval_blockade') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => toggleStraitNavalBlockade(d, playerC.id, stDef.id).msg)}
+                                    className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold"
+                                  >
+                                    Deniz Ablukası
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                    <button
-                      onClick={() => mutate((d) => toggleDamCutoff(d, playerC.id).msg)}
-                      className={`w-full py-1.5 rounded font-semibold ${playerC.damCutoffActive ? 'bg-rose-600 text-white' : 'bg-cyan-700/60 text-cyan-100'}`}
-                    >
-                      {playerC.damCutoffActive ? 'Barajları Yeniden Aç' : 'Nehir Barajını Kapat (Su Savaşı)'}
-                    </button>
+
+                    {/* River Basins & Dams */}
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                      <div className="text-[10px] font-semibold text-cyan-200">Nehir Havzaları & Baraj Kontrolü</div>
+                      {Object.values(state.damStates || {})
+                        .sort((a, b) => {
+                          const ac = canControl(state, playerC.id, 'dam', a.damId).izinVar ? 0 : 1;
+                          const bc = canControl(state, playerC.id, 'dam', b.damId).izinVar ? 0 : 1;
+                          return ac - bc;
+                        })
+                        .slice(0, 14)
+                        .map((dam) => {
+                          const dCtrl = canControl(state, playerC.id, 'dam', dam.damId);
+                          const ownerC = dCtrl.ownerCountryId ? state.countries[dCtrl.ownerCountryId] : undefined;
+                          return (
+                            <div key={dam.damId} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-[10px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-slate-100 truncate">
+                                  {dam.damName}
+                                </span>
+                                <span className="font-mono-num text-cyan-300 shrink-0">
+                                  {ownerC?.iso2 || dCtrl.ownerCountryId} ·{' '}
+                                  {dam.flowMode === 'closed' ? 'KAPALI' : dam.flowMode === 'restricted' ? 'KISITLI' : 'AÇIK'}
+                                </span>
+                              </div>
+                              <div className="text-slate-400">{dCtrl.sebep}</div>
+                              {dCtrl.izinVar && dCtrl.seviye === 'full' ? (
+                                <div className="grid grid-cols-3 gap-1 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'open').msg)}
+                                    className={`py-1 rounded font-semibold ${dam.flowMode === 'open' ? 'bg-emerald-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}
+                                  >
+                                    Açık
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'restricted').msg)}
+                                    className={`py-1 rounded font-semibold ${dam.flowMode === 'restricted' ? 'bg-amber-600 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}
+                                  >
+                                    Kısıtla
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'closed').msg)}
+                                    className={`py-1 rounded font-semibold ${dam.flowMode === 'closed' ? 'bg-rose-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}
+                                  >
+                                    Kapat
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAgreementsPanel(true)}
+                                    className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold"
+                                  >
+                                    Su Paylaşım Anlaşması
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => mutate((d) => covertSabotageDam(d, playerC.id, dam.damId).msg)}
+                                    className="px-2 py-1 rounded bg-amber-900/60 hover:bg-amber-800 text-amber-200 font-semibold"
+                                  >
+                                    Gizli Sabotaj
+                                  </button>
+                                  {dCtrl.mümkünEylemler.includes('airstrike') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => airstrikeDam(d, playerC.id, dam.damId).msg)}
+                                      className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold"
+                                    >
+                                      Hava Saldırısı
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
                   </div>
 
                   <button onClick={onOpenEditor} className="w-full py-1.5 rounded bg-slate-900 border border-slate-700 text-slate-300 hover:text-white">
@@ -3995,35 +4151,53 @@ export const GameHUD: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* CONSTRUCTION TAB */}
+              {/* CONSTRUCTION TAB (Max Level 3 + Resource/Terrain Compatibility) */}
               {activeTab === 'construction' && (
                 <div className="space-y-2">
-                  <div className="text-slate-400">
-                    Hedef İl: <strong className="text-amber-300">{selectedProv?.owner === playerC.id ? selectedProv.name : 'Haritadan kendi ilinizi seçin'}</strong>
+                  <div className="text-slate-400 flex items-center justify-between text-[11px]">
+                    <span>
+                      Hedef İl: <strong className="text-amber-300">{selectedProv?.owner === playerC.id ? selectedProv.name : 'Haritadan kendi ilinizi seçin'}</strong>
+                    </span>
+                    {selectedProv?.owner === playerC.id && (
+                      <span className="font-mono-num text-slate-400">
+                        Kaynak: {RESOURCE_INFO_TR[selectedProv.resource] || selectedProv.resource} · Azami Sv.{MAX_BUILDING_LEVEL}
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 gap-1.5">
                     {BUILDINGS.map((b) => {
-                      const curLvl = selectedProv?.owner === playerC.id ? selectedProv.buildings[b.id as BuildingType] || 0 : 0;
+                      const bId = b.id as BuildingType;
+                      const isOwned = Boolean(selectedProv && selectedProv.owner === playerC.id);
+                      const curLvl = isOwned && selectedProv ? selectedProv.buildings[bId] || 0 : 0;
+                      const isMaxed = curLvl >= MAX_BUILDING_LEVEL;
+                      const compat = isOwned && selectedProv ? canConstructBuildingInProvince(selectedProv, bId, playerC.government) : { ok: false, reason: 'Kendi ilinizi seçin' };
+                      const nextCost = getBuildingUpgradeCost(b, curLvl, playerC.economy.inflation);
+                      const disabled = !isOwned || isMaxed || !compat.ok;
                       return (
                         <button
                           key={b.id}
-                          disabled={!selectedProv || selectedProv.owner !== playerC.id}
+                          disabled={disabled}
+                          title={!compat.ok ? compat.reason : undefined}
                           onClick={() =>
                             selectedProv &&
-                            mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, b.id as BuildingType).msg)
+                            mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, bId).msg)
                           }
-                          className="p-2 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-slate-800 text-left flex justify-between items-center gap-2"
+                          className="p-2 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed border border-slate-800 text-left flex justify-between items-center gap-2"
                         >
-                          <div>
+                          <div className="min-w-0">
                             <div className="font-semibold text-slate-100 flex items-center gap-1.5">
                               <span>{b.nameTR}</span>
-                              {curLvl > 0 && (
-                                <span className="text-[10px] font-mono-num text-emerald-400">Sv.{curLvl}</span>
-                              )}
+                              <span className={`text-[10px] font-mono-num ${isMaxed ? 'text-amber-300' : 'text-emerald-400'}`}>
+                                Sv.{curLvl}/{MAX_BUILDING_LEVEL}
+                              </span>
                             </div>
-                            <div className="text-[10px] text-slate-400">{b.descTR}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {!compat.ok && isOwned ? <span className="text-rose-300">{compat.reason}</span> : b.descTR}
+                            </div>
                           </div>
-                          <span className="font-mono-num text-amber-400 shrink-0">{b.costTreasury.toLocaleString()}</span>
+                          <span className="font-mono-num text-amber-400 shrink-0 text-[11px]">
+                            {isMaxed ? 'AZAMİ' : nextCost.toLocaleString('tr-TR')}
+                          </span>
                         </button>
                       );
                     })}
@@ -4031,37 +4205,592 @@ export const GameHUD: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* RESEARCH TAB */}
-              {activeTab === 'research' && (
-                <div className="space-y-2">
-                  <div className="text-slate-400 font-mono-num">Araştırma Puanı: {playerC.researchPoints}</div>
-                  {RESEARCH_TREE.map((node) => {
-                    const done = playerC.completedTechs.includes(node.id);
-                    const active = playerC.activeTechId === node.id;
-                    return (
-                      <button
-                        key={node.id}
-                        disabled={done}
-                        onClick={() =>
-                          mutate((d) => {
-                            d.countries[playerC.id].activeTechId = node.id;
-                            return `Araştırma başladı: ${node.nameTR}`;
-                          })
-                        }
-                        className={`w-full p-2.5 rounded border text-left ${
-                          done ? 'bg-emerald-950/40 border-emerald-700 text-emerald-300' : active ? 'bg-amber-500/15 border-amber-500' : 'bg-slate-900 border-slate-800'
-                        }`}
-                      >
-                        <div className="flex justify-between font-semibold">
-                          <span>{node.nameTR}</span>
-                          <span className="font-mono-num">{done ? 'TAMAM' : active ? `${playerC.techProgress}/${node.cost}` : `${node.cost} RP`}</span>
+              {/* RESEARCH TAB (Scenario-Gated Historical Techs, TRL 1-9, Institutions, Scientists & Espionage) */}
+              {activeTab === 'research' && (() => {
+                const currentYear = getCurrentYear(state);
+                const rs = playerC.researchSystem || ensureCountryResearchSystem(state, playerC);
+                const visibleNodes = getVisibleTechCatalog(state, playerC);
+                const apInfo = computeMonthlyApOutput(state, playerC);
+                const eras: Array<{ id: '1914' | '1920' | '1939' | 'coldwar' | '2026'; title: string }> = [
+                  { id: '1914', title: '1914 · Sanayi & Cihan Harbi' },
+                  { id: '1920', title: '1920 · İstiklal & Harekat' },
+                  { id: '1939', title: '1939 · Mekanize & II. Dünya Savaşı' },
+                  { id: 'coldwar', title: 'Soğuk Savaş · Jet & Füze Çağı' },
+                  { id: '2026', title: '2026 · Yapay Zeka, Kuantum & 5. Nesil' },
+                ];
+                const pendingActionStates = Object.values(rs.techStates).filter(
+                  (ts) => ts.status === 'prototype_pending' || ts.status === 'prototype_failed' || ts.status === 'production_ready'
+                );
+                const activeProjectNode = playerC.activeTechId
+                  ? SCENARIO_TECH_CATALOG.find((n) => n.id === playerC.activeTechId) || null
+                  : null;
+                const partnerC =
+                  state.countries[intlPartnerId] && intlPartnerId !== playerC.id
+                    ? state.countries[intlPartnerId]
+                    : foreignTargetCountries[0] || null;
+                const partnerSellableTechs = partnerC
+                  ? partnerC.completedTechs
+                      .map((tid) => SCENARIO_TECH_CATALOG.find((n) => n.id === tid))
+                      .filter((n): n is NonNullable<typeof n> => Boolean(n && n.minUnlockYear <= currentYear && !playerC.completedTechs.includes(n.id)))
+                  : [];
+                const chosenIntlTech =
+                  partnerSellableTechs.find((t) => t.id === intlTechId) || partnerSellableTechs[0] || null;
+                const annualIncomeRef = Math.max(18000, (playerC.economy.monthlyIncome || 2000) * 12);
+
+                return (
+                  <div className="space-y-3">
+                    {/* Capacity & Historical Year Summary */}
+                    <div className="p-2 rounded bg-slate-900 border border-slate-800 space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-300">
+                          Tarih: <b className="font-mono-num text-amber-300">{currentYear}</b> · Kapasite:{' '}
+                          <b className="font-mono-num text-sky-300">{apInfo.totalAp} AP/ay</b>
+                        </span>
+                        <span className="text-slate-400 font-mono-num">
+                          Tamamlanan: {playerC.completedTechs.length}/{visibleNodes.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-center">
+                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Kurum AP</div>
+                          <div className="text-emerald-300 font-bold">+{apInfo.instAp}</div>
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{node.descTR}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Bilim İnsanı</div>
+                          <div className="text-sky-300 font-bold">+{apInfo.scientistAp}</div>
+                        </div>
+                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
+                          <div className="text-slate-400">Yabancı Bağ.</div>
+                          <div className={rs.security.foreignDependencyPct > 50 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>
+                            %{rs.security.foreignDependencyPct}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Sub-tabs */}
+                    <div className="grid grid-cols-4 gap-1 text-[10px]">
+                      {([
+                        { id: 'projects', label: 'Projeler & TRL' },
+                        { id: 'institutions', label: 'Kurum & Ekip' },
+                        { id: 'budget', label: 'Bütçe & Sır' },
+                        { id: 'intl', label: 'Lisans & Casus' },
+                      ] as const).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setRdSubTab(tab.id)}
+                          className={`py-1.5 px-1 rounded border font-semibold whitespace-nowrap shrink-0 transition ${
+                            rdSubTab === tab.id
+                              ? 'bg-amber-500 text-slate-950 border-amber-400'
+                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {rdSubTab === 'projects' && (
+                      <div className="space-y-2.5">
+                        {rs.versaillesArmsCap && currentYear < 1935 && (
+                          <div className="p-2 rounded bg-rose-950/50 border border-rose-500/40 text-[10px] text-rose-200">
+                            Versay Antlaşması Kısıtlaması: 1935 öncesi ileri askeri silah Ar-Ge projeleri uluslararası denetim altındadır.
+                          </div>
+                        )}
+
+                        {pendingActionStates.length > 0 && (
+                          <div className="p-2 rounded bg-amber-950/35 border border-amber-500/45 space-y-1.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                              Prototip & Seri Üretim Bekleyen Projeler
+                            </div>
+                            {pendingActionStates.map((ts) => {
+                              const node = SCENARIO_TECH_CATALOG.find((n) => n.id === ts.techId);
+                              if (!node) return null;
+                              const isProto = ts.status === 'prototype_pending' || ts.status === 'prototype_failed';
+                              return (
+                                <div key={ts.techId} className="p-1.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-[10px]">
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-slate-100 truncate">{node.nameTR}</div>
+                                    <div className="text-amber-300 font-mono-num">
+                                      {TRL_LABELS[ts.trl] || `TRL ${ts.trl}`}
+                                      {ts.status === 'prototype_failed' ? ' · Saha arızası!' : ''}
+                                    </div>
+                                  </div>
+                                  {isProto ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => runPrototypeTest(d, playerC.id, node.id).msg)}
+                                      className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                                    >
+                                      Prototip Testi
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => mutate((d) => produceTechEquipment(d, playerC.id, node.id).msg)}
+                                      className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0"
+                                    >
+                                      Seri Üret (TRL 9)
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {eras.map((era) => {
+                          const nodes = visibleNodes.filter((n) => (n.eraGroup || '1914') === era.id);
+                          if (nodes.length === 0) return null;
+                          return (
+                            <div key={era.id} className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 border-b border-slate-800 pb-0.5">
+                                {era.title}
+                              </div>
+                              {nodes.map((node) => {
+                                const ts = rs.techStates[node.id];
+                                const done = playerC.completedTechs.includes(node.id);
+                                const active = playerC.activeTechId === node.id;
+                                const missingReqs = (node.requires || []).filter((r) => !playerC.completedTechs.includes(r));
+                                const missingLabs: string[] = [];
+                                if (node.requiredInfra?.minLabs) {
+                                  for (const [labKey, minLvl] of Object.entries(node.requiredInfra.minLabs)) {
+                                    if (!minLvl) continue;
+                                    const curLvl = rs.institutions[labKey as keyof typeof rs.institutions] || 0;
+                                    if (curLvl < minLvl) {
+                                      const lName = INSTITUTION_DEFS.find((d) => d.id === labKey)?.nameTR || labKey;
+                                      missingLabs.push(`${lName} Sv.${minLvl}`);
+                                    }
+                                  }
+                                }
+                                const locked = !done && !active && (missingReqs.length > 0 || missingLabs.length > 0);
+                                const dynCost = getDynamicTechCost(state, playerC, node);
+                                const tierMeta = TIER_META[node.tier];
+                                const reqNames = missingReqs
+                                  .map((rid) => SCENARIO_TECH_CATALOG.find((x) => x.id === rid)?.nameTR || rid)
+                                  .join(', ');
+                                const isProtoStage = ts?.status === 'prototype_pending' || ts?.status === 'prototype_failed';
+                                const isProdReady = ts?.status === 'production_ready';
+                                const pct = active
+                                  ? Math.min(100, Math.round(((ts?.progressAp ?? playerC.techProgress) / Math.max(1, dynCost.apCost)) * 100))
+                                  : 0;
+
+                                return (
+                                  <div
+                                    key={node.id}
+                                    className={`w-full p-2 rounded border text-left space-y-1 ${
+                                      done && !isProdReady
+                                        ? 'bg-emerald-950/35 border-emerald-700/80 text-emerald-200'
+                                        : isProtoStage || isProdReady
+                                        ? 'bg-amber-950/30 border-amber-500/70'
+                                        : active
+                                        ? 'bg-amber-500/15 border-amber-500'
+                                        : locked
+                                        ? 'bg-slate-950/60 border-slate-800/70 opacity-65'
+                                        : 'bg-slate-900 border-slate-800'
+                                    }`}
+                                  >
+                                    <div className="flex justify-between items-center gap-2 font-semibold text-[11px]">
+                                      <span className="truncate">{node.nameTR}</span>
+                                      <span className="font-mono-num shrink-0 text-[10px] text-amber-300">
+                                        {isProdReady
+                                          ? 'TRL 8 · ÜRETİM'
+                                          : isProtoStage
+                                          ? 'TRL 6 · PROTOTİP'
+                                          : done
+                                          ? `TRL ${ts?.trl || 9} · AKTİF`
+                                          : active
+                                          ? `${ts?.progressAp ?? playerC.techProgress}/${dynCost.apCost} AP`
+                                          : `${dynCost.apCost} AP · ${dynCost.moneyCost.toLocaleString('tr-TR')}`}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-[9px] text-slate-400">
+                                      <span>{tierMeta.labelTR} · ~{dynCost.durationMonths} ay</span>
+                                      <span className="font-mono-num">
+                                        İcat {node.inventionYear} · Prototip {node.prototypeYear} · Kullanım {node.firstUseYear}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-300">{node.descTR}</div>
+                                    {node.weaponTier && (
+                                      <div className="text-[10px] text-sky-300 font-medium">
+                                        Silah Modeli: {node.weaponTier.modelNameTR} (+%{node.weaponTier.bonusPct})
+                                      </div>
+                                    )}
+                                    {active && (
+                                      <div className="space-y-1">
+                                        <div className="w-full h-1.5 bg-slate-950 rounded overflow-hidden">
+                                          <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
+                                        </div>
+                                        <div className="text-[9px] text-amber-300 font-mono-num">
+                                          {TRL_LABELS[ts?.trl || 1]} (%{pct})
+                                        </div>
+                                      </div>
+                                    )}
+                                    {locked && (
+                                      <div className="text-[9px] text-rose-300">
+                                        {reqNames ? `Ön Koşul: ${reqNames}` : ''}
+                                        {reqNames && missingLabs.length > 0 ? ' · ' : ''}
+                                        {missingLabs.length > 0 ? `Kurum: ${missingLabs.join(', ')}` : ''}
+                                      </div>
+                                    )}
+                                    <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                                      {isProtoStage ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => runPrototypeTest(d, playerC.id, node.id).msg)}
+                                          className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px] whitespace-nowrap shrink-0"
+                                        >
+                                          Prototip Testi Yap (TRL 6→8)
+                                        </button>
+                                      ) : isProdReady ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => produceTechEquipment(d, playerC.id, node.id).msg)}
+                                          className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[10px] whitespace-nowrap shrink-0"
+                                        >
+                                          Seri Üret & Orduya Ver (TRL 9)
+                                        </button>
+                                      ) : done && node.requiresPrototype ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => produceTechEquipment(d, playerC.id, node.id).msg)}
+                                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[9px] whitespace-nowrap shrink-0"
+                                        >
+                                          Ek Seri Üretim (+Ekipman)
+                                        </button>
+                                      ) : !done && !active ? (
+                                        <button
+                                          type="button"
+                                          disabled={locked}
+                                          onClick={() => mutate((d) => startAdvancedTechResearch(d, playerC.id, node.id).msg)}
+                                          className={`px-2.5 py-1 rounded text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                                            locked
+                                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                              : 'bg-sky-600 hover:bg-sky-500 text-white'
+                                          }`}
+                                        >
+                                          Araştırmayı Başlat
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {rdSubTab === 'institutions' && (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                            Araştırma Kurumları (Para tek başına lab kapasitesini aşamaz)
+                          </div>
+                          {INSTITUTION_DEFS.map((def) => {
+                            const lvl = rs.institutions[def.id] || 0;
+                            const yearLocked = currentYear < def.minUnlockYear;
+                            const cost = Math.round(annualIncomeRef * def.baseCostRatio * (1 + lvl * 0.45));
+                            return (
+                              <div key={def.id} className="p-2 rounded bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 text-[10px]">
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-100 truncate">
+                                    {def.nameTR} <span className="text-sky-300 font-mono-num">Sv.{lvl}/5</span>
+                                  </div>
+                                  <div className="text-slate-400 truncate">{def.descTR} (+{def.apPerLevel} AP/sv)</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={yearLocked || lvl >= 5}
+                                  onClick={() => mutate((d) => upgradeResearchInstitution(d, playerC.id, def.id).msg)}
+                                  className={`px-2 py-1 rounded font-semibold whitespace-nowrap shrink-0 ${
+                                    yearLocked || lvl >= 5
+                                      ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                  }`}
+                                >
+                                  {yearLocked ? `${def.minUnlockYear}` : lvl >= 5 ? 'AZAMİ' : `Yükselt (${cost.toLocaleString('tr-TR')})`}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
+                          <div className="font-semibold text-sky-300 text-[11px]">
+                            Baş Araştırmacılar ({rs.scientists.length}/12)
+                          </div>
+                          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                            {rs.scientists.map((sci) => (
+                              <div key={sci.id} className="p-1.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-100 truncate">{sci.name}</div>
+                                  <div className="text-slate-400 font-mono-num">
+                                    {SCIENTIST_SPECIALTY_LABELS[sci.specialty]} · Yet {sci.talent} · x{sci.efficiency} · Mem %{sci.satisfaction}
+                                  </div>
+                                </div>
+                                {activeProjectNode ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      mutate((d) =>
+                                        assignScientistToTech(
+                                          d,
+                                          playerC.id,
+                                          sci.id,
+                                          sci.assignedTechId === activeProjectNode.id ? null : activeProjectNode.id
+                                        ).msg
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded font-semibold whitespace-nowrap shrink-0 ${
+                                      sci.assignedTechId === activeProjectNode.id
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-slate-800 hover:bg-slate-700 text-sky-200'
+                                    }`}
+                                  >
+                                    {sci.assignedTechId === activeProjectNode.id ? 'Projede' : 'Projeye Ata'}
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-500 whitespace-nowrap shrink-0">Hazır</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800">
+                            <select
+                              value={hireSpec}
+                              onChange={(e) => setHireSpec(e.target.value as ScientistSpecialty)}
+                              className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                            >
+                              {Object.entries(SCIENTIST_SPECIALTY_LABELS).map(([k, lbl]) => (
+                                <option key={k} value={k}>{lbl}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => hireScientist(d, playerC.id, hireSpec).msg)}
+                              className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0"
+                            >
+                              Yerli Al (3.200)
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <select
+                              value={poachCountryId || foreignTargetCountries[0]?.id || ''}
+                              onChange={(e) => setPoachCountryId(e.target.value)}
+                              className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                            >
+                              {foreignTargetCountries.slice(0, 40).map((fc) => (
+                                <option key={fc.id} value={fc.id}>{fc.nameTR}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                mutate((d) =>
+                                  hireScientist(d, playerC.id, hireSpec, poachCountryId || foreignTargetCountries[0]?.id).msg
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                            >
+                              Transfer Et (6.800)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {rdSubTab === 'budget' && (
+                      <div className="space-y-3 text-[10px]">
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="font-semibold text-amber-300 text-[11px]">Ar-Ge Bütçe Dağılımı</div>
+                          {([
+                            { key: 'generalScience', label: 'Genel Bilim Bütçesi' },
+                            { key: 'militaryRd', label: 'Askeri Ar-Ge' },
+                            { key: 'civilIndustry', label: 'Sivil Sanayi Ar-Ge' },
+                            { key: 'healthResearch', label: 'Sağlık & Biyo Araştırma' },
+                            { key: 'spaceTech', label: 'Uzay & Uydu Ar-Ge' },
+                            { key: 'universityEdu', label: 'Üniversite Eğitimi' },
+                          ] as const).map((item) => (
+                            <div key={item.key} className="space-y-0.5">
+                              <div className="flex justify-between text-slate-300">
+                                <span>{item.label}</span>
+                                <span className="font-mono-num text-amber-300">%{rs.budgetMix[item.key]}</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={60}
+                                value={rs.budgetMix[item.key]}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  mutate((d) => updateResearchBudgetMix(d, playerC.id, { [item.key]: val }).msg);
+                                }}
+                                className="w-full accent-amber-400"
+                              />
+                            </div>
+                          ))}
+
+                          {currentYear >= 2022 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                mutate((d) =>
+                                  updateResearchBudgetMix(d, playerC.id, { aiComputeRental: !rs.budgetMix.aiComputeRental }).msg
+                                )
+                              }
+                              className={`w-full py-1.5 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                                rs.budgetMix.aiComputeRental
+                                  ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                                  : 'bg-slate-950 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              {rs.budgetMix.aiComputeRental
+                                ? 'AI Hesaplama Bulutu Aktif (-1.400/ay · +5.5 AP)'
+                                : 'AI Hesaplama Bulutu Kirala (-1.400/ay · +5.5 AP)'}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-sky-300 text-[11px]">Araştırma Gizliliği & Patent</span>
+                            <span className="font-mono-num text-emerald-300">Patent: %{rs.security.patentProtection}</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {([
+                              { id: 'open', label: 'Açık' },
+                              { id: 'restricted', label: 'Kısıtlı' },
+                              { id: 'secret', label: 'Gizli' },
+                              { id: 'top_secret', label: 'Çok Gizli' },
+                            ] as const).map((sec) => (
+                              <button
+                                key={sec.id}
+                                type="button"
+                                onClick={() => mutate((d) => setResearchSecrecy(d, playerC.id, sec.id).msg)}
+                                className={`py-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
+                                  rs.security.secrecyLevel === sec.id
+                                    ? 'bg-amber-500 text-slate-950 border-amber-400'
+                                    : 'bg-slate-950 text-slate-300 border-slate-800'
+                                }`}
+                              >
+                                {sec.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
+                          <div className="font-semibold text-slate-200 text-[11px]">Aylık Ar-Ge Olayları</div>
+                          {rs.security.activeEvents.length === 0 ? (
+                            <div className="text-slate-500">Henüz kayıtlı olağanüstü Ar-Ge olayı yok.</div>
+                          ) : (
+                            rs.security.activeEvents.map((ev) => (
+                              <div
+                                key={ev.id}
+                                className={`p-1.5 rounded border ${
+                                  ev.positive ? 'bg-emerald-950/35 border-emerald-700/60 text-emerald-200' : 'bg-rose-950/35 border-rose-700/60 text-rose-200'
+                                }`}
+                              >
+                                <div className="font-semibold">{ev.title}</div>
+                                <div className="text-slate-300">{ev.effectTR}</div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {rdSubTab === 'intl' && (
+                      <div className="space-y-3 text-[10px]">
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="font-semibold text-amber-300 text-[11px]">Teknoloji Transferi, Lisans & Ortak Ar-Ge</div>
+                          <select
+                            value={partnerC?.id || ''}
+                            onChange={(e) => setIntlPartnerId(e.target.value)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                          >
+                            {foreignTargetCountries.slice(0, 60).map((fc) => (
+                              <option key={fc.id} value={fc.id}>
+                                #{fc.globalRank} {fc.nameTR} ({fc.completedTechs.length} Teknoloji)
+                              </option>
+                            ))}
+                          </select>
+
+                          {partnerC && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => mutate((d) => buyForeignTechOrLicense(d, playerC.id, partnerC.id, visibleNodes[0]?.id || 'res_mgmt_1', 'joint_rd').msg)}
+                                className="w-full py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold whitespace-nowrap shrink-0"
+                              >
+                                Ortak Ar-Ge & Üniversite İş Birliği İmzala (3.500)
+                              </button>
+
+                              <div className="space-y-1.5 pt-1 border-t border-slate-800">
+                                {partnerSellableTechs.length === 0 ? (
+                                  <div className="text-slate-500">Bu ülkede sizde olmayan transfer edilebilir teknoloji yok.</div>
+                                ) : (
+                                  <>
+                                    <select
+                                      value={chosenIntlTech?.id || ''}
+                                      onChange={(e) => setIntlTechId(e.target.value)}
+                                      className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                                    >
+                                      {partnerSellableTechs.map((t) => (
+                                        <option key={t.id} value={t.id}>{t.nameTR}</option>
+                                      ))}
+                                    </select>
+                                    {chosenIntlTech && (
+                                      <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => buyForeignTechOrLicense(d, playerC.id, partnerC.id, chosenIntlTech.id, 'tech_buy').msg)}
+                                          className="py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold whitespace-nowrap shrink-0"
+                                        >
+                                          Teknoloji Satın Al
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => buyForeignTechOrLicense(d, playerC.id, partnerC.id, chosenIntlTech.id, 'license_prod').msg)}
+                                          className="py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                                        >
+                                          Lisanslı Üretim Al
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-800">
+                                <button
+                                  type="button"
+                                  onClick={() => mutate((d) => runTechEspionage(d, playerC.id, partnerC.id, 'spy_level').msg)}
+                                  className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-200 font-semibold whitespace-nowrap shrink-0"
+                                >
+                                  Ar-Ge Casusluğu (1.800)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => mutate((d) => runTechEspionage(d, playerC.id, partnerC.id, 'steal_blueprint').msg)}
+                                  className="py-1.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 font-semibold whitespace-nowrap shrink-0"
+                                >
+                                  Gizli Plan Çal (4.800)
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* PERSON / KİŞİ, EVLİLİK & VARİSLER TAB */}
               {activeTab === 'dynasty' && (() => {
@@ -4505,7 +5234,10 @@ export const GameHUD: React.FC<Props> = ({
 
                     {leader?.spouseId && (
                       <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                        <div className="font-semibold text-slate-300">Çocuk & Varis Yetiştir (Max 4)</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold text-slate-300">Çocuk & Varis Yetiştir</div>
+                          <span className="text-[9px] text-slate-400 font-mono-num">Aralık: 300 gün</span>
+                        </div>
                         <input value={childName} onChange={(e) => setChildName(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" />
                         <div className="grid grid-cols-2 gap-1.5">
                           <select value={childGender} onChange={(e) => setChildGender(e.target.value as 'male' | 'female')} className="bg-slate-950 border border-slate-700 rounded px-2 py-1">
@@ -4653,7 +5385,8 @@ export const GameHUD: React.FC<Props> = ({
           const selLeader = state.characters[selC.leaderId] || null;
           const selGov = GOVERNMENTS.find((g) => g.id === selC.government);
           const selRel = RELIGIONS.find((r) => r.id === selC.religionId);
-          const selCiv = CIVILIZATIONS.find((c) => c.id === selC.civilizationId);
+          const selPeople = getPeopleById(selC.peopleId || selC.civilizationId);
+          const selIsAltHistory = isAlternateHistoryPeople(selC.id, selPeople.id, selC.region, selC.civilizationId);
           const selArmies = Object.values(state.armies).filter((a) => a.ownerId === selC.id);
           const selTroops = selArmies.reduce((s, a) => s + a.manpower, 0);
           const selProvCount = Object.values(state.provinces).filter((p) => p.owner === selC.id).length;
@@ -4751,8 +5484,13 @@ export const GameHUD: React.FC<Props> = ({
                         {selLeader ? `${selLeader.name} (${selLeader.age})` : 'Devlet Yönetimi'}
                       </div>
                       <div className="text-[11px] text-amber-300 truncate">{selGov?.nameTR || selC.government}</div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {selRel?.nameTR || selC.religionId} · {selCiv?.nameTR || selC.civilizationId}
+                      <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-1">
+                        <span>{selRel?.nameTR || selC.religionId} · {selPeople.nameTR}</span>
+                        {selIsAltHistory && (
+                          <span className="px-1 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-semibold">
+                            Alternatif Tarih
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -5274,7 +6012,7 @@ export const GameHUD: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Built Infrastructure */}
+                  {/* Built Infrastructure & Hydrology */}
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
                       <Building2 className="w-3.5 h-3.5 text-amber-400" /> Kurulu Binalar ({builtList.length})
@@ -5284,14 +6022,33 @@ export const GameHUD: React.FC<Props> = ({
                         {builtList.map(([bId, lvl]) => {
                           const bDef = BUILDINGS.find((b) => b.id === bId);
                           return (
-                            <span key={bId} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] text-slate-200">
-                              {bDef?.nameTR || bId} <b className="text-amber-400">x{lvl}</b>
+                            <span key={bId} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] text-slate-200 font-mono-num">
+                              {bDef?.nameTR || bId} <b className="text-amber-400">Sv.{lvl}/{MAX_BUILDING_LEVEL}</b>
                             </span>
                           );
                         })}
                       </div>
                     ) : (
                       <div className="text-[10px] text-slate-500">Henüz bina inşa edilmemiş.</div>
+                    )}
+                    {(selectedProv.riverNearId || selectedProv.lakeNearId || selectedProv.bridgeDestroyed || (selectedProv.floodUntilDay && selectedProv.floodUntilDay > state.day)) && (
+                      <div className="flex flex-wrap gap-1 pt-1 text-[10px]">
+                        {selectedProv.riverNearId && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/40 text-sky-200">
+                            Nehir Havzası {selectedProv.bridgeDestroyed ? '· Köprü Yıkık' : '· Köprü Sağlam'}
+                          </span>
+                        )}
+                        {selectedProv.lakeNearId && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-200">
+                            Göl Kıyısı (Tarım/Balıkçılık)
+                          </span>
+                        )}
+                        {selectedProv.floodUntilDay && selectedProv.floodUntilDay > state.day && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-500/40 text-rose-200">
+                            Aktif Sel Taşkını
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -5358,13 +6115,30 @@ export const GameHUD: React.FC<Props> = ({
                           + Jet Filosu
                         </button>
                       </div>
-                      {(!isCoastalWatersProvince(selectedProv) || Boolean(selectedProv.riverRole)) && (
-                        <button
-                          onClick={() => mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, 'dam').msg)}
-                          className="w-full py-1 rounded bg-cyan-900/60 hover:bg-cyan-800 border border-cyan-500/40 text-cyan-100 text-[11px] font-semibold"
-                        >
-                          + Baraj İnşa Et (Su & Enerji)
-                        </button>
+                      {(selectedProv.riverNearId || Boolean(selectedProv.riverRole)) && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, 'dam').msg)}
+                            className="py-1 rounded bg-cyan-900/60 hover:bg-cyan-800 border border-cyan-500/40 text-cyan-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                          >
+                            + Baraj İnşa Et
+                          </button>
+                          {selectedProv.bridgeDestroyed ? (
+                            <button
+                              onClick={() => mutate((d) => rebuildBridge(d, playerC.id, selectedProv.id).msg)}
+                              className="py-1 rounded bg-emerald-900/60 hover:bg-emerald-800 border border-emerald-500/40 text-emerald-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              Köprüyü Onar
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => mutate((d) => destroyBridge(d, playerC.id, selectedProv.id).msg)}
+                              className="py-1 rounded bg-rose-900/60 hover:bg-rose-800 border border-rose-500/40 text-rose-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              Köprüyü Yık
+                            </button>
+                          )}
+                        </div>
                       )}
                       {selectedProv.assimilation < 100 && (
                         <button
@@ -5601,8 +6375,8 @@ export const GameHUD: React.FC<Props> = ({
           )}
         </div>
 
-        {/* 9 Map Modes */}
-        <div className="pointer-events-auto bg-slate-950/92 border border-slate-800 rounded-lg p-1 flex flex-wrap gap-1">
+        {/* 9 Map Modes + Dedicated Agreements Menu Button */}
+        <div className="pointer-events-auto bg-slate-950/92 border border-slate-800 rounded-lg p-1 flex flex-wrap items-center gap-1">
           {(
             [
               ['political', 'Siyasi'],
@@ -5610,6 +6384,36 @@ export const GameHUD: React.FC<Props> = ({
               ['resources', 'Kaynak'],
               ['loyalty', 'Sadakat'],
               ['alliances', 'İttifak'],
+            ] as [MapMode, string][]
+          ).map(([mode, lbl]) => (
+            <button
+              key={mode}
+              onClick={() => onSetMapMode(mode)}
+              className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
+                mapMode === mode ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+          {(() => {
+            const incomingCount = (state.agreementProposals || []).filter((p) => p.toCountryId === playerC.id).length;
+            return (
+              <button
+                type="button"
+                onClick={() => setShowAgreementsPanel((v) => !v)}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
+                  showAgreementsPanel
+                    ? 'bg-emerald-500 text-slate-950 font-semibold'
+                    : 'text-emerald-300 hover:bg-slate-800 border border-emerald-500/30'
+                }`}
+              >
+                Anlaşmalar{incomingCount > 0 ? ` (${incomingCount})` : ''}
+              </button>
+            );
+          })()}
+          {(
+            [
               ['terrain', 'Arazi'],
               ['water', 'Su & Baraj'],
               ['religion', 'Din'],
@@ -5628,6 +6432,10 @@ export const GameHUD: React.FC<Props> = ({
           ))}
         </div>
       </footer>
+
+      {showAgreementsPanel && (
+        <AgreementsPanel state={state} onClose={() => setShowAgreementsPanel(false)} mutate={mutate} />
+      )}
 
       {showTradeCenter && (
         <TradeCenterPanel state={state} onClose={() => setShowTradeCenter(false)} mutate={mutate} />

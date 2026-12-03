@@ -231,6 +231,7 @@ export interface Character {
   studyAbroadCountryId?: string;
   politicalCareerRole?: 'none' | 'mp' | 'minister' | 'party_leader';
   personalityNote?: string;
+  lastChildBirthDay?: number;
 }
 
 export interface Faction {
@@ -416,16 +417,154 @@ export interface WorldMarketState {
   activeShocks: MarketEventShock[];
 }
 
-export interface BlackMarketNetwork {
+export type AgreementType =
+  | 'trade_import'
+  | 'trade_export'
+  | 'barter'
+  | 'free_trade'
+  | 'energy'
+  | 'water_sharing'
+  | 'transit_rights'
+  | 'military_base';
+
+export type AgreementStatus =
+  | 'active'
+  | 'suspended'
+  | 'breached'
+  | 'expired'
+  | 'terminated'
+  | 'rejected'
+  | 'cancelled_war';
+
+export type StrategicStraitId =
+  | 'istanbul_canakkale'
+  | 'suez'
+  | 'hormuz'
+  | 'gibraltar'
+  | 'malacca'
+  | 'bab_el_mandeb'
+  | 'danish_straits'
+  | 'panama';
+
+export type RiverBasinId = 'firat' | 'dicle' | 'nil' | 'yangtze' | 'indus' | 'tuna' | 'parana' | 'colorado';
+
+export type WaterControlLevel = 'full' | 'flow' | 'treaty' | 'none';
+
+export interface WaterControlResult {
+  izinVar: boolean;
+  seviye: WaterControlLevel;
+  sebep: string;
+  mümkünEylemler: string[];
+  ownerCountryId?: string;
+}
+
+export interface DamState {
+  damId: string;
+  damName: string;
+  provinceId: number;
+  riverBasinId: RiverBasinId;
+  upstreamRole: 'up' | 'mid' | 'down';
+  flowMode: 'open' | 'restricted' | 'closed';
+  integrity: number; // 0-100
+  sabotagedUntilDay: number;
+  lastActionDay: number;
+}
+
+export interface StraitState {
+  id: StrategicStraitId;
+  nameTR: string;
+  controllerIds: string[];
+  policy: 'open' | 'closed' | 'toll';
+  tollMultiplier: number;
+  blockadedByCountryId: string | null;
+  blockadedUntilDay: number;
+}
+
+export interface TreatyAgreement {
   id: string;
-  regionNameTR: string;
-  brokerName: string;
-  riskLevel: number; // 0-100
-  briberyLevel: number; // 0-100
-  demandMult: number;
-  isSupportedByPlayer: boolean;
-  raidedUntilDay: number;
-  localPrices: Record<string, number>;
+  type: AgreementType;
+  fromCountryId: string;
+  toCountryId: string;
+  resource?: Exclude<ResourceType, 'industry'>;
+  amountPerMonth?: number;
+  barterGiveResource?: Exclude<ResourceType, 'industry'>;
+  barterGiveAmount?: number;
+  barterTakeResource?: Exclude<ResourceType, 'industry'>;
+  barterTakeAmount?: number;
+  pricePerUnitUsd?: number;
+  pricingMode?: 'fixed' | 'floating';
+  durationYears: number;
+  durationMonths: number;
+  remainingMonths: number;
+  createdDay: number;
+  expiresDay: number;
+  status: AgreementStatus;
+  titleTR: string;
+  detailsTR: string;
+  riverBasinId?: RiverBasinId;
+  waterQuotaPct?: number;
+  straitIds?: StrategicStraitId[];
+  tariffReductionPct?: number;
+  militaryBaseMonthlyUsd?: number;
+  transitFeeDiscountPct?: number;
+}
+
+export interface AgreementProposal {
+  id: string;
+  fromCountryId: string;
+  toCountryId: string;
+  type: AgreementType;
+  resource?: Exclude<ResourceType, 'industry'>;
+  amountPerMonth?: number;
+  barterGiveResource?: Exclude<ResourceType, 'industry'>;
+  barterGiveAmount?: number;
+  barterTakeResource?: Exclude<ResourceType, 'industry'>;
+  barterTakeAmount?: number;
+  pricePerUnitUsd?: number;
+  durationYears: number;
+  riverBasinId?: RiverBasinId;
+  waterQuotaPct?: number;
+  straitIds?: StrategicStraitId[];
+  createdDay: number;
+  expiresDay: number;
+  reasonTR: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'countered';
+  counterNoteTR?: string;
+}
+
+export interface AgreementHistoryItem {
+  id: string;
+  type: AgreementType;
+  fromCountryId: string;
+  toCountryId: string;
+  status: AgreementStatus;
+  startedDay: number;
+  endedDay: number;
+  summaryTR: string;
+  endReasonTR: string;
+}
+
+export interface ArmsOffer {
+  id: string;
+  buyerCountryId: string;
+  sellerCountryId: string;
+  weaponId: string;
+  weaponName: string;
+  category: string;
+  quantity: number;
+  unitPriceUsd: number;
+  totalPriceUsd: number;
+  buyerCurrencyCode: string;
+  buyerCurrencyAmount: number;
+  sellerCurrencyCode: string;
+  sellerCurrencyAmount: number;
+  deliveryMonths: number;
+  wantsLicensedProduction: boolean;
+  createdDay: number;
+  expiresDay: number;
+  isCountered?: boolean;
+  reasonTR: string;
+  status: 'pending' | 'accepted' | 'declined';
 }
 
 export interface TradeRouteState {
@@ -438,6 +577,10 @@ export interface TradeRouteState {
     | 'gibraltar'
     | 'malacca'
     | 'panama'
+    | 'kiel'
+    | 'corinth'
+    | 'volga_don'
+    | 'white_sea_baltic'
     | 'middle_corridor'
     | 'north_atlantic'
     | 'red_sea';
@@ -480,6 +623,8 @@ export interface CountryTradeProfile {
   cargoShips: number;
   portCapacity: number;
   hoardedCommodities: MarketCommodityId[];
+  personalHoard?: Partial<Record<MarketCommodityId, number>>;
+  lastHoardSaleDay?: number;
   rationingCommodities: MarketCommodityId[];
   revealedSecretsOf: string[];
 }
@@ -530,7 +675,6 @@ export interface TradeContract {
   barterResource?: Exclude<ResourceType, 'industry'>;
   barterAmount?: number;
   expiresDay: number;
-  isBlackMarket?: boolean;
   commodity?: MarketCommodityId;
   contractKind?: 'one_time' | 'recurring' | 'multilateral' | 'barter';
   pricingMode?: 'fixed' | 'floating';
@@ -603,6 +747,7 @@ export interface Country {
   color: string;
   region: string;
   civilizationId: string;
+  peopleId?: string;
   religionId: string;
   government: GovernmentType;
   govLockedUntilDay: number;
@@ -657,6 +802,7 @@ export interface Country {
   socialClasses?: Record<SocialClassId, SocialClassState>;
   parliament?: ParliamentState;
   ministers?: Record<MinisterRole, CabinetMinister>;
+  fullCabinetMembers?: Array<{ ministryTR: string; name: string; titleTR: string; skill: number; party?: string }>;
   stateSecrets?: StateSecret[];
   policyState?: {
     pensionTier: number;
@@ -666,6 +812,9 @@ export interface Country {
   };
   warPlans?: WarPlan[];
   weaponDesigns?: WeaponDesign[];
+  weaponInventory?: Record<string, number>;
+  techLeakRisk?: number;
+  licensedRoyaltiesMonthly?: number;
   veteranHappiness?: number; // 0-100
   veteransInfluence?: number; // 0-100
   veteranPensionActive?: boolean;
@@ -678,6 +827,97 @@ export interface Country {
   noConfidenceCooldownDay?: number;
   snapElectionCooldownDay?: number;
   disputedElectionActive?: boolean;
+  researchSystem?: CountryResearchSystem;
+}
+
+export type ResearchInstitutionType =
+  | 'university'
+  | 'state_institute'
+  | 'military_rd'
+  | 'corporate_rd'
+  | 'chemistry_lab'
+  | 'mechanical_center'
+  | 'electronics_lab'
+  | 'space_center'
+  | 'medical_center';
+
+export type ScientistSpecialty =
+  | 'physics'
+  | 'chemistry'
+  | 'mechanical'
+  | 'electronics'
+  | 'aerospace'
+  | 'medicine'
+  | 'military_eng'
+  | 'computing';
+
+export interface ScientistCharacter {
+  id: string;
+  name: string;
+  specialty: ScientistSpecialty;
+  talent: number; // 30-98
+  experience: number; // 10-100
+  efficiency: number; // 0.6-1.5
+  salary: number; // monthly
+  loyalty: number; // 0-100
+  satisfaction: number; // 0-100
+  successCount: number;
+  defectionRisk: number; // 0-100
+  originCountryId?: string;
+  isForeignRecruit?: boolean;
+  assignedTechId?: string | null;
+}
+
+export interface TechDevelopmentState {
+  techId: string;
+  progressAp: number;
+  targetAp: number;
+  trl: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  status: 'researching' | 'prototype_pending' | 'prototype_failed' | 'production_ready' | 'field_proven';
+  isLicensed?: boolean;
+  licenseFromCountryId?: string;
+  inventionRecordedDate?: string;
+  prototypeDate?: string;
+  firstUseDate?: string;
+  massAdoptionDate?: string;
+  productionCapacityAllocated: number;
+  productionTargetUnits: number;
+  failCount: number;
+}
+
+export interface ResearchBudgetAllocation {
+  generalScience: number; // 0-100 weight
+  militaryRd: number;
+  civilIndustry: number;
+  healthResearch: number;
+  spaceTech: number;
+  universityEdu: number;
+  aiComputeRental: boolean;
+}
+
+export interface ResearchSecurityState {
+  secrecyLevel: 'open' | 'restricted' | 'secret' | 'top_secret';
+  patentProtection: number; // 0-100
+  foreignDependencyPct: number; // 0-100
+  jointAgreements: string[]; // partner country IDs
+  stolenTechIds: string[];
+  licensedTechIds: string[];
+  activeEvents: Array<{
+    id: string;
+    title: string;
+    effectTR: string;
+    day: number;
+    positive: boolean;
+  }>;
+}
+
+export interface CountryResearchSystem {
+  institutions: Record<ResearchInstitutionType, number>;
+  scientists: ScientistCharacter[];
+  techStates: Record<string, TechDevelopmentState>;
+  budgetMix: ResearchBudgetAllocation;
+  security: ResearchSecurityState;
+  versaillesArmsCap?: boolean;
 }
 
 export interface Province {
@@ -714,6 +954,10 @@ export interface Province {
   isConvertingReligion?: boolean;
   unrest?: number;
   damName?: string;
+  bridgeDestroyed?: boolean;
+  floodUntilDay?: number;
+  lakeNearId?: string;
+  riverNearId?: string;
   disasterType?: NaturalDisasterType | null;
   disasterUntilDay?: number;
   refugeePop?: number;
@@ -960,6 +1204,7 @@ export interface GameSettings {
   sensitivity: number; // 0.5-2.0
   lowSpecMode: boolean; // disables heavy glows/animations for low-end devices
   autoSaveEnabled: boolean;
+  waveAnimationEnabled?: boolean;
 }
 
 export interface CustomEventRule {
@@ -1006,8 +1251,13 @@ export interface GameState {
   };
   companies?: Company[];
   armsContracts?: ArmsContract[];
+  incomingArmsOffers?: ArmsOffer[];
   worldMarket?: WorldMarketState;
-  blackMarketNetworks?: BlackMarketNetwork[];
+  agreements?: TreatyAgreement[];
+  agreementProposals?: AgreementProposal[];
+  agreementHistory?: AgreementHistoryItem[];
+  damStates?: Record<string, DamState>;
+  straitStates?: Record<StrategicStraitId, StraitState>;
   tradeRoutes?: TradeRouteState[];
   sectorEmbargoes?: SectorEmbargo[];
   worldCouncil?: {
@@ -1016,6 +1266,8 @@ export interface GameState {
   };
   activeDisasters?: NaturalDisaster[];
   migrationWaves?: MigrationWave[];
+  canalStates?: Record<string, { isClosed: boolean; expanded: boolean; level: number; tollMult: number; controllerId: string }>;
+  lakeHealth?: Record<string, { waterLevel: number; pollution: number; droughtUntilDay: number }>;
   historyLog: HistorySnapshot[];
   customEvents: CustomEventRule[];
   pendingModals: {

@@ -299,7 +299,7 @@ export function callSnapElection(state: GameState, countryId: string): { ok: boo
 
 export function callNoConfidenceVote(state: GameState, countryId: string): { ok: boolean; msg: string } {
   const c = state.countries[countryId];
-  if (!c || !c.parliament) return { ok: false, msg: 'Parlamento bilgisi yok.' };
+  if (!c || !c.parliament) return { ok: false, msg: 'Meclis bilgisi yok.' };
   if (c.noConfidenceCooldownDay && state.day < c.noConfidenceCooldownDay) {
     return { ok: false, msg: 'Güven oylaması için bekleme süresi dolmadı.' };
   }

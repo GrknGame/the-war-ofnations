@@ -27,7 +27,8 @@ import {
   processDiplomacyDaily,
 } from './diplomacy';
 import { recomputeGlobalRanks } from './state';
-import { RESEARCH_TREE } from '../data/factionsAndLore';
+import { getVisibleTechCatalog, startAdvancedTechResearch } from './researchAdvanced';
+import { processHydrologyDaily } from '../data/worldWaterAndDams';
 import {
   processCabinetRivalryMonthly,
   processPolicyDecisionsDaily,
@@ -35,7 +36,19 @@ import {
   updateSocialClassesMonthly,
 } from './governance';
 import { processStockMarketMonthly } from './industrialEconomy';
-import { processWorldMarketAndTradeMonthly } from './internationalTrade';
+import {
+  generateAiAgreementProposals,
+  processAgreementsMonthly,
+  processWorldMarketAndTradeMonthly,
+} from './internationalTrade';
+import {
+  processWaterAndStraitsMonthly,
+  runAiWaterAndStraitDecisions,
+} from './waterControl';
+import {
+  generateAiArmsOffers,
+  replenishWeaponInventoriesMonthly,
+} from './warfareAdvanced';
 import {
   processDisastersDaily,
   processEraSpecificEventsMonthly,
@@ -74,6 +87,18 @@ export function advanceGameDay(prevState: GameState): GameState {
     news: [...prevState.news],
     companies: (prevState.companies || []).map((c) => ({ ...c, foreignBranches: c.foreignBranches ? c.foreignBranches.map((fb) => ({ ...fb })) : undefined })),
     armsContracts: (prevState.armsContracts || []).map((ac) => ({ ...ac })),
+    incomingArmsOffers: (prevState.incomingArmsOffers || []).map((ao) => ({ ...ao })),
+    agreements: (prevState.agreements || []).map((ag) => ({ ...ag })),
+    agreementProposals: (prevState.agreementProposals || []).map((ap) => ({ ...ap })),
+    agreementHistory: (prevState.agreementHistory || []).map((ah) => ({ ...ah })),
+    damStates: prevState.damStates
+      ? Object.fromEntries(Object.entries(prevState.damStates).map(([k, v]) => [k, { ...v }]))
+      : undefined,
+    straitStates: prevState.straitStates
+      ? (Object.fromEntries(
+          Object.entries(prevState.straitStates).map(([k, v]) => [k, { ...v, controllerIds: [...v.controllerIds] }])
+        ) as GameState['straitStates'])
+      : undefined,
     worldMarket: prevState.worldMarket
       ? {
           prices: { ...prevState.worldMarket.prices },
@@ -82,9 +107,6 @@ export function advanceGameDay(prevState: GameState): GameState {
           supplyIndex: { ...prevState.worldMarket.supplyIndex },
           activeShocks: prevState.worldMarket.activeShocks.map((s) => ({ ...s })),
         }
-      : undefined,
-    blackMarketNetworks: prevState.blackMarketNetworks
-      ? prevState.blackMarketNetworks.map((n) => ({ ...n, localPrices: { ...n.localPrices } }))
       : undefined,
     tradeRoutes: prevState.tradeRoutes ? prevState.tradeRoutes.map((r) => ({ ...r })) : undefined,
     sectorEmbargoes: prevState.sectorEmbargoes
@@ -97,6 +119,12 @@ export function advanceGameDay(prevState: GameState): GameState {
     activeDisasters: (prevState.activeDisasters || []).map((d) => ({ ...d })),
     migrationWaves: [...(prevState.migrationWaves || [])],
     globalSupplyHealth: prevState.globalSupplyHealth ? { ...prevState.globalSupplyHealth } : undefined,
+    canalStates: prevState.canalStates
+      ? Object.fromEntries(Object.entries(prevState.canalStates).map(([k, v]) => [k, { ...v }]))
+      : undefined,
+    lakeHealth: prevState.lakeHealth
+      ? Object.fromEntries(Object.entries(prevState.lakeHealth).map(([k, v]) => [k, { ...v }]))
+      : undefined,
     worldCouncil: prevState.worldCouncil
       ? {
           resolutions: prevState.worldCouncil.resolutions.map((r) => ({ ...r, yesVotes: [...r.yesVotes], noVotes: [...r.noVotes], abstainVotes: [...r.abstainVotes] })),
@@ -157,6 +185,7 @@ export function advanceGameDay(prevState: GameState): GameState {
     processPolicyDecisionsDaily(state, playerCountryForGov);
   }
   dailyNews.push(...processDisastersDaily(state));
+  processHydrologyDaily(state);
 
   // 5. Ultimatum 30-day deadlines
   const activeUlts = [];
@@ -205,6 +234,12 @@ export function advanceGameDay(prevState: GameState): GameState {
     dailyNews.push(...processEconomyMonthly(state));
     dailyNews.push(...processStockMarketMonthly(state));
     dailyNews.push(...processWorldMarketAndTradeMonthly(state));
+    dailyNews.push(...processAgreementsMonthly(state));
+    generateAiAgreementProposals(state);
+    replenishWeaponInventoriesMonthly(state);
+    generateAiArmsOffers(state);
+    processWaterAndStraitsMonthly(state);
+    runAiWaterAndStraitDecisions(state);
     dailyNews.push(...processWorldCouncilMonthly(state));
     dailyNews.push(...processMigrationMonthly(state));
     dailyNews.push(...processEraSpecificEventsMonthly(state));
@@ -433,10 +468,17 @@ function runAiMonthlyDecisions(state: GameState) {
     const atWar = activeWars.some((w) => w.attackers.includes(c.id) || w.defenders.includes(c.id));
     const notDemil = !c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day;
 
-    // 2a. Auto-select next research tech
+    // 2a. Auto-select next research tech strictly within current historical unlock year & treasury/infra
     if (!c.activeTechId) {
-      const nextTech = RESEARCH_TREE.find((t) => !c.completedTechs.includes(t.id));
-      if (nextTech) c.activeTechId = nextTech.id;
+      const visibleTechs = getVisibleTechCatalog(state, c);
+      const nextTech = visibleTechs.find(
+        (t) =>
+          !c.completedTechs.includes(t.id) &&
+          (!t.requires || t.requires.every((r) => c.completedTechs.includes(r)))
+      );
+      if (nextTech) {
+        startAdvancedTechResearch(state, c.id, nextTech.id);
+      }
     }
 
     // 2b. Realistic Infrastructure Construction
@@ -601,14 +643,15 @@ function runAiMonthlyDecisions(state: GameState) {
     }
   }
 
-  // 5. Occasional AI ambient border skirmish guided by AI Personality
-  if (activeWars.length < 2 && Math.random() < 0.14) {
+  // 5. Occasional AI ambient border skirmish guided by AI Personality + Anti-Steamroll Safeguards
+  if (state.day >= 180 && activeWars.length < 2 && Math.random() < 0.12) {
     const aiCountries = Object.values(state.countries).filter(
       (c) =>
         !c.isPlayer &&
         !c.isExileMode &&
         c.globalRank <= 40 &&
         c.aiPersonality !== 'peaceful' &&
+        c.aiPersonality !== 'cautious' &&
         (!c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day)
     );
     const prioritized = aiCountries.filter((c) => c.aiPersonality === 'expansionist' || c.aiPersonality === 'revanchist');
@@ -623,7 +666,16 @@ function runAiMonthlyDecisions(state: GameState) {
         });
         if (nId !== undefined) {
           const defId = state.provinces[nId].owner;
+          const defC = state.countries[defId];
           const rel = atk.relations[defId];
+          if (!defC) continue;
+          const defProvs = provsByOwner[defId] || [];
+          const hasCB = Boolean(rel?.casusBelliUntilDay && rel.casusBelliUntilDay >= state.day);
+          const powerRatio = atk.powerScore / Math.max(1, defC.powerScore);
+          // Prevent great powers from casually steamrolling tiny/weak neighbors without strong cause
+          if (powerRatio > 2.8 && defProvs.length <= 4 && !hasCB && (rel?.score ?? 0) > -65) {
+            continue;
+          }
           if (
             !rel?.atWar &&
             !((rel?.allianceUntilDay || 0) > state.day) &&
