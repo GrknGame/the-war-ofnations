@@ -5,6 +5,7 @@ import {
   FileSignature,
   History,
   Inbox,
+  MapPin,
   Plus,
   RefreshCw,
   X,
@@ -31,6 +32,8 @@ type SubTabId = 'new' | 'active' | 'proposals' | 'history';
 
 interface AgreementsPanelProps {
   state: GameState;
+  showAgreementsOnMap?: boolean;
+  onToggleShowOnMap?: () => void;
   onClose: () => void;
   mutate: (fn: (draft: GameState) => string | void) => void;
 }
@@ -58,7 +61,13 @@ const BASINS: Array<{ id: RiverBasinId; labelTR: string }> = [
   { id: 'yangtze', labelTR: 'Yangtze Havzası (Çin)' },
 ];
 
-export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({ state, onClose, mutate }) => {
+export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
+  state,
+  showAgreementsOnMap = false,
+  onToggleShowOnMap,
+  onClose,
+  mutate,
+}) => {
   const [subTab, setSubTab] = useState<SubTabId>('new');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
@@ -139,32 +148,47 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({ state, onClose
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-5xl max-h-[88vh] bg-slate-950 border border-slate-800 rounded-lg shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200">
-        {/* Header */}
-        <div className="px-4 py-3 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-              <FileSignature className="w-4 h-4" />
+    <aside className="w-[450px] max-w-[88vw] max-h-full bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200">
+      {/* Header */}
+      <div className="px-4 py-3 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+            <FileSignature className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider truncate">
+              Anlaşmalar — {playerC.nameTR}
             </div>
-            <div className="min-w-0">
-              <div className="font-display text-sm font-bold text-amber-300 truncate">
-                DEVLET ANLAŞMALARI & İKİLİ SÖZLEŞMELER — {playerC.nameTR}
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                Ticaret, Mal Takası, Serbest Gümrük, Enerji, Su Paylaşımı, Geçiş Hakkı & Askeri Üs
-              </div>
+            <div className="text-[10px] text-slate-400 truncate">
+              Ticaret, Mal Takası, Serbest Gümrük, Su & Geçiş
             </div>
           </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleShowOnMap && (
+            <button
+              type="button"
+              onClick={onToggleShowOnMap}
+              className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                showAgreementsOnMap
+                  ? 'bg-emerald-600 text-white border-emerald-400'
+                  : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+              }`}
+              title="Aktif ikili anlaşma hatlarını haritada göster"
+            >
+              <MapPin className="w-3 h-3" /> Haritada Göster
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0"
+            className="p-1 rounded text-slate-400 hover:text-white shrink-0"
             title="Kapat"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+      </div>
 
         {/* Sub-Tabs Strip */}
         <div className="px-4 py-2 bg-slate-900/60 border-b border-slate-800 flex flex-wrap gap-1.5 shrink-0">
@@ -726,7 +750,6 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({ state, onClose
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </aside>
   );
 };

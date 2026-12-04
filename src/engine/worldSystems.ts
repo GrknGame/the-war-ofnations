@@ -1,17 +1,21 @@
 import {
   CouncilResolution,
   CouncilResolutionType,
+  CouncilVoteChoice,
   Country,
   CountryAIPersonality,
-  DiplomaticRelation,
   GameState,
   HistoricalMemoryEntry,
   NaturalDisaster,
   NaturalDisasterType,
   NewsItem,
+  StrategicStraitId,
+  WorldCouncilState,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
+import { convertUsdToCountryTreasury } from './internationalTrade';
+import { STRATEGIC_STRAITS } from './waterControl';
 
 function makeNews(
   state: GameState,
@@ -55,14 +59,88 @@ export function derivePersonalityForCountry(c: Country): CountryAIPersonality {
   return pool[hash % pool.length];
 }
 
-export function initializeAIPersonalitiesAndMemory(state: GameState): void {
-  if (!state.worldCouncil) {
-    const diplomaticInfluence: Record<string, number> = {};
-    for (const c of Object.values(state.countries)) {
+function getEligibleSovereigns(state: GameState): Country[] {
+  return Object.values(state.countries)
+    .filter((c) => !c.isExileMode && !c.id.startsWith('REB_') && c.population > 100_000)
+    .sort((a, b) => a.globalRank - b.globalRank);
+}
+
+export function syncWorldCouncilSeats(state: GameState, forceElection = false): WorldCouncilState {
+  const sorted = getEligibleSovereigns(state);
+  const existing = state.worldCouncil;
+  const diplomaticInfluence: Record<string, number> = { ...(existing?.diplomaticInfluence || {}) };
+  for (const c of Object.values(state.countries)) {
+    if (diplomaticInfluence[c.id] === undefined) {
       diplomaticInfluence[c.id] = Math.round(15 + Math.max(0, 30 - c.globalRank) * 2);
     }
-    state.worldCouncil = { resolutions: [], diplomaticInfluence };
   }
+
+  // Dynamic 5 Permanent Members: top 5 globalRank countries
+  const permanentMemberIds = sorted.slice(0, 5).map((c) => c.id);
+  const permSet = new Set(permanentMemberIds);
+
+  const campaignBoosts: Record<string, number> = { ...(existing?.campaignBoosts || {}) };
+  let termMemberIds = (existing?.termMemberIds || []).filter((id) => state.countries[id] && !permSet.has(id));
+  let nextElectionDay = existing?.nextElectionDay ?? 730;
+
+  if (termMemberIds.length < 10 || forceElection || state.day >= nextElectionDay) {
+    const candidates = sorted
+      .filter((c) => !permSet.has(c.id))
+      .map((c) => {
+        const inf = diplomaticInfluence[c.id] ?? 15;
+        const boost = campaignBoosts[c.id] ?? 0;
+        const sanctionPenalty = (c.sanctionedBy?.length || 0) * 14;
+        const warPenalty = Object.values(c.relations).some((r) => r.atWar) ? 8 : 0;
+        const playerGrace = c.id === state.playerCountryId && state.day < 30 ? 45 : 0;
+        const score =
+          Math.max(0, 75 - c.globalRank * 1.4) +
+          c.legitimacy * 0.45 +
+          inf * 0.5 +
+          boost +
+          playerGrace -
+          sanctionPenalty -
+          warPenalty;
+        return { id: c.id, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    termMemberIds = candidates.slice(0, 10).map((x) => x.id);
+    if (forceElection || state.day >= nextElectionDay) {
+      nextElectionDay = state.day + 730;
+      for (const k of Object.keys(campaignBoosts)) {
+        campaignBoosts[k] = 0;
+      }
+    }
+  }
+
+  if (existing) {
+    existing.resolutions = existing.resolutions || [];
+    existing.diplomaticInfluence = diplomaticInfluence;
+    existing.permanentMemberIds = permanentMemberIds;
+    existing.termMemberIds = termMemberIds;
+    existing.nextElectionDay = nextElectionDay;
+    existing.campaignBoosts = campaignBoosts;
+    existing.playerVoteHistory = existing.playerVoteHistory || [];
+    existing.activePeacekeepingWarIds = existing.activePeacekeepingWarIds || [];
+    return existing;
+  }
+
+  state.worldCouncil = {
+    resolutions: [],
+    diplomaticInfluence,
+    permanentMemberIds,
+    termMemberIds,
+    nextElectionDay,
+    campaignBoosts,
+    playerVoteHistory: [],
+    activePeacekeepingWarIds: [],
+  };
+
+  return state.worldCouncil;
+}
+
+export function initializeAIPersonalitiesAndMemory(state: GameState): void {
+  syncWorldCouncilSeats(state, false);
   if (!state.activeDisasters) state.activeDisasters = [];
   if (!state.migrationWaves) state.migrationWaves = [];
 
@@ -136,33 +214,104 @@ export function getPersonalityLabelTR(p?: CountryAIPersonality): string {
 
 // ── 2. WORLD COUNCIL (DÜNYA KONSEYİ) ─────────────────────────────────────────
 
+export function getCouncilMemberRole(
+  state: GameState,
+  countryId: string
+): 'permanent' | 'term' | 'observer' {
+  const wc =
+    state.worldCouncil?.permanentMemberIds?.length === 5 &&
+    state.worldCouncil?.termMemberIds?.length === 10
+      ? state.worldCouncil
+      : syncWorldCouncilSeats(state, false);
+  if ((wc.permanentMemberIds || []).includes(countryId)) return 'permanent';
+  if ((wc.termMemberIds || []).includes(countryId)) return 'term';
+  return 'observer';
+}
+
+export function campaignForCouncilSeat(
+  state: GameState,
+  countryId: string,
+  budgetUsd = 900
+): { ok: boolean; msg: string } {
+  const wc = syncWorldCouncilSeats(state, false);
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  if ((wc.permanentMemberIds || []).includes(countryId)) {
+    return { ok: false, msg: 'Ülkeniz zaten 5 Daimi Konsey Üyesi arasında (Veto yetkili).' };
+  }
+  const cost = convertUsdToCountryTreasury(budgetUsd, c);
+  if (c.economy.treasury < cost) {
+    return { ok: false, msg: `Konsey seçimi kampanyası için ${cost.toLocaleString('tr-TR')} ${c.currencyCode} gerekiyor.` };
+  }
+  c.economy.treasury -= cost;
+  wc.campaignBoosts = wc.campaignBoosts || {};
+  wc.campaignBoosts[countryId] = Math.min(80, (wc.campaignBoosts[countryId] ?? 0) + 18);
+  wc.diplomaticInfluence[countryId] = Math.min(100, (wc.diplomaticInfluence[countryId] ?? 15) + 6);
+  return {
+    ok: true,
+    msg: `Konsey dönemsel üyelik kampanyası yürütüldü (+18 Seçim Desteği, +6 Nüfuz · Maliyet: ${cost.toLocaleString('tr-TR')} ${c.currencyCode}).`,
+  };
+}
+
 export function proposeCouncilResolution(
   state: GameState,
   proposerId: string,
   type: CouncilResolutionType,
-  targetCountryId?: string
+  targetCountryId?: string,
+  opts?: { targetGroupId?: string; targetStraitId?: StrategicStraitId }
 ): { ok: boolean; msg: string } {
   initializeAIPersonalitiesAndMemory(state);
+  const wc = state.worldCouncil!;
   const proposer = state.countries[proposerId];
   if (!proposer) return { ok: false, msg: 'Önerge veren ülke bulunamadı.' };
 
-  const influence = state.worldCouncil!.diplomaticInfluence[proposerId] ?? 20;
-  if (influence < 12) return { ok: false, msg: 'Önerge sunmak için en az 12 Diplomatik Nüfuz gerekiyor.' };
-  state.worldCouncil!.diplomaticInfluence[proposerId] = influence - 12;
+  const role = getCouncilMemberRole(state, proposerId);
+  if (role === 'observer') {
+    return { ok: false, msg: 'Tasarı sunmak için Konsey üyeliği (Daimi 5 veya 10 Dönem Üyesi) gerekiyor.' };
+  }
+
+  const influence = wc.diplomaticInfluence[proposerId] ?? 20;
+  if (influence < 10) return { ok: false, msg: 'Önerge sunmak için en az 10 Diplomatik Nüfuz gerekiyor.' };
+  wc.diplomaticInfluence[proposerId] = influence - 10;
 
   const targetName = targetCountryId ? state.countries[targetCountryId]?.nameTR || targetCountryId : 'Küresel';
+  const groupName = opts?.targetGroupId ? state.armedGroups?.[opts.targetGroupId]?.name || opts.targetGroupId : 'Silahlı Örgüt';
+  const straitName = opts?.targetStraitId
+    ? STRATEGIC_STRAITS.find((s) => s.id === opts.targetStraitId)?.nameTR || opts.targetStraitId
+    : 'Stratejik Boğaz/Su Hattı';
+
   const titles: Record<CouncilResolutionType, { t: string; d: string }> = {
     economic_sanctions: {
-      t: `${targetName} İçin Ekonomik Yaptırım Tasarısı`,
-      d: `${targetName} ticaret ve lojistik hatlarına uluslararası yaptırım uygulanmasını öngörür.`,
+      t: `${targetName} İçin Ekonomik Yaptırım & Ticaret Kısıtı`,
+      d: `${targetName} ile aktif ticaret anlaşmalarını askıya alır, yaptırım ve finansal baskı uygular.`,
     },
     war_crimes_condemnation: {
       t: `${targetName} Savaş Suçu Kınama Kararı`,
-      d: `${targetName} hükümetinin küresel meşruiyetini ve diplomatik ilişkilerini zedeler.`,
+      d: `${targetName} meşruiyetini düşürür ve üye devletlere meşru müdahale gerekçesi (Casus Belli) doğurur.`,
+    },
+    treaty_breach_condemnation: {
+      t: `${targetName} Antlaşma İhlali Kınaması`,
+      d: `Uluslararası sözleşme ihlali sebebiyle ${targetName} yönetimine kınama ve yaptırım baskısı uygular.`,
     },
     peacekeeping_ceasefire: {
-      t: `${targetName} Cephesinde Acil Ateşkes & Barış Gücü`,
-      d: `Aktif savaşta taraflara ateşkes ve sınır gerilimini düşürme çağrısı yapar.`,
+      t: `${targetName} Cephesinde Acil Ateşkes Çağrısı`,
+      d: `Aktif savaşta taraflara ateşkes çağrısı yapar ve savaş yorgunluğunu hızlandırır.`,
+    },
+    peacekeeping_force: {
+      t: `${targetName} Bölgesine Konsey Barış Gücü Konuşlandırması`,
+      d: `Çatışma bölgesine barış gücü göndererek günlük muharebe şiddetini %35 düşürür; destekçilere bakım maliyeti yansır.`,
+    },
+    strait_water_mediation: {
+      t: `${straitName} / ${targetName} Su & Geçiş Arabuluculuğu`,
+      d: `Kapatılan boğazları veya kesilen nehir/baraj akışlarını uluslararası geçiş rejimine açmayı hedefler.`,
+    },
+    occupation_recognition: {
+      t: `${targetName} Kontrolündeki Bölgelerin Statü Tanınması`,
+      d: `${targetName} tarafından işgal altında tutulan bölgelerin diplomatik olarak tanınmasını oylar.`,
+    },
+    terror_list_designation: {
+      t: `${groupName} Yapısının Küresel Terör Listesine Alınması`,
+      d: `${groupName} örgütünün finansman kanallarını keser ve destekçi devletlere ağır meşruiyet cezası uygular.`,
     },
     global_trade_accord: {
       t: 'Küresel Tedarik & Gümrük Anlaşması',
@@ -179,16 +328,24 @@ export function proposeCouncilResolution(
     type,
     proposerId,
     targetCountryId,
+    targetGroupId: opts?.targetGroupId,
+    targetStraitId: opts?.targetStraitId,
     titleTR: titles[type].t,
     descTR: titles[type].d,
     yesVotes: [proposerId],
-    noVotes: targetCountryId ? [targetCountryId] : [],
+    noVotes: targetCountryId && targetCountryId !== proposerId ? [targetCountryId] : [],
     abstainVotes: [],
     status: 'voting',
     proposedDay: state.day,
     deadlineDay: state.day + 30,
   };
-  state.worldCouncil!.resolutions.unshift(res);
+  wc.resolutions.unshift(res);
+  if (proposerId === state.playerCountryId) {
+    wc.playerVoteHistory = [
+      { resolutionId: res.id, titleTR: res.titleTR, vote: 'yes' as const, day: state.day },
+      ...(wc.playerVoteHistory || []),
+    ].slice(0, 30);
+  }
   state.news.unshift(
     makeNews(
       state,
@@ -202,39 +359,269 @@ export function proposeCouncilResolution(
   return { ok: true, msg: 'Konsey tasarısı oylamaya sunuldu.' };
 }
 
+function recordPlayerVote(wc: WorldCouncilState, res: CouncilResolution, voteChoice: CouncilVoteChoice, day: number): void {
+  const hist = wc.playerVoteHistory || [];
+  const existing = hist.find((h) => h.resolutionId === res.id);
+  if (existing) {
+    existing.vote = voteChoice;
+    existing.day = day;
+  } else {
+    hist.unshift({ resolutionId: res.id, titleTR: res.titleTR, vote: voteChoice, day });
+  }
+  wc.playerVoteHistory = hist.slice(0, 30);
+}
+
+function resolveCouncilOutcome(state: GameState, res: CouncilResolution, news: NewsItem[]): void {
+  const wc = state.worldCouncil!;
+  const target = res.targetCountryId ? state.countries[res.targetCountryId] : undefined;
+
+  if (res.status === 'passed') {
+    if (res.type === 'economic_sanctions' && target) {
+      if (!target.sanctionedBy.includes('WORLD_COUNCIL')) target.sanctionedBy.push('WORLD_COUNCIL');
+      target.economy.inflation = Math.min(95, target.economy.inflation + 5);
+      // Suspend active bilateral agreements of target with council members
+      const memberIds = new Set([...(wc.permanentMemberIds || []), ...(wc.termMemberIds || [])]);
+      for (const ag of state.agreements || []) {
+        if (ag.status !== 'active') continue;
+        const involvesTarget = ag.fromCountryId === target.id || ag.toCountryId === target.id;
+        const otherId = ag.fromCountryId === target.id ? ag.toCountryId : ag.fromCountryId;
+        if (involvesTarget && memberIds.has(otherId)) {
+          ag.status = 'suspended';
+          ag.detailsTR = `${ag.detailsTR} (Konsey yaptırımı nedeniyle askıya alındı)`;
+        }
+      }
+      if (target.economy.tradeProfile) {
+        target.economy.tradeProfile.tradeReliability = Math.max(20, target.economy.tradeProfile.tradeReliability - 12);
+      }
+    } else if ((res.type === 'war_crimes_condemnation' || res.type === 'treaty_breach_condemnation') && target) {
+      target.legitimacy = Math.max(8, target.legitimacy - 12);
+      target.stability = Math.max(10, target.stability - 6);
+      // Grant Casus Belli to Council members
+      for (const cId of [...(wc.permanentMemberIds || []), ...(wc.termMemberIds || [])]) {
+        const mc = state.countries[cId];
+        if (!mc || mc.id === target.id) continue;
+        if (!mc.relations[target.id]) {
+          mc.relations[target.id] = {
+            score: -25,
+            atWar: false,
+            allianceUntilDay: 0,
+            nonAggressionUntilDay: 0,
+            militaryAccess: false,
+            embargo: false,
+            casusBelliUntilDay: state.day + 365,
+            truceUntilDay: 0,
+            lastEnvoyDay: 0,
+          };
+        } else {
+          mc.relations[target.id].casusBelliUntilDay = Math.max(
+            mc.relations[target.id].casusBelliUntilDay || 0,
+            state.day + 365
+          );
+          mc.relations[target.id].score = Math.max(-100, mc.relations[target.id].score - 12);
+        }
+      }
+    } else if (res.type === 'peacekeeping_ceasefire' && target) {
+      target.warExhaustion = Math.min(100, (target.warExhaustion ?? 0) + 22);
+    } else if (res.type === 'peacekeeping_force' && target) {
+      wc.activePeacekeepingWarIds = wc.activePeacekeepingWarIds || [];
+      for (const war of Object.values(state.wars)) {
+        if (war.attackers.includes(target.id) || war.defenders.includes(target.id)) {
+          if (!wc.activePeacekeepingWarIds.includes(war.id)) {
+            wc.activePeacekeepingWarIds.push(war.id);
+          }
+        }
+      }
+      res.peacekeeperContribIds = [...res.yesVotes.slice(0, 6)];
+    } else if (res.type === 'strait_water_mediation') {
+      if (res.targetStraitId && state.straitStates?.[res.targetStraitId]) {
+        const st = state.straitStates[res.targetStraitId];
+        st.policy = 'open';
+        st.tollMultiplier = 1.0;
+      }
+      if (target && state.damStates) {
+        for (const dam of Object.values(state.damStates)) {
+          if (state.provinces[dam.provinceId]?.owner === target.id && dam.flowMode === 'closed') {
+            dam.flowMode = 'restricted';
+          }
+        }
+        target.damCutoffActive = false;
+      }
+    } else if (res.type === 'occupation_recognition' && target) {
+      let transferred = 0;
+      for (const p of Object.values(state.provinces)) {
+        if (p.occupiedBy === target.id) {
+          p.owner = target.id;
+          p.occupiedBy = null;
+          transferred++;
+        }
+      }
+      target.legitimacy = Math.min(100, target.legitimacy + (transferred > 0 ? 8 : 5));
+    } else if (res.type === 'terror_list_designation' && res.targetGroupId) {
+      const grp = state.armedGroups?.[res.targetGroupId];
+      if (grp) {
+        grp.terrorListedByCouncil = true;
+        grp.treasury = Math.round(grp.treasury * 0.72);
+        grp.morale = Math.max(15, grp.morale - 10);
+        for (const spId of grp.sponsorStateIds) {
+          const sp = state.countries[spId];
+          if (sp) {
+            sp.legitimacy = Math.max(10, sp.legitimacy - 12);
+            if (!sp.sanctionedBy.includes('WORLD_COUNCIL')) sp.sanctionedBy.push('WORLD_COUNCIL');
+          }
+        }
+      }
+    } else if (res.type === 'global_trade_accord' && state.globalSupplyHealth) {
+      state.globalSupplyHealth.chips = Math.min(100, state.globalSupplyHealth.chips + 8);
+      state.globalSupplyHealth.food = Math.min(100, state.globalSupplyHealth.food + 8);
+    } else if (res.type === 'arms_limitation') {
+      for (const c of Object.values(state.countries)) {
+        if (c.economy.spending.military > 65) c.economy.spending.military = 65;
+      }
+    }
+
+    news.push(
+      makeNews(
+        state,
+        res.proposerId,
+        'diplomacy',
+        `Konsey Kararı Kabul Edildi: ${res.titleTR}`,
+        `Oylama ${res.yesVotes.length} Evet / ${res.noVotes.length} Hayır ile onaylandı ve yürürlüğe girdi.`,
+        true
+      )
+    );
+  } else if (res.status === 'vetoed') {
+    const vetoCountry = res.vetoedBy ? state.countries[res.vetoedBy]?.nameTR || res.vetoedBy : 'Daimi Üye';
+    news.push(
+      makeNews(
+        state,
+        res.vetoedBy || res.proposerId,
+        'diplomacy',
+        `Konsey Tasarısı VETO Edildi: ${res.titleTR}`,
+        `${vetoCountry}, Daimi Üye veto yetkisini kullanarak tasarıyı bloke etti.`,
+        true
+      )
+    );
+  } else {
+    news.push(
+      makeNews(
+        state,
+        res.proposerId,
+        'diplomacy',
+        `Konsey Tasarısı Reddedildi: ${res.titleTR}`,
+        `Oylama ${res.yesVotes.length} Evet / ${res.noVotes.length} Hayır sonucuyla reddedildi.`
+      )
+    );
+  }
+
+  // Sync player vote outcome history
+  const histEntry = (wc.playerVoteHistory || []).find((h) => h.resolutionId === res.id);
+  if (histEntry) histEntry.outcome = res.status;
+}
+
+/**
+ * Central World Council voting action shared identically by UI & AI.
+ */
+export function vote(
+  state: GameState,
+  resId: string,
+  countryId: string,
+  choice: CouncilVoteChoice
+): { ok: boolean; msg: string } {
+  const wc = syncWorldCouncilSeats(state, false);
+  const res = wc.resolutions.find((r) => r.id === resId);
+  if (!res || res.status !== 'voting') return { ok: false, msg: 'Aktif oylama bulunamadı.' };
+
+  const role = getCouncilMemberRole(state, countryId);
+  if (role === 'observer') {
+    return { ok: false, msg: 'Konsey oylamasına yalnızca 5 Daimi ve 10 Dönem Üyesi katılabilir.' };
+  }
+
+  if (choice === 'veto') {
+    if (role !== 'permanent') {
+      return { ok: false, msg: 'Veto yetkisi yalnızca 5 Daimi Konsey Üyesine aittir.' };
+    }
+    res.yesVotes = res.yesVotes.filter((id) => id !== countryId);
+    res.noVotes = res.noVotes.filter((id) => id !== countryId);
+    res.abstainVotes = res.abstainVotes.filter((id) => id !== countryId);
+    res.noVotes.push(countryId);
+    res.vetoedBy = countryId;
+    res.status = 'vetoed';
+    res.expiresDay = state.day + 180;
+
+    // Veto reputation & influence cost
+    const vetoC = state.countries[countryId];
+    wc.diplomaticInfluence[countryId] = Math.max(0, (wc.diplomaticInfluence[countryId] ?? 25) - 18);
+    if (vetoC) {
+      vetoC.legitimacy = Math.max(10, vetoC.legitimacy - (res.yesVotes.length >= 4 ? 5 : 2));
+    }
+    if (countryId === state.playerCountryId) {
+      recordPlayerVote(wc, res, 'veto', state.day);
+    }
+    const vetoNews: NewsItem[] = [];
+    resolveCouncilOutcome(state, res, vetoNews);
+    state.news.unshift(...vetoNews);
+    return {
+      ok: true,
+      msg: `${vetoC?.nameTR || countryId} Daimi Üye vetosuyla tasarı reddedildi (-18 Nüfuz).`,
+    };
+  }
+
+  res.yesVotes = res.yesVotes.filter((id) => id !== countryId);
+  res.noVotes = res.noVotes.filter((id) => id !== countryId);
+  res.abstainVotes = res.abstainVotes.filter((id) => id !== countryId);
+  if (choice === 'yes') res.yesVotes.push(countryId);
+  else if (choice === 'no') res.noVotes.push(countryId);
+  else res.abstainVotes.push(countryId);
+
+  if (countryId === state.playerCountryId) {
+    recordPlayerVote(wc, res, choice, state.day);
+  }
+
+  return {
+    ok: true,
+    msg: `Oyunuz (${choice === 'yes' ? 'Evet' : choice === 'no' ? 'Hayır' : 'Çekimser'}) kaydedildi.`,
+  };
+}
+
 export function voteCouncilResolution(
   state: GameState,
   countryId: string,
   resolutionId: string,
-  vote: 'yes' | 'no' | 'abstain'
+  choice: CouncilVoteChoice
 ): { ok: boolean; msg: string } {
-  const res = state.worldCouncil?.resolutions.find((r) => r.id === resolutionId);
-  if (!res || res.status !== 'voting') return { ok: false, msg: 'Aktif oylama bulunamadı.' };
-  res.yesVotes = res.yesVotes.filter((id) => id !== countryId);
-  res.noVotes = res.noVotes.filter((id) => id !== countryId);
-  res.abstainVotes = res.abstainVotes.filter((id) => id !== countryId);
-  if (vote === 'yes') res.yesVotes.push(countryId);
-  else if (vote === 'no') res.noVotes.push(countryId);
-  else res.abstainVotes.push(countryId);
-  return { ok: true, msg: `Oyunuz (${vote === 'yes' ? 'Evet' : vote === 'no' ? 'Hayır' : 'Çekimser'}) kaydedildi.` };
+  return vote(state, resolutionId, countryId, choice);
 }
 
 export function spendDiplomaticLeverageOnResolution(
   state: GameState,
   countryId: string,
   resolutionId: string,
-  direction: 'yes' | 'no'
+  direction: 'yes' | 'no',
+  method: 'influence' | 'treasury' = 'influence'
 ): { ok: boolean; msg: string } {
-  const res = state.worldCouncil?.resolutions.find((r) => r.id === resolutionId);
+  const wc = syncWorldCouncilSeats(state, false);
+  const res = wc.resolutions.find((r) => r.id === resolutionId);
   if (!res || res.status !== 'voting') return { ok: false, msg: 'Aktif oylama bulunamadı.' };
-  const inf = state.worldCouncil!.diplomaticInfluence[countryId] ?? 0;
-  if (inf < 15) return { ok: false, msg: 'Lobi yapmak için 15 Diplomatik Nüfuz gerekiyor.' };
-  state.worldCouncil!.diplomaticInfluence[countryId] = inf - 15;
+  const actor = state.countries[countryId];
+  if (!actor) return { ok: false, msg: 'Ülke bulunamadı.' };
 
-  // Sway up to 3 undecided or opposite AI members
+  if (method === 'treasury') {
+    const cost = convertUsdToCountryTreasury(650, actor);
+    if (actor.economy.treasury < cost) {
+      return { ok: false, msg: `Lobi desteği için ${cost.toLocaleString('tr-TR')} ${actor.currencyCode} hazine gerekiyor.` };
+    }
+    actor.economy.treasury -= cost;
+  } else {
+    const inf = wc.diplomaticInfluence[countryId] ?? 0;
+    if (inf < 15) return { ok: false, msg: 'Lobi yapmak için 15 Diplomatik Nüfuz gerekiyor.' };
+    wc.diplomaticInfluence[countryId] = inf - 15;
+  }
+
+  const councilMembers = new Set([...(wc.permanentMemberIds || []), ...(wc.termMemberIds || [])]);
   let swayed = 0;
-  for (const c of Object.values(state.countries)) {
-    if (c.isPlayer || c.id === res.targetCountryId || c.globalRank > 25) continue;
+  for (const mId of councilMembers) {
+    const c = state.countries[mId];
+    if (!c || c.isPlayer || c.id === res.targetCountryId) continue;
     if (direction === 'yes' && !res.yesVotes.includes(c.id)) {
       res.noVotes = res.noVotes.filter((id) => id !== c.id);
       res.abstainVotes = res.abstainVotes.filter((id) => id !== c.id);
@@ -248,88 +635,127 @@ export function spendDiplomaticLeverageOnResolution(
     }
     if (swayed >= 3) break;
   }
-  return { ok: true, msg: `Diplomatik kulis sonucu ${swayed} ülkenin oyu yönlendirildi.` };
+  return {
+    ok: true,
+    msg: `Diplomatik kulis sonucu ${swayed} Konsey üyesinin oyu yönlendirildi.`,
+  };
 }
 
 export function processWorldCouncilMonthly(state: GameState): NewsItem[] {
   const news: NewsItem[] = [];
   initializeAIPersonalitiesAndMemory(state);
-  const wc = state.worldCouncil!;
+  const prevTermSet = new Set(state.worldCouncil?.termMemberIds || []);
+  const prevElectionDay = state.worldCouncil?.nextElectionDay ?? 730;
+  const wc = syncWorldCouncilSeats(state, false);
+
+  if (state.day >= prevElectionDay && prevTermSet.size > 0) {
+    const playerWon = (wc.termMemberIds || []).includes(state.playerCountryId) || (wc.permanentMemberIds || []).includes(state.playerCountryId);
+    news.push(
+      makeNews(
+        state,
+        state.playerCountryId,
+        'diplomacy',
+        'Dünya Konseyi 2 Yıllık Dönem Seçimleri Tamamlandı',
+        playerWon
+          ? 'Yeni 2 yıllık dönemde ülkeniz Dünya Konseyi masasında yerini aldı.'
+          : 'Yeni 2 yıllık Konsey seçiminde yeterli oya ulaşılamadı; bir sonraki seçim için diplomatik kampanya başlatabilirsiniz.',
+        true
+      )
+    );
+  }
 
   // Regenerate diplomatic influence monthly
   for (const c of Object.values(state.countries)) {
-    const gain = c.globalRank <= 10 ? 5 : c.globalRank <= 25 ? 3 : 2;
+    const isPerm = (wc.permanentMemberIds || []).includes(c.id);
+    const isTerm = (wc.termMemberIds || []).includes(c.id);
+    const gain = isPerm ? 7 : isTerm ? 5 : c.globalRank <= 30 ? 3 : 2;
     wc.diplomaticInfluence[c.id] = Math.min(100, (wc.diplomaticInfluence[c.id] ?? 15) + gain);
   }
+
+  // Clean expired peacekeeping wars & charge peacekeeping upkeep
+  wc.activePeacekeepingWarIds = (wc.activePeacekeepingWarIds || []).filter((wId) => Boolean(state.wars[wId]));
+  if (wc.activePeacekeepingWarIds.length > 0) {
+    for (const cId of [...(wc.permanentMemberIds || []), ...(wc.termMemberIds || [])]) {
+      const mc = state.countries[cId];
+      if (!mc) continue;
+      const upkeep = convertUsdToCountryTreasury(110 * wc.activePeacekeepingWarIds.length, mc);
+      if (mc.economy.treasury >= upkeep) {
+        mc.economy.treasury -= upkeep;
+      }
+    }
+  }
+
+  // Non-compliance penalty if a council member signs/keeps active trade with a UN-sanctioned target
+  for (const ag of state.agreements || []) {
+    if (ag.status !== 'active') continue;
+    const fromC = state.countries[ag.fromCountryId];
+    const toC = state.countries[ag.toCountryId];
+    if (fromC?.sanctionedBy.includes('WORLD_COUNCIL') && toC) {
+      wc.diplomaticInfluence[toC.id] = Math.max(0, (wc.diplomaticInfluence[toC.id] ?? 15) - 3);
+    }
+    if (toC?.sanctionedBy.includes('WORLD_COUNCIL') && fromC) {
+      wc.diplomaticInfluence[fromC.id] = Math.max(0, (wc.diplomaticInfluence[fromC.id] ?? 15) - 3);
+    }
+  }
+
+  const councilVoterIds = [...(wc.permanentMemberIds || []), ...(wc.termMemberIds || [])];
+  const permSet = new Set(wc.permanentMemberIds || []);
 
   for (const res of wc.resolutions) {
     if (res.status !== 'voting') continue;
 
-    // AI members cast votes based on relations & personality
-    for (const c of Object.values(state.countries)) {
-      if (c.isPlayer || c.globalRank > 30) continue;
+    // AI Council members vote through the central `vote` function
+    for (const voterId of councilVoterIds) {
+      const c = state.countries[voterId];
+      if (!c || c.isPlayer) continue;
       if (res.yesVotes.includes(c.id) || res.noVotes.includes(c.id) || res.abstainVotes.includes(c.id)) continue;
 
       let support = 0;
       if (res.type === 'global_trade_accord') {
-        support += c.aiPersonality === 'mercantile' || c.aiPersonality === 'peaceful' ? 30 : 10;
+        support += c.aiPersonality === 'mercantile' || c.aiPersonality === 'peaceful' ? 30 : 12;
       } else if (res.type === 'arms_limitation') {
         support += c.aiPersonality === 'peaceful' ? 28 : c.aiPersonality === 'expansionist' ? -28 : 5;
+      } else if (res.type === 'terror_list_designation') {
+        const grp = res.targetGroupId ? state.armedGroups?.[res.targetGroupId] : undefined;
+        support += grp?.sponsorStateIds.includes(c.id) ? -45 : 32;
+      } else if (res.type === 'strait_water_mediation') {
+        support += c.id === res.targetCountryId ? -25 : 22;
       } else if (res.targetCountryId) {
         const rel = c.relations[res.targetCountryId]?.score ?? 0;
-        support += -rel * 0.45;
-        if (c.relations[res.proposerId]?.allianceUntilDay > state.day) support += 25;
+        if (res.type === 'occupation_recognition') {
+          support += rel * 0.45 + (c.relations[res.targetCountryId]?.allianceUntilDay > state.day ? 28 : -10);
+        } else {
+          support += -rel * 0.45;
+          if (c.relations[res.proposerId]?.allianceUntilDay > state.day) support += 24;
+          if (c.relations[res.targetCountryId]?.allianceUntilDay > state.day) support -= 45;
+        }
       }
 
-      if (support >= 12) res.yesVotes.push(c.id);
-      else if (support <= -10) res.noVotes.push(c.id);
-      else res.abstainVotes.push(c.id);
+      // Permanent member veto if resolution severely harms self or close ally
+      if (
+        permSet.has(c.id) &&
+        ((res.targetCountryId === c.id && res.yesVotes.length >= 3) ||
+          (res.targetCountryId &&
+            (c.relations[res.targetCountryId]?.allianceUntilDay || 0) > state.day &&
+            support <= -38 &&
+            res.yesVotes.length >= 5))
+      ) {
+        vote(state, res.id, c.id, 'veto');
+        break;
+      }
+
+      if (support >= 12) vote(state, res.id, c.id, 'yes');
+      else if (support <= -10) vote(state, res.id, c.id, 'no');
+      else vote(state, res.id, c.id, 'abstain');
     }
+
+    if (res.status !== 'voting') continue;
 
     if (state.day >= res.deadlineDay) {
       const passed = res.yesVotes.length > res.noVotes.length;
       res.status = passed ? 'passed' : 'rejected';
       res.expiresDay = state.day + 365;
-
-      if (passed) {
-        const target = res.targetCountryId ? state.countries[res.targetCountryId] : undefined;
-        if (res.type === 'economic_sanctions' && target) {
-          if (!target.sanctionedBy.includes('WORLD_COUNCIL')) target.sanctionedBy.push('WORLD_COUNCIL');
-          target.economy.inflation = Math.min(95, target.economy.inflation + 4);
-        } else if (res.type === 'war_crimes_condemnation' && target) {
-          target.legitimacy = Math.max(10, target.legitimacy - 10);
-          target.stability = Math.max(10, target.stability - 6);
-        } else if (res.type === 'peacekeeping_ceasefire' && target) {
-          target.warExhaustion = Math.min(100, (target.warExhaustion ?? 0) + 18);
-        } else if (res.type === 'global_trade_accord' && state.globalSupplyHealth) {
-          state.globalSupplyHealth.chips = Math.min(100, state.globalSupplyHealth.chips + 8);
-          state.globalSupplyHealth.food = Math.min(100, state.globalSupplyHealth.food + 8);
-        } else if (res.type === 'arms_limitation') {
-          for (const c of Object.values(state.countries)) {
-            if (c.economy.spending.military > 65) c.economy.spending.military = 65;
-          }
-        }
-        news.push(
-          makeNews(
-            state,
-            res.proposerId,
-            'diplomacy',
-            `Konsey Kararı Kabul Edildi: ${res.titleTR}`,
-            `Oylama ${res.yesVotes.length} Evet / ${res.noVotes.length} Hayır ile onaylandı ve yürürlüğe girdi.`,
-            true
-          )
-        );
-      } else {
-        news.push(
-          makeNews(
-            state,
-            res.proposerId,
-            'diplomacy',
-            `Konsey Tasarısı Reddedildi: ${res.titleTR}`,
-            `Oylama ${res.yesVotes.length} Evet / ${res.noVotes.length} Hayır sonucuyla reddedildi.`
-          )
-        );
-      }
+      resolveCouncilOutcome(state, res, news);
     }
   }
 

@@ -15,6 +15,7 @@ import { airStrikeProvince, applyOccupationPolicy, applyPeaceTreaty, orderArmyMo
 import { declareWar, resolveForeignCoupRegime, respondUltimatum } from './engine/diplomacy';
 import { resolveExileChoice, resolveRegencyChoice } from './engine/politics';
 import {
+  coerceSafeMapMode,
   loadGameSettings,
   loadLastSave,
   loadSaveById,
@@ -34,6 +35,7 @@ import { GameModals } from './components/Modals';
 import { NewspaperOverlay } from './components/NewspaperOverlay';
 import { ScenarioEditorModal } from './components/ScenarioEditorModal';
 import { LabelCoord, resetAllMapLabelsInDatabase, saveMapLabelsToDatabase } from './network/mapLabelsApi';
+import { measureClick, recordPerfSample } from './utils/perfMonitor';
 
 const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions', 'water'];
 const SPEED_MS: Record<GameSpeed, number> = {
@@ -63,6 +65,8 @@ export default function App() {
   const [armyMoveTargetMode, setArmyMoveTargetMode] = useState(false);
   const [airStrikeTargetMode, setAirStrikeTargetMode] = useState(false);
   const [armyInspectorOpen, setArmyInspectorOpen] = useState(false);
+  const [showAgreementsOnMap, setShowAgreementsOnMap] = useState(false);
+  const [showArmedGroupsOverlay, setShowArmedGroupsOverlay] = useState(true);
   const [hudToast, setHudToast] = useState<{ msg: string; seq: number } | null>(null);
   const [focusProvinceRequest, setFocusProvinceRequest] = useState<{ id: number; seq: number } | null>(null);
   const [focusCountryRequest, setFocusCountryRequest] = useState<{ iso3: string; seq: number } | null>(null);
@@ -198,12 +202,13 @@ export default function App() {
     const timer = window.setInterval(() => {
       setGameState((prev) => {
         if (!prev || prev.speed === 0) return prev;
-        const next = advanceGameDay(prev);
+        const next = advanceGameDay(prev, { armedGroupActivity: settings.armedGroupActivity });
         if (next.isMultiplayer) {
           mpClient.broadcastStateSync(next);
         }
         // Auto-save every 30 days
         if (settings.autoSaveEnabled && next.day > 0 && next.day % 30 === 0) {
+          const saveStart = performance.now();
           const assignments: Record<string, string> = {};
           lobbyRef.current?.players.forEach((p) => {
             assignments[p.playerId] = p.countryId;
@@ -214,14 +219,18 @@ export default function App() {
             undefined,
             Object.keys(assignments).length > 0 ? assignments : undefined,
             `autosave_${next.scenarioId}_${next.playerCountryId}`
-          ).catch(() => {});
+          )
+            .then(() => {
+              recordPerfSample('background', 'autoSave', performance.now() - saveStart);
+            })
+            .catch(() => {});
         }
         return next;
       });
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, profile.playerId]);
+  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, settings.armedGroupActivity, profile.playerId]);
 
   // Auto-surface Clash Mode when a battle involving the player first starts
   useEffect(() => {
@@ -483,13 +492,15 @@ export default function App() {
   }, [view, handleSetSpeed]);
 
   const handleStartSinglePlayer = (opts: GameSetupOptions) => {
-    if (!mapData) return;
-    gameAudio.warHorn();
-    seenPlayerBattleIdsRef.current.clear();
-    setActiveClashBattleId(null);
-    const fresh = createInitialGameState(opts, mapData);
-    setGameState(fresh);
-    setView('game');
+    measureClick('Oyunu Başlat', 'handleStartSinglePlayer', () => {
+      if (!mapData) return;
+      gameAudio.warHorn();
+      seenPlayerBattleIdsRef.current.clear();
+      setActiveClashBattleId(null);
+      const fresh = createInitialGameState(opts, mapData);
+      setGameState(fresh);
+      setView('game');
+    });
   };
 
   const handleContinueLastSave = async () => {
@@ -579,6 +590,13 @@ export default function App() {
   if (!mapData) {
     return (
       <div className="min-h-screen bg-[#090e17] text-amber-400 flex flex-col items-center justify-center gap-3">
+        <div className="w-14 h-14 rounded-lg bg-[#091322] border border-amber-500/50 overflow-hidden shadow-lg">
+          <img
+            src="/assets/aistudio/Logo_865b8c78.jpg"
+            alt="The War of Nations"
+            className="w-full h-full object-cover"
+          />
+        </div>
         <div className="font-display text-xl tracking-widest">THE WAR OF NATIONS</div>
         <div className="text-xs text-slate-400">195 Ülke & 3.556 Eyalet harita verisi hazırlanıyor...</div>
       </div>
@@ -627,6 +645,8 @@ export default function App() {
           sensitivity={settings.sensitivity}
           lowSpecMode={settings.lowSpecMode}
           waveAnimationEnabled={settings.waveAnimationEnabled}
+          showAgreementsOnMap={showAgreementsOnMap}
+          showArmedGroupsOverlay={showArmedGroupsOverlay}
           focusProvinceRequest={focusProvinceRequest}
           focusCountryRequest={focusCountryRequest}
           labelEditorActive={labelEditorOpen}
@@ -661,32 +681,36 @@ export default function App() {
             setArmyInspectorOpen((prev) => !prev);
           }}
           onMoveArmyOrder={(armyId, targetProvinceId) => {
-            const latest = stateRef.current;
-            if (!latest) return;
-            if (latest.isMultiplayer && !isMpHost) {
-              mpClient.sendAction({ type: 'MOVE_ARMY', payload: { armyId, targetProvinceId } });
-              return;
-            }
-            const next = structuredClone(latest);
-            const res = orderArmyMove(next, next.playerCountryId, armyId, targetProvinceId);
-            if (res.ok) {
-              stateRef.current = next;
-              handleUpdateState(next);
-            }
-            setHudToast({ msg: res.msg, seq: Date.now() });
-            setArmyMoveTargetMode(false);
+            measureClick('Ordu Sevk', 'onMoveArmyOrder', () => {
+              const latest = stateRef.current;
+              if (!latest) return;
+              if (latest.isMultiplayer && !isMpHost) {
+                mpClient.sendAction({ type: 'MOVE_ARMY', payload: { armyId, targetProvinceId } });
+                return;
+              }
+              const next = structuredClone(latest);
+              const res = orderArmyMove(next, next.playerCountryId, armyId, targetProvinceId);
+              if (res.ok) {
+                stateRef.current = next;
+                handleUpdateState(next);
+              }
+              setHudToast({ msg: res.msg, seq: Date.now() });
+              setArmyMoveTargetMode(false);
+            });
           }}
           onAirStrikeOrder={(targetProvinceId) => {
-            const latest = stateRef.current;
-            if (!latest) return;
-            const next = structuredClone(latest);
-            const res = airStrikeProvince(next, next.playerCountryId, targetProvinceId, selectedArmyIds[0]);
-            if (res.ok) {
-              stateRef.current = next;
-              handleUpdateState(next);
-            }
-            setHudToast({ msg: res.msg, seq: Date.now() });
-            setAirStrikeTargetMode(false);
+            measureClick('Hava Saldırısı', 'onAirStrikeOrder', () => {
+              const latest = stateRef.current;
+              if (!latest) return;
+              const next = structuredClone(latest);
+              const res = airStrikeProvince(next, next.playerCountryId, targetProvinceId, selectedArmyIds[0]);
+              if (res.ok) {
+                stateRef.current = next;
+                handleUpdateState(next);
+              }
+              setHudToast({ msg: res.msg, seq: Date.now() });
+              setAirStrikeTargetMode(false);
+            });
           }}
           onTogglePeaceProvince={(pid) => {
             gameAudio.click();
@@ -714,11 +738,15 @@ export default function App() {
           armyMoveTargetMode={armyMoveTargetMode}
           airStrikeTargetMode={airStrikeTargetMode}
           armyInspectorOpen={armyInspectorOpen}
+          showAgreementsOnMap={showAgreementsOnMap}
+          showArmedGroupsOverlay={showArmedGroupsOverlay}
           externalToast={hudToast}
           diplomacyCountryTarget={diplomacyFocusReq}
           chatMessages={chatMessages}
           onSetTab={setActiveTab}
-          onSetMapMode={setMapMode}
+          onSetMapMode={(m) => setMapMode(coerceSafeMapMode(m))}
+          onToggleAgreementsOnMap={() => setShowAgreementsOnMap((v) => !v)}
+          onToggleArmedGroupsOverlay={() => setShowArmedGroupsOverlay((v) => !v)}
           onSetSpeed={handleSetSpeed}
           onSelectProvince={(pid) => {
             if (pid !== null) setSelectedCountryId(null);
@@ -833,22 +861,26 @@ export default function App() {
           lang={settings.language}
           onUpdateState={handleUpdateState}
           onPeaceSign={(warId, terms: PeaceOfferTerms) => {
-            const next = structuredClone(gameState);
-            const res = applyPeaceTreaty(next, warId, next.playerCountryId, terms);
-            if (res.ok) {
-              gameAudio.peace();
-              setPeaceWarId(null);
-            }
-            handleUpdateState(next);
-            setHudToast({ msg: res.msg, seq: Date.now() });
+            measureClick('Barış İmzala', 'onPeaceSign', () => {
+              const next = structuredClone(gameState);
+              const res = applyPeaceTreaty(next, warId, next.playerCountryId, terms);
+              if (res.ok) {
+                gameAudio.peace();
+                setPeaceWarId(null);
+              }
+              handleUpdateState(next);
+              setHudToast({ msg: res.msg, seq: Date.now() });
+            });
           }}
           onConfirmDeclareWar={(targetId, justification) => {
-            const next = structuredClone(gameState);
-            const res = declareWar(next, next.playerCountryId, targetId, justification);
-            if (res.ok) gameAudio.warHorn();
-            handleUpdateState(next);
-            setPendingWarTargetId(null);
-            setHudToast({ msg: res.msg, seq: Date.now() });
+            measureClick('Savaş İlan Et', 'onConfirmDeclareWar', () => {
+              const next = structuredClone(gameState);
+              const res = declareWar(next, next.playerCountryId, targetId, justification);
+              if (res.ok) gameAudio.warHorn();
+              handleUpdateState(next);
+              setPendingWarTargetId(null);
+              setHudToast({ msg: res.msg, seq: Date.now() });
+            });
           }}
           pendingWarTargetId={pendingWarTargetId}
           onCancelDeclareWar={() => setPendingWarTargetId(null)}

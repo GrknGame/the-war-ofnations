@@ -1,4 +1,4 @@
-import { GameState, NewsItem, UnitType, WarJustificationId } from '../types/game';
+import { ArmedGroupActivityLevel, GameState, NewsItem, UnitType, WarJustificationId } from '../types/game';
 import { formatGameDate, processDynastyYearly } from './dynasty';
 import { constructBuilding, processEconomyMonthly } from './economy';
 import {
@@ -56,8 +56,14 @@ import {
   processWorldCouncilMonthly,
 } from './worldSystems';
 import { processLeaderLifeMonthly } from './modernLeaderLife';
+import { runOrgTick } from './armedGroups';
+import { measureSync, recordPerfSample } from '../utils/perfMonitor';
 
-export function advanceGameDay(prevState: GameState): GameState {
+export function advanceGameDay(
+  prevState: GameState,
+  opts?: { armedGroupActivity?: ArmedGroupActivityLevel }
+): GameState {
+  const tickStart = performance.now();
   // Shallow-copy top-level + clone mutable collections cleanly
   const state: GameState = {
     ...prevState,
@@ -129,7 +135,38 @@ export function advanceGameDay(prevState: GameState): GameState {
       ? {
           resolutions: prevState.worldCouncil.resolutions.map((r) => ({ ...r, yesVotes: [...r.yesVotes], noVotes: [...r.noVotes], abstainVotes: [...r.abstainVotes] })),
           diplomaticInfluence: { ...prevState.worldCouncil.diplomaticInfluence },
+          permanentMemberIds: prevState.worldCouncil.permanentMemberIds ? [...prevState.worldCouncil.permanentMemberIds] : undefined,
+          termMemberIds: prevState.worldCouncil.termMemberIds ? [...prevState.worldCouncil.termMemberIds] : undefined,
+          nextElectionDay: prevState.worldCouncil.nextElectionDay,
+          campaignBoosts: prevState.worldCouncil.campaignBoosts ? { ...prevState.worldCouncil.campaignBoosts } : undefined,
+          playerVoteHistory: prevState.worldCouncil.playerVoteHistory ? prevState.worldCouncil.playerVoteHistory.map((h) => ({ ...h })) : undefined,
+          activePeacekeepingWarIds: prevState.worldCouncil.activePeacekeepingWarIds ? [...prevState.worldCouncil.activePeacekeepingWarIds] : undefined,
         }
+      : undefined,
+    armedGroups: prevState.armedGroups
+      ? Object.fromEntries(
+          Object.entries(prevState.armedGroups).map(([k, g]) => [
+            k,
+            {
+              ...g,
+              regions: [...g.regions],
+              primaryCountryIds: [...g.primaryCountryIds],
+              incomeSources: [...g.incomeSources],
+              sponsorStateIds: [...g.sponsorStateIds],
+              hostileStateIds: [...g.hostileStateIds],
+              allyGroupIds: [...g.allyGroupIds],
+              rivalGroupIds: [...g.rivalGroupIds],
+              leader: { ...g.leader, traits: { ...g.leader.traits } },
+              formerLeaders: g.formerLeaders.map((fl) => ({ ...fl, traits: { ...fl.traits } })),
+              provinceInfluence: { ...g.provinceInfluence },
+              actionHistory: g.actionHistory.map((ah) => ({ ...ah })),
+            },
+          ])
+        )
+      : undefined,
+    armedGroupAttackMarkers: (prevState.armedGroupAttackMarkers || []).map((m) => ({ ...m })),
+    countryIntelOnGroups: prevState.countryIntelOnGroups
+      ? Object.fromEntries(Object.entries(prevState.countryIntelOnGroups).map(([k, v]) => [k, { ...v }]))
       : undefined,
     historyLog: [...prevState.historyLog],
     customEvents: prevState.customEvents.map((e) => ({ ...e })),
@@ -148,44 +185,56 @@ export function advanceGameDay(prevState: GameState): GameState {
   const dateStr = formatGameDate(state);
 
   // 1. Daily Province Assimilation, Religious Conversion & Unrest decay
-  for (const p of Object.values(state.provinces)) {
-    const ownerC = state.countries[p.owner];
-    if (!ownerC) continue;
-    if (p.isAssimilating && p.assimilation < 100) {
-      p.assimilation = Math.min(100, +(p.assimilation + 0.5).toFixed(1));
-      if (p.assimilation >= 100) p.isAssimilating = false;
-    }
-    if (p.isConvertingReligion && p.religionId !== ownerC.religionId) {
-      if (Math.random() < 0.04) {
-        p.religionId = ownerC.religionId;
-        p.isConvertingReligion = false;
+  measureSync('tick', 'provincesDailyLoop', () => {
+    for (const p of Object.values(state.provinces)) {
+      const ownerC = state.countries[p.owner];
+      if (!ownerC) continue;
+      if (p.isAssimilating && p.assimilation < 100) {
+        p.assimilation = Math.min(100, +(p.assimilation + 0.5).toFixed(1));
+        if (p.assimilation >= 100) p.isAssimilating = false;
+      }
+      if (p.isConvertingReligion && p.religionId !== ownerC.religionId) {
+        if (Math.random() < 0.04) {
+          p.religionId = ownerC.religionId;
+          p.isConvertingReligion = false;
+        }
+      }
+      if (p.loyalty < 85 && !p.unrest && !p.occupiedBy) {
+        p.loyalty = Math.min(85, p.loyalty + 0.05);
       }
     }
-    if (p.loyalty < 85 && !p.unrest && !p.occupiedBy) {
-      p.loyalty = Math.min(85, p.loyalty + 0.05);
-    }
-  }
+  });
 
   // 2. Military Movement, Supply Lines & Combat
-  dailyNews.push(...processMilitaryDaily(state));
+  dailyNews.push(...measureSync('tick', 'processMilitaryDaily', () => processMilitaryDaily(state)));
 
   // 3. Politics, Elections, Factions Betrayal & Coups
-  dailyNews.push(...processPoliticsDaily(state));
+  dailyNews.push(...measureSync('tick', 'processPoliticsDaily', () => processPoliticsDaily(state)));
 
   // 4. Intrigues & Counter-Intelligence
-  dailyNews.push(...processIntriguesDaily(state));
+  dailyNews.push(...measureSync('tick', 'processIntriguesDaily', () => processIntriguesDaily(state)));
 
   // 4b. Ongoing Diplomatic Missions & Incident Decay
-  processDiplomacyDaily(state);
+  measureSync('tick', 'processDiplomacyDaily', () => processDiplomacyDaily(state));
 
   // 4c. State Secrets exposure checks & Periodic 6-Month / Random Policy Decisions & Disasters
   const playerCountryForGov = state.countries[state.playerCountryId];
   if (playerCountryForGov) {
-    dailyNews.push(...processStateSecretsDaily(state, playerCountryForGov));
-    processPolicyDecisionsDaily(state, playerCountryForGov);
+    dailyNews.push(
+      ...measureSync('tick', 'processStateSecretsAndPolicy', () => {
+        const sNews = processStateSecretsDaily(state, playerCountryForGov);
+        processPolicyDecisionsDaily(state, playerCountryForGov);
+        return sNews;
+      })
+    );
   }
-  dailyNews.push(...processDisastersDaily(state));
-  processHydrologyDaily(state);
+  dailyNews.push(...measureSync('tick', 'processDisastersDaily', () => processDisastersDaily(state)));
+  measureSync('tick', 'processHydrologyDaily', () => processHydrologyDaily(state));
+  dailyNews.push(
+    ...measureSync('tick', 'runOrgTick', () =>
+      runOrgTick(state, opts?.armedGroupActivity || 'normal')
+    )
+  );
 
   // 5. Ultimatum 30-day deadlines
   const activeUlts = [];
@@ -226,31 +275,35 @@ export function advanceGameDay(prevState: GameState): GameState {
 
   // 6b. Smart AI Tactical Decisions every 3 days for active wars
   if (state.day % 3 === 0 && Object.keys(state.wars).length > 0) {
-    runAiWartimeTactics(state);
+    measureSync('tick', 'runAiWartimeTactics', () => runAiWartimeTactics(state));
   }
 
   // 7. Monthly Tick (every 30 days)
   if (state.day % 30 === 0) {
-    dailyNews.push(...processEconomyMonthly(state));
-    dailyNews.push(...processStockMarketMonthly(state));
-    dailyNews.push(...processWorldMarketAndTradeMonthly(state));
-    dailyNews.push(...processAgreementsMonthly(state));
-    generateAiAgreementProposals(state);
-    replenishWeaponInventoriesMonthly(state);
-    generateAiArmsOffers(state);
-    processWaterAndStraitsMonthly(state);
-    runAiWaterAndStraitDecisions(state);
-    dailyNews.push(...processWorldCouncilMonthly(state));
-    dailyNews.push(...processMigrationMonthly(state));
-    dailyNews.push(...processEraSpecificEventsMonthly(state));
-    for (const country of Object.values(state.countries)) {
-      if (country.isExileMode) continue;
-      updateSocialClassesMonthly(state, country);
-      dailyNews.push(...processCabinetRivalryMonthly(state, country));
-      dailyNews.push(...processLeaderLifeMonthly(state, country));
-    }
-    runAiMonthlyDecisions(state);
-    recomputeGlobalRanks(state);
+    const monthlyStart = performance.now();
+    dailyNews.push(...measureSync('tick', 'processEconomyMonthly', () => processEconomyMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processStockMarketMonthly', () => processStockMarketMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processWorldMarketAndTradeMonthly', () => processWorldMarketAndTradeMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processAgreementsMonthly', () => processAgreementsMonthly(state)));
+    measureSync('tick', 'generateAiAgreementProposals', () => generateAiAgreementProposals(state));
+    measureSync('tick', 'replenishWeaponInventoriesMonthly', () => replenishWeaponInventoriesMonthly(state));
+    measureSync('tick', 'generateAiArmsOffers', () => generateAiArmsOffers(state));
+    measureSync('tick', 'processWaterAndStraitsMonthly', () => processWaterAndStraitsMonthly(state));
+    measureSync('tick', 'runAiWaterAndStraitDecisions', () => runAiWaterAndStraitDecisions(state));
+    dailyNews.push(...measureSync('tick', 'processWorldCouncilMonthly', () => processWorldCouncilMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processMigrationMonthly', () => processMigrationMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processEraSpecificEventsMonthly', () => processEraSpecificEventsMonthly(state)));
+    measureSync('tick', 'monthlyCountriesGovernanceAndLife', () => {
+      for (const country of Object.values(state.countries)) {
+        if (country.isExileMode) continue;
+        updateSocialClassesMonthly(state, country);
+        dailyNews.push(...processCabinetRivalryMonthly(state, country));
+        dailyNews.push(...processLeaderLifeMonthly(state, country));
+      }
+    });
+    measureSync('tick', 'runAiMonthlyDecisions', () => runAiMonthlyDecisions(state));
+    measureSync('tick', 'recomputeGlobalRanks', () => recomputeGlobalRanks(state));
+    recordPerfSample('tick', 'monthlyTick.total', performance.now() - monthlyStart);
 
     // Global Crisis check (every ~18 months)
     if (state.activeCrisis && state.day >= state.activeCrisis.expiresDay) {
@@ -301,13 +354,14 @@ export function advanceGameDay(prevState: GameState): GameState {
 
   // 8. Yearly Tick (every 365 days) -> Dynasty aging, graduation, succession!
   if (state.day % 365 === 0) {
-    dailyNews.push(...processDynastyYearly(state));
+    dailyNews.push(...measureSync('tick', 'processDynastyYearly', () => processDynastyYearly(state)));
   }
 
   if (dailyNews.length > 0) {
     state.news = [...dailyNews, ...state.news].slice(0, 60);
   }
 
+  recordPerfSample('tick', 'advanceGameDay.total', performance.now() - tickStart);
   return state;
 }
 

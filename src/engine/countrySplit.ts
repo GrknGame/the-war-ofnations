@@ -544,25 +544,6 @@ export function splitCountryContiguous(
 
   recomputeGlobalRanks(state);
 
-  // Diagnostic console log for verification
-  console.log('[COUNTRY_SPLIT]', {
-    sourceCountryId,
-    sourceName: sourceC.nameTR,
-    sourceRemainingCount: sourceRemaining.length,
-    sourceCapital: sourceCapProv.name,
-    newCountryId: newId,
-    newCountryName: newCountry.nameTR,
-    newColor: newCountry.color,
-    newCurrency: newCountry.currencyCode,
-    newCapital: newCapProv.name,
-    transferredProvinceCount: splitProvs.length,
-    transferredProvinceIds: splitProvs.map((p) => p.id),
-    armyTransferredCount,
-    treasurySplit: { newTreasury: newEcon.treasury, sourceTreasury: srcEcon.treasury },
-    day: state.day,
-    date: formatGameDate(state),
-  });
-
   return {
     ok: true,
     msg: `${sourceC.nameTR} ikiye bölündü ve ${cleanName} (${newCapProv.name}) kuruldu.`,

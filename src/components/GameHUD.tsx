@@ -26,13 +26,15 @@ import {
   Users,
   Mountain,
   Building2,
-  Move,
   Dices,
   GitFork,
   UserPlus,
   Newspaper,
   Plane,
   Ship,
+  Handshake,
+  Scale,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   ArmyUnit,
@@ -53,6 +55,9 @@ import {
 import { PortraitAvatar } from './PortraitAvatar';
 import { TradeCenterPanel } from './TradeCenterPanel';
 import { AgreementsPanel } from './AgreementsPanel';
+import { WorldCouncilPanel } from './WorldCouncilPanel';
+import { ArmedGroupsPanel } from './ArmedGroupsPanel';
+import { measureClick, measureSync } from '../utils/perfMonitor';
 import { formatGameDate, getCurrentYear } from '../engine/dynasty';
 import {
   computeMonthlyBudget,
@@ -204,8 +209,9 @@ import {
   getPersonalityLabelTR,
   proposeCouncilResolution,
   spendDiplomaticLeverageOnResolution,
-  voteCouncilResolution,
+  vote,
 } from '../engine/worldSystems';
+import { computeThreatScoreForCountry } from '../engine/armedGroups';
 import {
   attemptConsentingForbiddenAffair,
   attemptRetiredComeback,
@@ -273,6 +279,9 @@ export type HudTab =
   | 'politics'
   | 'military'
   | 'diplomacy'
+  | 'agreements'
+  | 'council'
+  | 'armed_groups'
   | 'construction'
   | 'research'
   | 'dynasty'
@@ -290,11 +299,15 @@ interface Props {
   armyMoveTargetMode: boolean;
   airStrikeTargetMode?: boolean;
   armyInspectorOpen: boolean;
+  showAgreementsOnMap?: boolean;
+  showArmedGroupsOverlay?: boolean;
   externalToast?: { msg: string; seq: number } | null;
   diplomacyCountryTarget?: { id: string; seq: number } | null;
   chatMessages: ChatMessage[];
   onSetTab: (t: HudTab) => void;
   onSetMapMode: (m: MapMode) => void;
+  onToggleAgreementsOnMap?: () => void;
+  onToggleArmedGroupsOverlay?: () => void;
   onSetSpeed: (s: GameSpeed) => void;
   onSelectProvince: (id: number | null) => void;
   onSelectCountry: (id: string | null) => void;
@@ -369,11 +382,15 @@ export const GameHUD: React.FC<Props> = ({
   armyMoveTargetMode,
   airStrikeTargetMode = false,
   armyInspectorOpen,
+  showAgreementsOnMap = false,
+  showArmedGroupsOverlay = false,
   externalToast,
   diplomacyCountryTarget,
   chatMessages,
   onSetTab,
   onSetMapMode,
+  onToggleAgreementsOnMap,
+  onToggleArmedGroupsOverlay,
   onSetSpeed,
   onSelectProvince,
   onSelectCountry,
@@ -444,7 +461,6 @@ export const GameHUD: React.FC<Props> = ({
   const [politicsSubTab, setPoliticsSubTab] = useState<'general' | 'classes' | 'parliament' | 'cabinet' | 'secrets' | 'crises'>('general');
   const [econSubTab, setEconSubTab] = useState<'budget' | 'chains' | 'logistics' | 'market'>('budget');
   const [showTradeCenter, setShowTradeCenter] = useState(false);
-  const [showAgreementsPanel, setShowAgreementsPanel] = useState(false);
   const [milSubTab, setMilSubTab] = useState<'forces' | 'plans' | 'arms' | 'veterans'>('forces');
   const [dipSubTab, setDipSubTab] = useState<'bilateral' | 'council' | 'memory'>('bilateral');
   const [rdSubTab, setRdSubTab] = useState<'projects' | 'institutions' | 'budget' | 'intl'>('projects');
@@ -519,14 +535,24 @@ export const GameHUD: React.FC<Props> = ({
   }, [diplomacyCountryTarget?.seq, diplomacyCountryTarget?.id, state.countries]);
 
   const mutate = (fn: (draft: GameState) => string | void) => {
-    const draft = structuredClone(state);
-    const msg = fn(draft);
-    onUpdateState(draft);
-    if (msg) notify(msg);
+    measureClick('HUD Action', fn.name || 'GameHUD.mutate', () => {
+      const draft = structuredClone(state);
+      const msg = fn(draft);
+      onUpdateState(draft);
+      if (msg) notify(msg);
+    });
   };
 
   const budget = useMemo(
-    () => (playerC ? computeMonthlyBudget(state, playerC) : { income: 0, expense: 0, net: 0, resProd: {}, oilNeed: 0, foodNeed: 0 }),
+    () =>
+      measureSync(
+        'hud',
+        'computeMonthlyBudget',
+        () =>
+          playerC
+            ? computeMonthlyBudget(state, playerC)
+            : { income: 0, expense: 0, net: 0, resProd: {}, oilNeed: 0, foodNeed: 0 }
+      ),
     [state, playerC]
   );
 
@@ -673,6 +699,13 @@ export const GameHUD: React.FC<Props> = ({
       <header className="pointer-events-auto bg-slate-950/95 border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-3">
         {/* Identity + Rank */}
         <div className="flex items-center gap-2.5 min-w-0">
+          <div className="hidden sm:block w-9 h-9 rounded bg-[#091322] border border-amber-500/40 overflow-hidden shrink-0">
+            <img
+              src="/assets/aistudio/Logo_865b8c78.jpg"
+              alt="The War of Nations"
+              className="w-full h-full object-cover"
+            />
+          </div>
           {leader && <PortraitAvatar character={leader} size={38} />}
           <div className="leading-tight truncate">
             <div className="flex items-center gap-2">
@@ -843,73 +876,135 @@ export const GameHUD: React.FC<Props> = ({
       <div className="flex-1 min-h-0 flex justify-between items-stretch gap-3 px-3 py-3 overflow-hidden">
         {/* Left Command Rail + Active Drawer */}
         <div className="pointer-events-auto flex items-start gap-2 h-full min-h-0">
-          <nav className="bg-slate-950/95 border border-slate-800 rounded-lg p-1.5 flex flex-col gap-1">
-            {[
-              { id: 'economy', icon: Coins, label: 'Ekonomi (E)' },
-              { id: 'politics', icon: Landmark, label: 'Siyaset (H)' },
-              { id: 'military', icon: Swords, label: 'Ordu (Q)' },
-              { id: 'diplomacy', icon: Globe, label: 'Diplomasi (D)' },
-              { id: 'construction', icon: Hammer, label: 'İnşaat (S)' },
-              { id: 'research', icon: FlaskConical, label: 'Bilim (R)' },
-              { id: 'dynasty', icon: Crown, label: 'Kişi' },
-              { id: 'intrigue', icon: EyeOff, label: 'Entrika' },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSetTab(active ? null : (item.id as HudTab))}
-                  title={item.label}
-                  className={`p-2.5 rounded flex items-center justify-center transition ${
-                    active ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </button>
-              );
-            })}
-            <div className="border-t border-slate-800 my-0.5" />
+          <nav className="bg-slate-950/95 border border-slate-800 rounded-lg p-1.5 flex flex-col gap-1 max-h-full overflow-y-auto shrink-0">
+            {(() => {
+              const incomingAgreementsCount = (state.agreementProposals || []).filter(
+                (p) => p.toCountryId === playerC.id
+              ).length;
+              const activeCouncilCount = (state.worldCouncil?.resolutions || []).filter(
+                (r) => r.status === 'voting'
+              ).length;
+              const items: Array<{
+                id: NonNullable<HudTab>;
+                icon: React.ComponentType<{ className?: string }>;
+                label: string;
+                badgeCount?: number;
+              }> = [
+                { id: 'economy', icon: Coins, label: 'Ekonomi (E)' },
+                { id: 'politics', icon: Landmark, label: 'Siyaset (H)' },
+                { id: 'military', icon: Swords, label: 'Ordu (Q)' },
+                { id: 'diplomacy', icon: Globe, label: 'Diplomasi (D)' },
+                {
+                  id: 'agreements',
+                  icon: Handshake,
+                  label: 'Anlaşmalar',
+                  badgeCount: incomingAgreementsCount,
+                },
+                {
+                  id: 'council',
+                  icon: Scale,
+                  label: 'Dünya Konseyi',
+                  badgeCount: activeCouncilCount,
+                },
+                { id: 'armed_groups', icon: ShieldAlert, label: 'Silahlı Örgütler' },
+                { id: 'construction', icon: Hammer, label: 'İnşaat (S)' },
+                { id: 'research', icon: FlaskConical, label: 'Bilim (R)' },
+                { id: 'dynasty', icon: Crown, label: 'Kişi' },
+                { id: 'intrigue', icon: EyeOff, label: 'Entrika' },
+              ];
+              return items.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      measureClick(`Panel:${item.label}`, 'onSetTab', () => onSetTab(active ? null : item.id))
+                    }
+                    title={item.label}
+                    className={`relative p-2 rounded flex items-center justify-center transition shrink-0 ${
+                      active ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {item.badgeCount && item.badgeCount > 0 ? (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded bg-rose-600 text-white font-mono-num text-[9px] font-bold flex items-center justify-center leading-none">
+                        {item.badgeCount}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              });
+            })()}
+            <div className="border-t border-slate-800 my-0.5 shrink-0" />
             <button
-              onClick={() => setShowTradeCenter((v) => !v)}
+              onClick={() =>
+                measureClick('Panel:Uluslararası Ticaret Merkezi', 'setShowTradeCenter', () =>
+                  setShowTradeCenter((v) => !v)
+                )
+              }
               title="Uluslararası Ticaret Merkezi"
-              className={`p-2.5 rounded flex items-center justify-center transition ${
+              className={`p-2 rounded flex items-center justify-center transition shrink-0 ${
                 showTradeCenter ? 'bg-amber-500 text-slate-950' : 'text-emerald-300 hover:bg-slate-800'
               }`}
             >
               <Ship className="w-4 h-4" />
             </button>
             <button
-              onClick={() => {
-                const opening = !(provStatsPanelOpen || selectedProv !== null);
-                if (opening) {
-                  setProvStatsPanelOpen(true);
-                  if (!selectedProv) setProvInspectorTab('list');
-                } else {
-                  setProvStatsPanelOpen(false);
-                  onSelectProvince(null);
-                }
-              }}
+              onClick={() =>
+                measureClick('Panel:İl & Eyalet İstatistikleri', 'toggleProvStats', () => {
+                  const opening = !(provStatsPanelOpen || selectedProv !== null);
+                  if (opening) {
+                    setProvStatsPanelOpen(true);
+                    if (!selectedProv) setProvInspectorTab('list');
+                  } else {
+                    setProvStatsPanelOpen(false);
+                    onSelectProvince(null);
+                  }
+                })
+              }
               title="İl & Eyalet İstatistikleri"
-              className={`p-2.5 rounded flex items-center justify-center transition ${
+              className={`p-2 rounded flex items-center justify-center transition shrink-0 ${
                 provStatsPanelOpen || selectedProv ? 'bg-sky-500 text-slate-950' : 'text-sky-300 hover:bg-slate-800'
               }`}
             >
               <BarChart3 className="w-4 h-4" />
             </button>
-            <button
-              onClick={onToggleLabelEditor}
-              title="Harita Etiket Düzenleyici"
-              className={`p-2.5 rounded flex items-center justify-center transition ${
-                labelEditorOpen ? 'bg-amber-500 text-slate-950' : 'text-amber-300 hover:bg-slate-800'
-              }`}
-            >
-              <Move className="w-4 h-4" />
-            </button>
           </nav>
 
+          {/* Dedicated Left Drawers */}
+          {activeTab === 'agreements' && (
+            <AgreementsPanel
+              state={state}
+              showAgreementsOnMap={showAgreementsOnMap}
+              onToggleShowOnMap={onToggleAgreementsOnMap}
+              onClose={() => onSetTab(null)}
+              mutate={mutate}
+            />
+          )}
+
+          {activeTab === 'council' && (
+            <WorldCouncilPanel
+              state={state}
+              selectedTargetCountryId={targetCountryId}
+              onClose={() => onSetTab(null)}
+              mutate={mutate}
+            />
+          )}
+
+          {activeTab === 'armed_groups' && (
+            <ArmedGroupsPanel
+              state={state}
+              showArmedGroupsOverlay={showArmedGroupsOverlay}
+              onToggleArmedGroupsOverlay={() => onToggleArmedGroupsOverlay?.()}
+              onClose={() => onSetTab(null)}
+              mutate={mutate}
+            />
+          )}
+
           {/* Active Management Drawer */}
-          {activeTab && (
+          {activeTab && activeTab !== 'agreements' && activeTab !== 'council' && activeTab !== 'armed_groups' && (
             <aside className="w-[380px] max-w-[85vw] max-h-full overflow-y-auto bg-slate-950/95 border border-slate-800 rounded-lg p-4 space-y-3 text-xs shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider">
@@ -1075,7 +1170,7 @@ export const GameHUD: React.FC<Props> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setShowAgreementsPanel(true)}
+                      onClick={() => onSetTab('agreements')}
                       className="px-2.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] whitespace-nowrap shrink-0"
                     >
                       Anlaşmalar'a Git
@@ -3915,7 +4010,7 @@ export const GameHUD: React.FC<Props> = ({
                                 {ctrl.mümkünEylemler.includes('request_transit') && (
                                   <button
                                     type="button"
-                                    onClick={() => setShowAgreementsPanel(true)}
+                                    onClick={() => onSetTab('agreements')}
                                     className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold"
                                   >
                                     Geçiş Hakkı İste
@@ -3990,7 +4085,7 @@ export const GameHUD: React.FC<Props> = ({
                                 <div className="flex flex-wrap gap-1 pt-0.5">
                                   <button
                                     type="button"
-                                    onClick={() => setShowAgreementsPanel(true)}
+                                    onClick={() => onSetTab('agreements')}
                                     className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold"
                                   >
                                     Su Paylaşım Anlaşması
@@ -4038,12 +4133,18 @@ export const GameHUD: React.FC<Props> = ({
                     ];
                     return (
                       <div className="space-y-2.5">
-                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-amber-300">Dünya Konseyi & Diplomatik Nüfuz</span>
-                          <span className="font-mono-num font-bold text-sky-300">{myInfluence} Nüfuz</span>
+                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 flex items-center justify-between text-[11px] gap-2">
+                          <span className="font-semibold text-amber-300">Dünya Konseyi · {myInfluence} Nüfuz</span>
+                          <button
+                            type="button"
+                            onClick={() => onSetTab('council')}
+                            className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px] whitespace-nowrap shrink-0"
+                          >
+                            Tam Konsey Paneli
+                          </button>
                         </div>
                         <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
-                          <div className="text-[10px] text-slate-400">Yeni Tasarı Sun (12 Nüfuz · Seçili Ülke: {targetC?.nameTR})</div>
+                          <div className="text-[10px] text-slate-400">Hızlı Tasarı Sun (10 Nüfuz · Seçili Ülke: {targetC?.nameTR})</div>
                           <div className="grid grid-cols-2 gap-1 text-[10px]">
                             {proposalBtns.map((pb) => (
                               <button
@@ -4081,8 +4182,8 @@ export const GameHUD: React.FC<Props> = ({
                                 <div key={res.id} className="p-2 rounded bg-slate-900 border border-slate-800 space-y-1.5 text-[10px]">
                                   <div className="flex items-start justify-between gap-2">
                                     <span className="text-[11px] font-semibold text-slate-100">{res.titleTR}</span>
-                                    <span className={`font-mono-num shrink-0 ${res.status === 'passed' ? 'text-emerald-400' : res.status === 'rejected' ? 'text-rose-400' : 'text-amber-300'}`}>
-                                      {res.status === 'voting' ? `${Math.max(0, res.deadlineDay - state.day)}g` : res.status === 'passed' ? 'KABUL' : 'RED'}
+                                    <span className={`font-mono-num shrink-0 ${res.status === 'passed' ? 'text-emerald-400' : res.status === 'rejected' || res.status === 'vetoed' ? 'text-rose-400' : 'text-amber-300'}`}>
+                                      {res.status === 'voting' ? `${Math.max(0, res.deadlineDay - state.day)}g` : res.status === 'passed' ? 'KABUL' : res.status === 'vetoed' ? 'VETO' : 'RED'}
                                     </span>
                                   </div>
                                   <div className="text-slate-400">{res.descTR}</div>
@@ -4092,9 +4193,9 @@ export const GameHUD: React.FC<Props> = ({
                                   {res.status === 'voting' && (
                                     <div className="space-y-1">
                                       <div className="grid grid-cols-3 gap-1">
-                                        <button type="button" onClick={() => mutate((d) => voteCouncilResolution(d, playerC.id, res.id, 'yes').msg)} className="py-1 rounded bg-emerald-800/70 hover:bg-emerald-700 text-white">Evet</button>
-                                        <button type="button" onClick={() => mutate((d) => voteCouncilResolution(d, playerC.id, res.id, 'no').msg)} className="py-1 rounded bg-rose-800/70 hover:bg-rose-700 text-white">Hayır</button>
-                                        <button type="button" onClick={() => mutate((d) => voteCouncilResolution(d, playerC.id, res.id, 'abstain').msg)} className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Çekimser</button>
+                                        <button type="button" onClick={() => mutate((d) => vote(d, res.id, playerC.id, 'yes').msg)} className="py-1 rounded bg-emerald-800/70 hover:bg-emerald-700 text-white">Evet</button>
+                                        <button type="button" onClick={() => mutate((d) => vote(d, res.id, playerC.id, 'no').msg)} className="py-1 rounded bg-rose-800/70 hover:bg-rose-700 text-white">Hayır</button>
+                                        <button type="button" onClick={() => mutate((d) => vote(d, res.id, playerC.id, 'abstain').msg)} className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Çekimser</button>
                                       </div>
                                       <div className="grid grid-cols-2 gap-1">
                                         <button type="button" onClick={() => mutate((d) => spendDiplomaticLeverageOnResolution(d, playerC.id, res.id, 'yes').msg)} className="py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200">Kulis: Evet (15)</button>
@@ -5591,6 +5692,46 @@ export const GameHUD: React.FC<Props> = ({
                   </button>
                 </div>
 
+                {/* Armed Group Threats in Country Info */}
+                {(() => {
+                  const threats = Object.values(state.armedGroups || {})
+                    .filter((g) => g.status !== 'dissolved')
+                    .map((g) => ({ grp: g, score: computeThreatScoreForCountry(state, selC.id, g) }))
+                    .filter((x) => x.score >= 18)
+                    .sort((a, b) => b.score - a.score)
+                    .slice(0, 4);
+                  return (
+                    <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-rose-300">
+                          {isOwnCountry ? 'Ülkemdeki Tehditler' : 'Silahlı Örgüt Tehditleri'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onSetTab('armed_groups')}
+                          className="text-[10px] text-amber-300 hover:underline font-semibold"
+                        >
+                          Örgütleri Yönet
+                        </button>
+                      </div>
+                      {threats.length === 0 ? (
+                        <div className="text-[10px] text-slate-400">Aktif yüksek düzeyli örgüt tehdidi tespit edilmedi.</div>
+                      ) : (
+                        <div className="space-y-1">
+                          {threats.map(({ grp, score }) => (
+                            <div key={grp.id} className="flex items-center justify-between text-[10px] bg-slate-950 border border-slate-800/80 rounded px-2 py-1">
+                              <span className="text-slate-200 font-medium truncate">{grp.shortName}</span>
+                              <span className="font-mono-num text-rose-400 shrink-0">
+                                Tehdit %{score} · {grp.fighters.toLocaleString('tr-TR')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Country Actions */}
                 {isOwnCountry ? (
                   <div className="grid grid-cols-3 gap-1.5">
@@ -6375,7 +6516,7 @@ export const GameHUD: React.FC<Props> = ({
           )}
         </div>
 
-        {/* 9 Map Modes + Dedicated Agreements Menu Button */}
+        {/* 9 Pure Map Modes (Agreements moved cleanly to Left Rail) */}
         <div className="pointer-events-auto bg-slate-950/92 border border-slate-800 rounded-lg p-1 flex flex-wrap items-center gap-1">
           {(
             [
@@ -6384,36 +6525,6 @@ export const GameHUD: React.FC<Props> = ({
               ['resources', 'Kaynak'],
               ['loyalty', 'Sadakat'],
               ['alliances', 'İttifak'],
-            ] as [MapMode, string][]
-          ).map(([mode, lbl]) => (
-            <button
-              key={mode}
-              onClick={() => onSetMapMode(mode)}
-              className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
-                mapMode === mode ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
-          {(() => {
-            const incomingCount = (state.agreementProposals || []).filter((p) => p.toCountryId === playerC.id).length;
-            return (
-              <button
-                type="button"
-                onClick={() => setShowAgreementsPanel((v) => !v)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
-                  showAgreementsPanel
-                    ? 'bg-emerald-500 text-slate-950 font-semibold'
-                    : 'text-emerald-300 hover:bg-slate-800 border border-emerald-500/30'
-                }`}
-              >
-                Anlaşmalar{incomingCount > 0 ? ` (${incomingCount})` : ''}
-              </button>
-            );
-          })()}
-          {(
-            [
               ['terrain', 'Arazi'],
               ['water', 'Su & Baraj'],
               ['religion', 'Din'],
@@ -6432,10 +6543,6 @@ export const GameHUD: React.FC<Props> = ({
           ))}
         </div>
       </footer>
-
-      {showAgreementsPanel && (
-        <AgreementsPanel state={state} onClose={() => setShowAgreementsPanel(false)} mutate={mutate} />
-      )}
 
       {showTradeCenter && (
         <TradeCenterPanel state={state} onClose={() => setShowTradeCenter(false)} mutate={mutate} />

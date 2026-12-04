@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Globe,
   Play,
   RotateCcw,
   Users,
@@ -110,8 +109,12 @@ export const MainMenu: React.FC<Props> = ({
       {/* Top Bar */}
       <header className="relative z-10 flex items-center justify-between px-8 py-5 border-b border-slate-800/80 bg-slate-950/60 backdrop-blur">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
-            <Globe className="w-5 h-5" />
+          <div className="w-11 h-11 rounded bg-[#091322] border border-amber-500/50 overflow-hidden shadow-sm shrink-0">
+            <img
+              src="/assets/aistudio/Logo_865b8c78.jpg"
+              alt={t.appTitle}
+              className="w-full h-full object-cover"
+            />
           </div>
           <div>
             <h1 className="font-display text-xl font-bold tracking-wide text-amber-400 uppercase">{t.appTitle}</h1>
@@ -592,6 +595,44 @@ export const MainMenu: React.FC<Props> = ({
                     className="w-4 h-4 accent-sky-500"
                   />
                 </label>
+                <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-slate-100">Devlet Dışı Örgüt Aktivitesi</span>
+                    <span className="text-xs text-amber-300 font-semibold">
+                      {(settings.armedGroupActivity || 'normal') === 'off'
+                        ? 'Kapalı'
+                        : settings.armedGroupActivity === 'low'
+                        ? 'Düşük'
+                        : settings.armedGroupActivity === 'high'
+                        ? 'Yüksek'
+                        : 'Normal'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-xs">
+                    {([
+                      ['off', 'Kapalı'],
+                      ['low', 'Düşük'],
+                      ['normal', 'Normal'],
+                      ['high', 'Yüksek'],
+                    ] as const).map(([val, lbl]) => {
+                      const active = (settings.armedGroupActivity || 'normal') === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, armedGroupActivity: val })}
+                          className={`py-1.5 rounded font-semibold border transition ${
+                            active
+                              ? 'bg-amber-500 text-slate-950 border-amber-400'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           )}

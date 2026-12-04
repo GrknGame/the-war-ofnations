@@ -1,9 +1,11 @@
-import { GameSettings, GameState, UserProfile } from '../types/game';
+import { GameSettings, GameState, MapMode, UserProfile } from '../types/game';
 import { formatGameDate } from '../engine/dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getDefaultPeopleForCountry, getPeopleById } from '../data/peoplesCatalog';
 import { initializeWaterAndStraits } from '../engine/waterControl';
 import { initializeWeaponInventories } from '../engine/warfareAdvanced';
+import { syncWorldCouncilSeats } from '../engine/worldSystems';
+import { initializeArmedGroups } from '../engine/armedGroups';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
 const SETTINGS_KEY = 'twon_settings_v1';
@@ -36,6 +38,14 @@ export function getDefaultWaveAnimationEnabled(): boolean {
   return true;
 }
 
+export function coerceSafeMapMode(mode: unknown): MapMode {
+  const valid: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions', 'water'];
+  if (typeof mode === 'string' && (valid as string[]).includes(mode)) {
+    return mode as MapMode;
+  }
+  return 'political';
+}
+
 export function normalizeLoadedGameState(rawState: GameState): GameState {
   const mutable = rawState as unknown as Record<string, unknown>;
   if ('blackMarketNetworks' in mutable) {
@@ -65,10 +75,21 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
         : getDefaultPeopleForCountry(c.id, c.region, c.civilizationId);
       c.peopleId = fallback.id;
     }
+    if (c.economy.fuelReserve === undefined) {
+      c.economy.fuelReserve = c.economy.industrialChains?.fuel ?? Math.max(40, Math.round((c.economy.resources?.oil || 0) * 0.5));
+    }
+    if (c.economy.industrialChains) {
+      c.economy.industrialChains.fuel = c.economy.fuelReserve;
+    }
+  }
+  for (const a of Object.values(rawState.armies || {})) {
+    if (a.fuelLevel === undefined) a.fuelLevel = 100;
   }
 
   initializeWaterAndStraits(rawState);
   initializeWeaponInventories(rawState);
+  syncWorldCouncilSeats(rawState, false);
+  initializeArmedGroups(rawState);
   return rawState;
 }
 
@@ -94,6 +115,8 @@ export function saveUserProfile(p: UserProfile) {
 
 export function loadGameSettings(): GameSettings {
   const defaultWave = getDefaultWaveAnimationEnabled();
+  const clampFontScale = (v: unknown) =>
+    typeof v === 'number' && !Number.isNaN(v) ? Math.max(0.85, Math.min(1.25, Number(v.toFixed(2)))) : 1.0;
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
@@ -107,6 +130,8 @@ export function loadGameSettings(): GameSettings {
         autoSaveEnabled: parsed.autoSaveEnabled !== false,
         waveAnimationEnabled:
           typeof parsed.waveAnimationEnabled === 'boolean' ? parsed.waveAnimationEnabled : defaultWave,
+        armedGroupActivity: parsed.armedGroupActivity || 'normal',
+        fontScale: clampFontScale(parsed.fontScale),
       };
     }
   } catch {}
@@ -118,6 +143,8 @@ export function loadGameSettings(): GameSettings {
     lowSpecMode: false,
     autoSaveEnabled: true,
     waveAnimationEnabled: defaultWave,
+    armedGroupActivity: 'normal',
+    fontScale: 1.0,
   };
 }
 

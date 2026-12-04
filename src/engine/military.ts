@@ -1698,27 +1698,32 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     battle.phase = daysElapsed >= 7 ? 'breakthrough' : daysElapsed >= 3 ? 'assault' : 'skirmish';
     battle.balancePct = Math.max(8, Math.min(92, Math.round((atkPow / Math.max(1, atkPow + defPow)) * 100)));
 
-    const atkMoraleDrop = ratio < 1 ? 5.8 : 2.4;
-    const defMoraleDrop = ratio > 1 ? 6.2 : 2.5;
+    const hasPeacekeepers = Boolean(
+      battle.warId && (state.worldCouncil?.activePeacekeepingWarIds || []).includes(battle.warId)
+    );
+    const intensityMult = hasPeacekeepers ? 0.65 : 1.0;
+
+    const atkMoraleDrop = (ratio < 1 ? 5.8 : 2.4) * intensityMult;
+    const defMoraleDrop = (ratio > 1 ? 6.2 : 2.5) * intensityMult;
 
     let atkLossToday = 0;
     for (const a of attackers) {
-      const pct = Math.min(0.095, 0.036 / Math.max(0.4, ratio));
+      const pct = Math.min(0.095, 0.036 / Math.max(0.4, ratio)) * intensityMult;
       const loss = Math.min(a.manpower, Math.max(25, Math.round(a.manpower * pct)));
       a.manpower = Math.max(0, a.manpower - loss);
       a.morale = Math.max(daysElapsed <= 2 && a.manpower > 600 ? 18 : 10, a.morale - atkMoraleDrop);
-      a.equipment = Math.max(10, (a.equipment ?? 100) - 2.5);
+      a.equipment = Math.max(10, (a.equipment ?? 100) - 2.5 * intensityMult);
       a.training = Math.min(100, (a.training ?? 70) + 0.5);
       atkLossToday += loss;
     }
 
     let defLossToday = 0;
     for (const d of defenders) {
-      const pct = Math.min(0.11, 0.042 * Math.min(2.6, ratio));
+      const pct = Math.min(0.11, 0.042 * Math.min(2.6, ratio)) * intensityMult;
       const loss = Math.min(d.manpower, Math.max(25, Math.round(d.manpower * pct)));
       d.manpower = Math.max(0, d.manpower - loss);
       d.morale = Math.max(daysElapsed <= 2 && d.manpower > 600 ? 18 : 10, d.morale - defMoraleDrop);
-      d.equipment = Math.max(10, (d.equipment ?? 100) - 2.5);
+      d.equipment = Math.max(10, (d.equipment ?? 100) - 2.5 * intensityMult);
       d.training = Math.min(100, (d.training ?? 70) + 0.5);
       defLossToday += loss;
     }

@@ -33,6 +33,7 @@ import { assignRealDamNamesToProvinces } from '../data/worldWaterAndDams';
 import { initializeEconomicChainsAndCompanies } from './industrialEconomy';
 import { initializeInternationalTrade } from './internationalTrade';
 import { initializeAIPersonalitiesAndMemory } from './worldSystems';
+import { initializeArmedGroups } from './armedGroups';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -751,6 +752,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   initializeWaterAndStraits(state);
   initializeWeaponInventories(state);
   initializeAIPersonalitiesAndMemory(state);
+  initializeArmedGroups(state);
 
   // Initial Chronicle Snapshot
   const playerC = state.countries[opts.countryId];
@@ -880,15 +882,7 @@ function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
     setPairRelation(state, 'TUR', 'AZE', 95, { alliance: true });
     setPairRelation(state, 'USA', 'CHN', -45);
     setPairRelation(state, 'USA', 'RUS', -65);
-    setPairRelation(state, 'RUS', 'UKR', -100, { atWar: true });
-    state.wars['WAR_2026_EE'] = {
-      id: 'WAR_2026_EE',
-      name: 'Doğu Avrupa Cephesi',
-      attackers: ['RUS'],
-      defenders: ['UKR'],
-      startDay: 0,
-      warScore: 5,
-    };
+    setPairRelation(state, 'RUS', 'UKR', -75);
   }
 }
 

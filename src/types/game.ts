@@ -7,17 +7,20 @@ export type ResourceType = 'oil' | 'gold' | 'silver' | 'food' | 'iron' | 'coal' 
 export type UnitType =
   | 'infantry'
   | 'mg_infantry'
+  | 'mechanized'
   | 'armor'
   | 'artillery'
   | 'paratrooper'
   | 'militia'
   | 'air'
   | 'bomber'
+  | 'helicopter'
   | 'uav'
   | 'air_transport_light'
   | 'air_transport_heavy'
   | 'navy'
   | 'carrier'
+  | 'submarine'
   | 'naval_transport_light'
   | 'naval_transport_medium'
   | 'naval_transport_heavy';
@@ -657,6 +660,7 @@ export interface CountryEconomy {
   electricitySupply?: number;
   electricityDemand?: number;
   logisticsScore?: number; // 0-100 national infrastructure health
+  fuelReserve?: number; // National refined fuel stockpile for vehicles/air/navy
   stockIndex?: number; // 1000 baseline (16000 for TUR)
   stockIndexBaseline?: number;
   foreignInvestmentAllowed?: boolean;
@@ -989,6 +993,9 @@ export interface ArmyUnit {
   factionId?: string;
   attachedAirCapacity?: number;
   attachedAirModelName?: string;
+  fuelLevel?: number; // 0-100 operational unit fuel gauge
+  dailyFuelUse?: number; // cached daily fuel burn
+  outOfFuel?: boolean; // immobilized / grounded when fuel reaches 0
 }
 
 export interface ActiveBattle {
@@ -1123,24 +1130,143 @@ export interface NavalWarning {
 export type CouncilResolutionType =
   | 'economic_sanctions'
   | 'war_crimes_condemnation'
+  | 'treaty_breach_condemnation'
   | 'peacekeeping_ceasefire'
+  | 'peacekeeping_force'
+  | 'strait_water_mediation'
+  | 'occupation_recognition'
+  | 'terror_list_designation'
   | 'global_trade_accord'
   | 'arms_limitation';
+
+export type CouncilVoteChoice = 'yes' | 'no' | 'abstain' | 'veto';
 
 export interface CouncilResolution {
   id: string;
   type: CouncilResolutionType;
   proposerId: string;
   targetCountryId?: string;
+  targetGroupId?: string;
+  targetStraitId?: StrategicStraitId;
   titleTR: string;
   descTR: string;
   yesVotes: string[];
   noVotes: string[];
   abstainVotes: string[];
-  status: 'voting' | 'passed' | 'rejected' | 'expired';
+  vetoedBy?: string;
+  peacekeeperContribIds?: string[];
+  status: 'voting' | 'passed' | 'rejected' | 'vetoed' | 'expired';
   proposedDay: number;
   deadlineDay: number;
   expiresDay?: number;
+}
+
+export interface CouncilPlayerVoteEntry {
+  resolutionId: string;
+  titleTR: string;
+  vote: CouncilVoteChoice;
+  day: number;
+  outcome?: CouncilResolution['status'];
+}
+
+export interface WorldCouncilState {
+  resolutions: CouncilResolution[];
+  diplomaticInfluence: Record<string, number>;
+  permanentMemberIds?: string[];
+  termMemberIds?: string[];
+  nextElectionDay?: number;
+  campaignBoosts?: Record<string, number>;
+  playerVoteHistory?: CouncilPlayerVoteEntry[];
+  activePeacekeepingWarIds?: string[];
+}
+
+export type ArmedGroupIdeology =
+  | 'religious'
+  | 'ethnic_separatist'
+  | 'left_guerrilla'
+  | 'cartel'
+  | 'pmc'
+  | 'militia';
+
+export type ArmedGroupStatus = 'active' | 'weakened' | 'disbanding' | 'dissolved';
+
+export type ArmedGroupActivityLevel = 'off' | 'low' | 'normal' | 'high';
+
+export type ArmedGroupIncomeSource =
+  | 'smuggling'
+  | 'extortion'
+  | 'narcotics'
+  | 'state_sponsorship'
+  | 'piracy'
+  | 'mining'
+  | 'donations';
+
+export interface ArmedGroupLeader {
+  id: string;
+  name: string;
+  isNameUnknown?: boolean;
+  age: number;
+  dna: PortraitDNA;
+  traits: {
+    charisma: number;
+    caution: number;
+    militarySkill: number;
+  };
+  status: 'active' | 'hiding' | 'dead' | 'captured';
+  bioTR: string;
+  appointedDay: number;
+}
+
+export interface ArmedGroupHistoryItem {
+  id: string;
+  day: number;
+  dateStr: string;
+  type: string;
+  targetCountryId?: string;
+  targetProvinceId?: number;
+  summaryTR: string;
+}
+
+export interface ArmedGroup {
+  id: string;
+  name: string;
+  shortName: string;
+  ideology: ArmedGroupIdeology;
+  foundedYear: number;
+  regions: string[];
+  primaryCountryIds: string[];
+  status: ArmedGroupStatus;
+  statusNoteTR?: string;
+  fighters: number;
+  weaponLevel: number;
+  treasury: number;
+  popularSupport: number;
+  intelStrength: number;
+  morale: number;
+  incomeSources: ArmedGroupIncomeSource[];
+  sponsorStateIds: string[];
+  hostileStateIds: string[];
+  allyGroupIds: string[];
+  rivalGroupIds: string[];
+  leader: ArmedGroupLeader;
+  formerLeaders: ArmedGroupLeader[];
+  provinceInfluence: Record<number, number>;
+  actionHistory: ArmedGroupHistoryItem[];
+  terrorListedByCouncil?: boolean;
+  maritimeZone?: 'red_sea' | 'horn_of_africa' | 'gulf_of_guinea' | 'none';
+  ceasefireUntilDay?: number;
+  lastActionDay?: number;
+  parentGroupId?: string;
+}
+
+export interface ArmedGroupAttackMarker {
+  id: string;
+  groupId: string;
+  groupName: string;
+  provinceId: number;
+  kind: 'raid' | 'ambush' | 'bombing' | 'maritime' | 'airstrike' | 'leader_op' | 'territory';
+  day: number;
+  expiresDay: number;
 }
 
 export type NaturalDisasterType = 'earthquake' | 'tsunami' | 'wildfire' | 'flood' | 'drought' | 'volcano';
@@ -1205,6 +1331,8 @@ export interface GameSettings {
   lowSpecMode: boolean; // disables heavy glows/animations for low-end devices
   autoSaveEnabled: boolean;
   waveAnimationEnabled?: boolean;
+  armedGroupActivity?: ArmedGroupActivityLevel;
+  fontScale?: number; // 0.85 (En Küçük) - 1.25 (En Büyük), default 1.0
 }
 
 export interface CustomEventRule {
@@ -1260,10 +1388,10 @@ export interface GameState {
   straitStates?: Record<StrategicStraitId, StraitState>;
   tradeRoutes?: TradeRouteState[];
   sectorEmbargoes?: SectorEmbargo[];
-  worldCouncil?: {
-    resolutions: CouncilResolution[];
-    diplomaticInfluence: Record<string, number>;
-  };
+  worldCouncil?: WorldCouncilState;
+  armedGroups?: Record<string, ArmedGroup>;
+  armedGroupAttackMarkers?: ArmedGroupAttackMarker[];
+  countryIntelOnGroups?: Record<string, Record<string, number>>;
   activeDisasters?: NaturalDisaster[];
   migrationWaves?: MigrationWave[];
   canalStates?: Record<string, { isClosed: boolean; expanded: boolean; level: number; tollMult: number; controllerId: string }>;

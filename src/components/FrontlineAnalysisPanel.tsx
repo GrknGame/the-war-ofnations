@@ -6,6 +6,7 @@ import {
   computeFrontlineAnalysis,
   sendArmiesToFrontline,
 } from '../engine/military';
+import { measureSync } from '../utils/perfMonitor';
 
 interface Props {
   state: GameState;
@@ -44,7 +45,7 @@ export const FrontlineAnalysisPanel: React.FC<Props> = ({
 }) => {
   const playerId = state.playerCountryId;
   const analysis = useMemo(
-    () => computeFrontlineAnalysis(state, war.id, playerId),
+    () => measureSync('panel', 'computeFrontlineAnalysis', () => computeFrontlineAnalysis(state, war.id, playerId)),
     [state, war.id, playerId]
   );
   const [selectedSectorId, setSelectedSectorId] = useState<string | null>(null);

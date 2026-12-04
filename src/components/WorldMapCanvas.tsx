@@ -12,6 +12,8 @@ import {
 } from '../data/worldWaterAndDams';
 import { formatMaskedManpower, getArmyIntelVisibility } from '../engine/warfareAdvanced';
 import { STRATEGIC_STRAITS, canControl, riverRoleToBasin } from '../engine/waterControl';
+import { getGroupIntelForCountry } from '../engine/armedGroups';
+import { measureClick, recordPerfSample } from '../utils/perfMonitor';
 
 export const WAVE_CONFIG = {
   baseSpeed: 0.0014,
@@ -83,6 +85,8 @@ interface Props {
   sensitivity: number;
   lowSpecMode: boolean;
   waveAnimationEnabled?: boolean;
+  showAgreementsOnMap?: boolean;
+  showArmedGroupsOverlay?: boolean;
   focusProvinceRequest?: { id: number; seq: number } | null;
   focusCountryRequest?: { iso3: string; seq: number } | null;
   labelEditorActive?: boolean;
@@ -604,6 +608,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
   sensitivity,
   lowSpecMode,
   waveAnimationEnabled = true,
+  showAgreementsOnMap = false,
+  showArmedGroupsOverlay = true,
   focusProvinceRequest,
   focusCountryRequest,
   labelEditorActive = false,
@@ -637,6 +643,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
   const camRef = useRef({ x: 1100, y: 500, zoom: 3.0 });
   const rafRef = useRef<number | null>(null);
   const wavePhaseRef = useRef<number>(0);
+  const hatchPatternRef = useRef<CanvasPattern | null>(null);
 
   const dragLabelRef = useRef<{
     kind: 'country' | 'province';
@@ -686,6 +693,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
   // Build Path2D, BBox & Pole-of-Inaccessibility label anchors ONCE per map load (never rebuilt on game day ticks!)
   const vectorCache = useMemo(() => {
+    const vcStart = performance.now();
     const provGeo: Record<number, { path: Path2D; bbox: BBox; rings: number[][][] }> = {};
     const provIdsByCore: Record<string, number[]> = {};
     const provPtsByCore: Record<string, { cx: number; cy: number }[]> = {};
@@ -832,6 +840,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
 
     // Precompute offshore sea coordinates for coastal/port/strait provinces so naval units sit on water, never on land
+    const seaAnchorStart = performance.now();
     const provSeaAnchor: Record<number, { x: number; y: number }> = {};
     const isInsideAnyLand = (wx: number, wy: number) => {
       for (const cg of countryEntries) {
@@ -862,6 +871,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         provSeaAnchor[p.id] = found;
       }
     }
+    recordPerfSample('map', 'vectorCache.provSeaAnchor', performance.now() - seaAnchorStart);
 
     // Build unified 2.5D Embossed Mountain Relief geometry (continuous mountain ranges, zero icons)
     const mountainAllPath = new Path2D();
@@ -1041,6 +1051,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       return { ...cn, path: built.path };
     });
 
+    recordPerfSample('map', 'vectorCache.total', performance.now() - vcStart);
     return {
       countryGeo,
       countryEntries,
@@ -1063,6 +1074,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
   // Precompute per-country overview fill, occupied provinces & fast frame render lists (avoids per-frame scans)
   const countryRenderSummary = useMemo(() => {
+    const crsStart = performance.now();
     const occupiedByCore: Record<string, Province[]> = {};
     const dominantFillByCore: Record<string, string> = {};
     const playerC = state.countries[state.playerCountryId];
@@ -1385,6 +1397,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
+    recordPerfSample('map', 'countryRenderSummary', performance.now() - crsStart, state.speed === 0);
     return {
       occupiedByCore,
       dominantFillByCore,
@@ -1512,6 +1525,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
     armyInspectorOpen,
     lowSpecMode,
     waveAnimationEnabled,
+    showAgreementsOnMap,
+    showArmedGroupsOverlay,
     boxSelect,
     vectorCache,
     countryRenderSummary,
@@ -1535,6 +1550,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
     armyInspectorOpen,
     lowSpecMode,
     waveAnimationEnabled,
+    showAgreementsOnMap,
+    showArmedGroupsOverlay,
     boxSelect,
     vectorCache,
     countryRenderSummary,
@@ -1563,6 +1580,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
       armyInspectorOpen: inspectorOpen,
       lowSpecMode: lowSpec,
       waveAnimationEnabled: curWaveEnabled,
+      showAgreementsOnMap: curShowAgreements,
+      showArmedGroupsOverlay: curShowArmedGroups,
       boxSelect: curBox,
       vectorCache: vc,
       countryRenderSummary: summary,
@@ -2216,6 +2235,156 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
       ctx.setLineDash([]);
       ctx.restore();
+    }
+
+    // 1d. Non-State Armed Groups Hatched Influence Layer (fog-of-war intel gated, preserves country borders)
+    if (curShowArmedGroups && curState.armedGroups) {
+      if (!hatchPatternRef.current && typeof document !== 'undefined') {
+        const pCan = document.createElement('canvas');
+        pCan.width = 10;
+        pCan.height = 10;
+        const pCtx = pCan.getContext('2d');
+        if (pCtx) {
+          pCtx.strokeStyle = 'rgba(244, 63, 94, 0.42)';
+          pCtx.lineWidth = 1.4;
+          pCtx.beginPath();
+          pCtx.moveTo(0, 10);
+          pCtx.lineTo(10, 0);
+          pCtx.moveTo(-5, 5);
+          pCtx.lineTo(5, -5);
+          pCtx.moveTo(5, 15);
+          pCtx.lineTo(15, 5);
+          pCtx.stroke();
+          hatchPatternRef.current = ctx.createPattern(pCan, 'repeat');
+        }
+      }
+
+      const infByProv = new Map<number, { maxInf: number; shortName: string }>();
+      for (const grp of Object.values(curState.armedGroups)) {
+        if (grp.status === 'dissolved') continue;
+        const playerIntel = getGroupIntelForCountry(curState, curState.playerCountryId, grp.id);
+        for (const [pidStr, inf] of Object.entries(grp.provinceInfluence)) {
+          if (inf < 24) continue;
+          const pid = Number(pidStr);
+          const p = curState.provinces[pid];
+          if (!p) continue;
+          if (p.owner !== curState.playerCountryId && playerIntel < 35) continue;
+          const prev = infByProv.get(pid);
+          if (!prev || inf > prev.maxInf) {
+            infByProv.set(pid, { maxInf: inf, shortName: grp.shortName });
+          }
+        }
+      }
+
+      if (infByProv.size > 0) {
+        ctx.save();
+        for (const [pid, meta] of infByProv.entries()) {
+          const pGeo = vc.provGeo[pid];
+          if (!pGeo) continue;
+          const [bx1, by1, bx2, by2] = pGeo.bbox;
+          if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+          const p = curState.provinces[pid];
+          const cGeo = p ? vc.countryGeo[p.core] : undefined;
+          ctx.save();
+          if (cGeo) ctx.clip(cGeo.path);
+          ctx.fillStyle = hatchPatternRef.current || 'rgba(244, 63, 94, 0.22)';
+          ctx.globalAlpha = Math.min(0.85, 0.35 + (meta.maxInf / 100) * 0.45);
+          ctx.fill(pGeo.path);
+          ctx.globalAlpha = 0.65;
+          ctx.strokeStyle = 'rgba(251, 113, 133, 0.6)';
+          ctx.lineWidth = px(0.45);
+          ctx.stroke(pGeo.path);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // Clustered transient armed-group attack rings
+      const markers = curState.armedGroupAttackMarkers || [];
+      if (markers.length > 0) {
+        const clustered = new Map<number, { count: number; name: string; kind: string }>();
+        for (const m of markers) {
+          if (m.expiresDay <= curState.day) continue;
+          const ex = clustered.get(m.provinceId);
+          if (ex) ex.count += 1;
+          else clustered.set(m.provinceId, { count: 1, name: m.groupName, kind: m.kind });
+        }
+        const pulse = 0.65 + 0.35 * Math.sin(wavePhase * 1.4);
+        ctx.save();
+        for (const [pid, info] of clustered.entries()) {
+          const p = curState.provinces[pid];
+          if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+          const r = (5.5 + pulse * 2.5) / scale;
+          ctx.strokeStyle = info.kind === 'maritime' ? 'rgba(56, 189, 248, 0.85)' : 'rgba(244, 63, 94, 0.88)';
+          ctx.lineWidth = px(1.1);
+          ctx.beginPath();
+          ctx.arc(p.cx, p.cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.9)';
+          ctx.beginPath();
+          ctx.arc(p.cx, p.cy, 2.2 / scale, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (zoom >= 2.2) {
+            const label = info.count > 1 ? `${info.name} (${info.count})` : info.name;
+            const fSz = Math.max(2.0, Math.min(4.2, 6.2 / scale));
+            ctx.font = `700 ${fSz}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+            ctx.fillText(label, p.cx + 0.3 / scale, p.cy - r - 1 / scale);
+            ctx.fillStyle = '#fda4af';
+            ctx.fillText(label, p.cx, p.cy - r - 1.2 / scale);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    // 1e. Active Bilateral Agreements Map Arcs (toggled from AgreementsPanel)
+    if (curShowAgreements && curState.agreements && curState.agreements.length > 0) {
+      const pCountry = curState.countries[curState.playerCountryId];
+      const allProvs = Object.values(curState.provinces);
+      const findCap = (cid: string) =>
+        allProvs.find((pr) => pr.owner === cid && pr.isCapital) || allProvs.find((pr) => pr.owner === cid);
+      const pCap = pCountry ? findCap(pCountry.id) : undefined;
+      if (pCountry && pCap) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const ag of curState.agreements) {
+          if (ag.status !== 'active') continue;
+          if (ag.fromCountryId !== pCountry.id && ag.toCountryId !== pCountry.id) continue;
+          const partnerId = ag.fromCountryId === pCountry.id ? ag.toCountryId : ag.fromCountryId;
+          const partner = curState.countries[partnerId];
+          const partnerCap = partner ? findCap(partner.id) : undefined;
+          if (!partner || !partnerCap) continue;
+
+          const mx = (pCap.cx + partnerCap.cx) / 2;
+          const my = (pCap.cy + partnerCap.cy) / 2 - Math.min(36, Math.hypot(partnerCap.cx - pCap.cx, partnerCap.cy - pCap.cy) * 0.16);
+          const color =
+            ag.type === 'military_base' || ag.type === 'transit_rights'
+              ? '#38bdf8'
+              : ag.type === 'water_sharing'
+              ? '#22d3ee'
+              : '#10b981';
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = px(1.25);
+          ctx.setLineDash([px(5), px(3)]);
+          ctx.beginPath();
+          ctx.moveTo(pCap.cx, pCap.cy);
+          ctx.quadraticCurveTo(mx, my, partnerCap.cx, partnerCap.cy);
+          ctx.stroke();
+
+          ctx.setLineDash([]);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(partnerCap.cx, partnerCap.cy, 2.5 / scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
 
     // 2. Country Names (Always clear) + Pressed/Hovered/Editor Province Labels
@@ -2968,6 +3137,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
 
     const frameElapsed = performance.now() - frameStart;
+    recordPerfSample('render', 'WorldMapCanvas.drawNow', frameElapsed, curState.speed === 0);
     if (frameElapsed > WAVE_CONFIG.adaptiveSkipThresholdMs) {
       waveThrottleRef.current = Math.min(2, waveThrottleRef.current + 1);
     } else if (frameElapsed < WAVE_CONFIG.adaptiveSkipThresholdMs * 0.65 && waveThrottleRef.current > 0) {
@@ -2999,6 +3169,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
   }, [
     state,
     mapMode,
+    showAgreementsOnMap,
+    showArmedGroupsOverlay,
     selectedProvinceId,
     selectedCountryId,
     selectedArmyIds,
@@ -3709,13 +3881,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
           syncZoomBadge();
           scheduleDraw();
         }}
-        onMouseDown={handleMouseDown}
+        onMouseDown={(e) => measureClick('WorldMapCanvas', 'handleMouseDown', () => handleMouseDown(e))}
         onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
+        onMouseUp={(e) => measureClick('WorldMapCanvas', 'handleMouseUp', () => handleMouseUp(e))}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onContextMenu={handleContextMenu}
+        onTouchEnd={(e) => measureClick('WorldMapCanvas', 'handleTouchEnd', () => handleTouchEnd(e))}
+        onContextMenu={(e) => measureClick('WorldMapCanvas', 'handleContextMenu', () => handleContextMenu(e))}
         className={`w-full h-full block touch-none ${
           isDraggingLabel
             ? 'cursor-move'
