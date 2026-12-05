@@ -144,7 +144,7 @@ export const LAW_CATALOG: LawCategoryDef[] = [
       {
         tier: 0,
         nameTR: 'Yüksek Emeklilik Yaşı (67+)',
-        descTR: 'Hazine yükü azalır; emekliler ve yaşlı işçiler tepkilidir.',
+        descTR: 'Bütçe yükü azalır; emekliler ve yaşlı işçiler tepkilidir.',
         classDeltas: { retirees: -12, workers: -4, business: 6 },
       },
       {
@@ -204,7 +204,7 @@ export const LAW_CATALOG: LawCategoryDef[] = [
       {
         tier: 2,
         nameTR: 'Yüksek Servet & Lüks Vergisi',
-        descTR: 'Hazine +%14 vergi toplar, alt/orta sınıflar sevinir; sermaye darılır.',
+        descTR: 'Bütçe +%14 vergi toplar, alt/orta sınıflar sevinir; sermaye darılır.',
         classDeltas: { workers: 8, farmers: 6, retirees: 6, business: -12 },
       },
     ],
@@ -239,7 +239,7 @@ export const MINISTER_ROLE_META: Record<
   MinisterRole,
   { titleTR: string; domainTR: string; defaultRival: MinisterRole | null }
 > = {
-  economy: { titleTR: 'Ekonomi Bakanı', domainTR: 'Hazine, Vergi & Enflasyon', defaultRival: 'defense' },
+  economy: { titleTR: 'Ekonomi Bakanı', domainTR: 'Bütçe, Vergi & Enflasyon', defaultRival: 'defense' },
   defense: { titleTR: 'Savunma Bakanı', domainTR: 'Ordu Bütçesi & Harekatlar', defaultRival: 'economy' },
   interior: { titleTR: 'İçişleri Bakanı', domainTR: 'Asayiş, Valilikler & Kabine', defaultRival: 'foreign' },
   foreign: { titleTR: 'Dışişleri Bakanı', domainTR: 'Diplomasi & İttifaklar', defaultRival: 'interior' },
@@ -1202,7 +1202,7 @@ export function processPolicyDecisionsDaily(state: GameState, country: Country) 
         {
           id: 'low',
           label: 'Bütçe Disiplini (%5 Sembolik Artış)',
-          desc: 'Hazine yükü azalır, enflasyon frenlenir; Emekliler ciddi tepki gösterir.',
+          desc: 'Bütçe yükü azalır, enflasyon frenlenir; Emekliler ciddi tepki gösterir.',
           inflationDelta: -0.4,
           monthlySubsidyDelta: 0,
           classImpacts: { retirees: -11, business: 4, workers: -2 },
@@ -1218,7 +1218,7 @@ export function processPolicyDecisionsDaily(state: GameState, country: Country) 
         {
           id: 'high',
           label: 'Kapsamlı Sosyal Refah Zammı (%35)',
-          desc: 'Emekliler ve dar gelirli sevinir; hazine ve enflasyon baskısı artar.',
+          desc: 'Emekliler ve dar gelirli sevinir; bütçe ve enflasyon baskısı artar.',
           treasuryDelta: -4200,
           inflationDelta: 0.7,
           monthlySubsidyDelta: 750,
@@ -1254,7 +1254,7 @@ export function processPolicyDecisionsDaily(state: GameState, country: Country) 
         {
           id: 'generous',
           label: 'Tarihi Kamu & İşçi Zammı',
-          desc: 'İşçiler ve Memurlardan yüksek destek; yüksek hazine maliyeti.',
+          desc: 'İşçiler ve Memurlardan yüksek destek; yüksek bütçe maliyeti.',
           treasuryDelta: -5400,
           inflationDelta: 0.9,
           monthlySubsidyDelta: 900,
@@ -1291,7 +1291,7 @@ export function processPolicyDecisionsDaily(state: GameState, country: Country) 
         {
           id: 'skip',
           label: 'Piyasa Koşullarına Bırak',
-          desc: 'Hazine korunur; kırsalda öfke birikir.',
+          desc: 'Bütçe korunur; kırsalda öfke birikir.',
           classImpacts: { farmers: -11, business: 3 },
         },
       ],

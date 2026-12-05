@@ -28,6 +28,299 @@ import {
   WORLD_CANALS,
   WORLD_LAKES,
 } from '../data/worldWaterAndDams';
+import { computeMonthlyBudget } from './economy';
+
+export interface CommodityTradeCapacity {
+  commodity: MarketCommodityId;
+  produces: boolean;
+  monthlyProd: number;
+  monthlyCons: number;
+  netSurplus: number;
+  committedExports: number;
+  availableSurplus: number;
+  isCentralBankReserved: boolean;
+  reasonTR?: string;
+}
+
+const COMMODITY_LABEL_TR_MAP: Record<string, string> = {
+  oil: 'Ham Petrol',
+  gas: 'Doğal Gaz',
+  food: 'Buğday & Gıda',
+  iron: 'Demir',
+  copper: 'Bakır',
+  coal: 'Kömür',
+  steel: 'Çelik',
+  chips: 'Çip',
+  weapons: 'Silah',
+  gold: 'Altın',
+  silver: 'Gümüş',
+  uranium: 'Uranyum',
+  lithium: 'Lityum',
+  timber: 'Kereste',
+};
+
+export function getCountryCommittedExports(
+  state: GameState,
+  countryId: string,
+  commodity: MarketCommodityId
+): number {
+  let committed = 0;
+  for (const ag of state.agreements || []) {
+    if (ag.status !== 'active') continue;
+    if ((ag.type === 'trade_export' || ag.type === 'energy') && ag.fromCountryId === countryId && ag.resource === commodity) {
+      committed += ag.amountPerMonth || 0;
+    } else if (ag.type === 'trade_import' && ag.toCountryId === countryId && ag.resource === commodity) {
+      committed += ag.amountPerMonth || 0;
+    } else if (ag.type === 'barter') {
+      if (ag.fromCountryId === countryId && ag.barterGiveResource === commodity) {
+        committed += ag.barterGiveAmount || 0;
+      } else if (ag.toCountryId === countryId && ag.barterTakeResource === commodity) {
+        committed += ag.barterTakeAmount || 0;
+      }
+    }
+  }
+  for (const ct of state.contracts || []) {
+    if (ct.status === 'breached' || ct.status === 'sanctioned' || (ct.status as string) === 'suspended') continue;
+    if (ct.expiresDay <= state.day) continue;
+    const ctComm = ct.commodity || ct.resource;
+    if (ct.fromCountryId === countryId && ctComm === commodity) {
+      committed += ct.amountPerMonth || 0;
+    }
+  }
+  return committed;
+}
+
+export function getCountryCommodityTradeCapacity(
+  state: GameState,
+  countryId: string,
+  commodity: MarketCommodityId
+): CommodityTradeCapacity {
+  const c = state.countries[countryId];
+  if (!c) {
+    return {
+      commodity,
+      produces: false,
+      monthlyProd: 0,
+      monthlyCons: 0,
+      netSurplus: 0,
+      committedExports: 0,
+      availableSurplus: 0,
+      isCentralBankReserved: false,
+      reasonTR: 'Ülke bulunamadı.',
+    };
+  }
+
+  const budget = computeMonthlyBudget(state, c);
+  const ownedProvs = Object.values(state.provinces).filter((p) => p.owner === countryId && !p.occupiedBy);
+  const steelMills = ownedProvs.reduce((s, p) => s + (p.buildings?.steel_mill || 0), 0);
+  const machineryPlants = ownedProvs.reduce((s, p) => s + (p.buildings?.machinery_plant || 0), 0);
+  const chipFabs = ownedProvs.reduce((s, p) => s + (p.buildings?.chip_fab || 0), 0);
+  const tankPlants = ownedProvs.reduce((s, p) => s + (p.buildings?.tank_plant || 0), 0);
+
+  let monthlyProd = 0;
+  let monthlyCons = 0;
+  let isCentralBankReserved = false;
+
+  switch (commodity) {
+    case 'oil':
+      monthlyProd = budget.resProd.oil || 0;
+      monthlyCons = Math.round(budget.oilNeed || 0);
+      break;
+    case 'gas':
+      monthlyProd = Math.round((budget.resProd.oil || 0) * 0.85);
+      monthlyCons = Math.round((budget.oilNeed || 0) * 0.6);
+      break;
+    case 'food':
+      monthlyProd = budget.resProd.food || 0;
+      monthlyCons = Math.round(budget.foodNeed || 0);
+      break;
+    case 'gold':
+      // Official Central Bank vault gold (`c.economy.resources.gold`) is NEVER tradable in bilateral agreements!
+      // Only newly mined monthly gold surplus above domestic mint/reserve retention can be exported.
+      monthlyProd = budget.resProd.gold || 0;
+      monthlyCons = monthlyProd > 0 ? Math.max(4, Math.round(ownedProvs.length * 0.35)) : 0;
+      isCentralBankReserved = monthlyProd <= monthlyCons;
+      break;
+    case 'iron':
+      monthlyProd = budget.resProd.iron || 0;
+      monthlyCons = steelMills * 6;
+      break;
+    case 'coal':
+      monthlyProd = budget.resProd.coal || 0;
+      monthlyCons = steelMills * 5;
+      break;
+    case 'silver':
+      monthlyProd = budget.resProd.silver || 0;
+      monthlyCons = monthlyProd > 0 ? Math.max(1, Math.round(ownedProvs.length * 0.1)) : 0;
+      break;
+    case 'copper':
+      monthlyProd = Math.round((budget.resProd.iron || 0) * 0.45 + (budget.resProd.silver || 0) * 0.45);
+      monthlyCons = chipFabs * 3 + machineryPlants * 2;
+      break;
+    case 'steel':
+      monthlyProd = steelMills * 18 + (c.economy.exportSpecialty === 'steel' ? 24 : 0);
+      monthlyCons = machineryPlants * 6 + tankPlants * 6;
+      break;
+    case 'chips':
+      monthlyProd = chipFabs * 12 + (c.economy.exportSpecialty === 'chips' ? 16 : 0);
+      monthlyCons = tankPlants * 3;
+      break;
+    case 'weapons':
+      monthlyProd = tankPlants * 10 + ((c.weaponDesigns?.length || 0) > 0 && c.globalRank <= 25 ? 14 : 0);
+      monthlyCons = 4;
+      break;
+    case 'lithium':
+      monthlyProd = budget.resProd.lithium || 0;
+      monthlyCons = chipFabs * 5;
+      break;
+    case 'uranium':
+      monthlyProd = budget.resProd.uranium || 0;
+      monthlyCons = 0;
+      break;
+    case 'timber':
+      monthlyProd = budget.resProd.timber || 0;
+      monthlyCons = Math.round(ownedProvs.length * 0.15);
+      break;
+  }
+
+  const netSurplus = Math.max(0, monthlyProd - monthlyCons);
+  const committedExports = getCountryCommittedExports(state, countryId, commodity);
+  const availableSurplus = Math.max(0, netSurplus - committedExports);
+  const produces = monthlyProd > 0;
+  const label = COMMODITY_LABEL_TR_MAP[commodity] || commodity.toUpperCase();
+
+  let reasonTR: string | undefined;
+  if (commodity === 'gold' && monthlyProd <= 0) {
+    reasonTR = `${c.nameTR} ülkesinde altın üretimi yok (Merkez Bankası altın rezervi ticaret anlaşmalarında satılamaz).`;
+  } else if (!produces) {
+    reasonTR = `${c.nameTR} bu ülkede ${label} üretmiyor (İthalat stoku geri satılamaz).`;
+  } else if (netSurplus <= 0) {
+    reasonTR = `${c.nameTR} iç tüketimi üretimi aştığı için ihraç edilebilir ${label} fazlası yok (Üretim: ${monthlyProd}, Tüketim: ${monthlyCons}).`;
+  } else if (availableSurplus <= 0) {
+    reasonTR = `${c.nameTR} yıllık/aylık ${label} ihraç fazlasının tamamı mevcut anlaşmalarla taahhüt edilmiş (Net fazla: ${netSurplus}/ay).`;
+  }
+
+  return {
+    commodity,
+    produces,
+    monthlyProd,
+    monthlyCons,
+    netSurplus,
+    committedExports,
+    availableSurplus,
+    isCentralBankReserved,
+    reasonTR,
+  };
+}
+
+export function validateTradeExportCapacity(
+  state: GameState,
+  exporterId: string,
+  commodity: MarketCommodityId,
+  requestedAmount: number
+): { ok: boolean; capacity: CommodityTradeCapacity; reasonTR?: string } {
+  const cap = getCountryCommodityTradeCapacity(state, exporterId, commodity);
+  const cleanReq = Math.max(1, Math.round(requestedAmount));
+  if (cap.availableSurplus < cleanReq) {
+    const label = COMMODITY_LABEL_TR_MAP[commodity] || commodity.toUpperCase();
+    const msg =
+      cap.reasonTR ||
+      `${state.countries[exporterId]?.nameTR || exporterId} aylık en fazla ${cap.availableSurplus} br ${label} ihraç edebilir (İstenen: ${cleanReq}).`;
+    console.warn(`[TRADE-GUARD] Geçersiz ihracat engellendi (${exporterId} -> ${commodity} x${cleanReq}): ${msg}`);
+    return { ok: false, capacity: cap, reasonTR: msg };
+  }
+  return { ok: true, capacity: cap };
+}
+
+export function validateAgreementSupplyCapacity(
+  state: GameState,
+  actorId: string,
+  partnerId: string,
+  payload: {
+    type: AgreementType;
+    resource?: Exclude<ResourceType, 'industry'>;
+    amountPerMonth?: number;
+    barterGiveResource?: Exclude<ResourceType, 'industry'>;
+    barterGiveAmount?: number;
+    barterTakeResource?: Exclude<ResourceType, 'industry'>;
+    barterTakeAmount?: number;
+  }
+): { ok: boolean; reasonTR?: string } {
+  const qty = Math.max(5, Math.round(payload.amountPerMonth || 20));
+  const res = (payload.resource || (payload.type === 'energy' ? 'oil' : 'oil')) as MarketCommodityId;
+
+  if (payload.type === 'trade_import') {
+    const check = validateTradeExportCapacity(state, partnerId, res, qty);
+    if (!check.ok) return { ok: false, reasonTR: check.reasonTR };
+  } else if (payload.type === 'trade_export' || payload.type === 'energy') {
+    const check = validateTradeExportCapacity(state, actorId, res, qty);
+    if (!check.ok) return { ok: false, reasonTR: check.reasonTR };
+  } else if (payload.type === 'barter') {
+    const gRes = (payload.barterGiveResource || 'food') as MarketCommodityId;
+    const gAmt = Math.max(5, Math.round(payload.barterGiveAmount || qty));
+    const tRes = (payload.barterTakeResource || 'oil') as MarketCommodityId;
+    const tAmt = Math.max(5, Math.round(payload.barterTakeAmount || qty));
+
+    const giveCheck = validateTradeExportCapacity(state, actorId, gRes, gAmt);
+    if (!giveCheck.ok) return { ok: false, reasonTR: giveCheck.reasonTR };
+    const takeCheck = validateTradeExportCapacity(state, partnerId, tRes, tAmt);
+    if (!takeCheck.ok) return { ok: false, reasonTR: takeCheck.reasonTR };
+  }
+  return { ok: true };
+}
+
+export function auditInvalidAgreementsOnSaveLoad(state: GameState): number {
+  let suspendedCount = 0;
+  for (const ag of state.agreements || []) {
+    if (ag.status !== 'active') continue;
+    let invalid = false;
+    if ((ag.type === 'trade_export' || ag.type === 'energy') && ag.resource) {
+      const cap = getCountryCommodityTradeCapacity(state, ag.fromCountryId, ag.resource as MarketCommodityId);
+      if (!cap.produces || cap.netSurplus <= 0) invalid = true;
+    } else if (ag.type === 'trade_import' && ag.resource) {
+      const cap = getCountryCommodityTradeCapacity(state, ag.toCountryId, ag.resource as MarketCommodityId);
+      if (!cap.produces || cap.netSurplus <= 0) invalid = true;
+    } else if (ag.type === 'barter') {
+      if (ag.barterGiveResource) {
+        const capA = getCountryCommodityTradeCapacity(state, ag.fromCountryId, ag.barterGiveResource as MarketCommodityId);
+        if (!capA.produces || capA.netSurplus <= 0) invalid = true;
+      }
+      if (ag.barterTakeResource) {
+        const capB = getCountryCommodityTradeCapacity(state, ag.toCountryId, ag.barterTakeResource as MarketCommodityId);
+        if (!capB.produces || capB.netSurplus <= 0) invalid = true;
+      }
+    }
+    if (invalid) {
+      ag.status = 'suspended';
+      ag.detailsTR = `${ag.detailsTR} [Askıda: İhracatçı ülkede yeterli üretim fazlası yok]`;
+      suspendedCount++;
+    }
+  }
+
+  for (const ct of state.contracts || []) {
+    if (ct.status && ct.status !== 'active') continue;
+    if (ct.contractKind === 'barter') continue;
+    const comm = (ct.commodity || ct.resource) as MarketCommodityId;
+    const cap = getCountryCommodityTradeCapacity(state, ct.fromCountryId, comm);
+    if (!cap.produces || cap.netSurplus <= 0) {
+      (ct as { status?: string }).status = 'suspended';
+      suspendedCount++;
+    }
+  }
+
+  if (suspendedCount > 0) {
+    console.warn(`[TRADE-AUDIT] Eski kayıt yüklenirken üretim fazlası olmayan ${suspendedCount} anlaşma/sözleşme askıya alındı.`);
+    state.news.unshift({
+      id: `n_trade_audit_${state.day}_${Date.now()}`,
+      day: state.day,
+      dateStr: formatGameDate(state),
+      category: 'economy',
+      title: `${suspendedCount} Ticaret Anlaşması Askıya Alındı`,
+      body: 'Üretim fazlası bulunmayan kaynaklara veya Merkez Bankası altın rezervine dayalı eski ticaret sözleşmeleri güncellenmiş ticaret kuralları gereği askıya alındı.',
+    });
+  }
+  return suspendedCount;
+}
 
 export interface CommodityDef {
   id: MarketCommodityId;
@@ -284,11 +577,15 @@ export function getCommodityStock(country: Country, commodity: MarketCommodityId
 export function addCommodityStock(country: Country, commodity: MarketCommodityId, delta: number): void {
   const res = country.economy.resources;
   if (!country.economy.industrialChains) {
-    country.economy.industrialChains = { steel: 25, machinery: 18, fuel: 30, chips: 10, processedFood: 40, armorHardware: 12 };
+    country.economy.industrialChains = { steel: 25, machinery: 18, fuel: Math.round(res.oil || 0), chips: 10, processedFood: 40, armorHardware: 12 };
   }
   const ch = country.economy.industrialChains;
   switch (commodity) {
     case 'oil':
+      res.oil = Math.max(0, Math.round((res.oil || 0) + delta));
+      country.economy.fuelReserve = res.oil;
+      ch.fuel = res.oil;
+      break;
     case 'food':
     case 'iron':
     case 'coal':
@@ -306,7 +603,9 @@ export function addCommodityStock(country: Country, commodity: MarketCommodityId
       ch.chips = Math.max(0, Math.round(ch.chips + delta));
       break;
     case 'gas':
-      ch.fuel = Math.max(0, Math.round(ch.fuel + delta));
+      res.oil = Math.max(0, Math.round((res.oil || 0) + delta * 0.35));
+      country.economy.fuelReserve = res.oil;
+      ch.fuel = res.oil;
       break;
     case 'copper':
       res.iron = Math.max(0, Math.round((res.iron || 0) + delta * 0.8));
@@ -315,6 +614,38 @@ export function addCommodityStock(country: Country, commodity: MarketCommodityId
       ch.armorHardware = Math.max(0, Math.round(ch.armorHardware + delta));
       break;
   }
+}
+
+export function isMaritimeOilRouteBlocked(state: GameState, sellerId: string, buyerId: string): { blocked: boolean; reasonTR: string } {
+  const buyer = state.countries[buyerId];
+  const seller = state.countries[sellerId];
+  if (!buyer || !seller) return { blocked: false, reasonTR: '' };
+
+  // 1. Strategic strait closed or blockaded by a hostile power
+  const straits = state.straitStates ? Object.values(state.straitStates) : [];
+  for (const st of straits) {
+    if (st.policy === 'closed' || st.blockadedByCountryId) {
+      const hostileToBuyer = st.controllerIds.some((cid) => buyer.relations[cid]?.atWar) || (st.blockadedByCountryId ? buyer.relations[st.blockadedByCountryId]?.atWar : false);
+      const hostileToSeller = st.controllerIds.some((cid) => seller.relations[cid]?.atWar) || (st.blockadedByCountryId ? seller.relations[st.blockadedByCountryId]?.atWar : false);
+      if (hostileToBuyer || hostileToSeller) {
+        return { blocked: true, reasonTR: `${st.nameTR} kapalı/ablukada olduğu için deniz petrol sevkiyatı kesildi` };
+      }
+    }
+  }
+
+  // 2. Hostile naval blockade (trespass / wartime enemy naval fleet stationed in buyer/seller coastal provinces)
+  const enemyAtBuyerPort = Object.values(state.armies).some((a) => {
+    if (a.manpower <= 0) return false;
+    if (a.unitType !== 'navy' && a.unitType !== 'carrier' && a.unitType !== 'submarine') return false;
+    const prov = state.provinces[a.provinceId];
+    if (!prov) return false;
+    return (prov.owner === buyerId || prov.owner === sellerId) && Boolean(buyer.relations[a.ownerId]?.atWar || seller.relations[a.ownerId]?.atWar);
+  });
+  if (enemyAtBuyerPort) {
+    return { blocked: true, reasonTR: 'Düşman donanma ablukası petrol tedarikini kesti' };
+  }
+
+  return { blocked: false, reasonTR: '' };
 }
 
 export function computeCountryLocalPrices(
@@ -434,6 +765,10 @@ export function executeOneTimeSale(
   const cleanAmt = Math.max(5, Math.min(500, Math.round(amount)));
   const seller = direction === 'export' ? actor : target;
   const buyer = direction === 'export' ? target : actor;
+  const supplyCheck = validateTradeExportCapacity(state, seller.id, commodity, cleanAmt);
+  if (!supplyCheck.ok) {
+    return { ok: false, msg: supplyCheck.reasonTR || `${seller.nameTR} bu malı ihraç edemez.` };
+  }
   const avail = getCommodityStock(seller, commodity);
   if (avail < cleanAmt) {
     return { ok: false, msg: `${seller.nameTR} stoğunda yeterli ${commodity.toUpperCase()} yok (Mevcut: ${avail}).` };
@@ -509,9 +844,20 @@ export function negotiateTradeProposal(
   const rel = target.relations[actorId]?.score ?? 0;
   const relDiscount = rel >= 40 ? 0.08 : rel <= -20 ? -0.14 : 0;
 
+  const exporterId = direction === 'import' ? targetId : actorId;
+  const supplyCheck = validateTradeExportCapacity(state, exporterId, commodity, amountPerMonth);
+  if (!supplyCheck.ok) {
+    return {
+      accepted: false,
+      counterPriceUsd: proposedPriceUsd,
+      counterAmount: supplyCheck.capacity.availableSurplus,
+      reasonTR: supplyCheck.reasonTR || 'İhracatçıda yeterli üretim fazlası yok.',
+    };
+  }
+
   if (direction === 'import') {
     const minAcceptable = Math.round(marketPrice * (0.94 - relDiscount));
-    const maxSupply = Math.max(15, Math.round(getCommodityStock(target, commodity) * 0.65));
+    const maxSupply = Math.max(0, supplyCheck.capacity.availableSurplus);
     const counterAmt = Math.min(amountPerMonth, maxSupply);
     if (proposedPriceUsd < minAcceptable || amountPerMonth > maxSupply) {
       return {
@@ -583,6 +929,10 @@ export function createAdvancedTradeContract(
   const worldP = state.worldMarket!.prices[opts.commodity] || 60;
   const priceUsd = Math.max(5, Math.round(opts.customPriceUsd || worldP));
   const cleanQty = Math.max(5, Math.min(400, Math.round(opts.amountPerMonth)));
+  const supplyCheck = validateTradeExportCapacity(state, fromId, opts.commodity, cleanQty);
+  if (!supplyCheck.ok) {
+    return { ok: false, msg: supplyCheck.reasonTR || 'İhracatçı ülke bu malı üretecek kapasiteye sahip değil.' };
+  }
   const isMultilateral = Boolean(opts.participantIds && opts.participantIds.length >= 3);
 
   const mappedRes: TradeContract['resource'] =
@@ -716,12 +1066,26 @@ export function proposeMultiBarterDeal(
   const target = state.countries[targetId];
   if (!actor || !target || actorId === targetId) return { ok: false, msg: 'Geçersiz takas ortağı.' };
 
+  const cleanInst = Math.max(1, Math.min(24, Math.round(installments)));
+  for (const it of offers) {
+    if (COMMODITY_DEFS.some((cd) => cd.id === it.asset)) {
+      const perSlice = Math.max(1, Math.round(it.amount / cleanInst));
+      const chk = validateTradeExportCapacity(state, actorId, it.asset as MarketCommodityId, perSlice);
+      if (!chk.ok) return { ok: false, msg: chk.reasonTR || 'Teklif ettiğiniz kaynağı üretmiyorsunuz.' };
+    }
+  }
+  for (const it of requests) {
+    if (COMMODITY_DEFS.some((cd) => cd.id === it.asset)) {
+      const perSlice = Math.max(1, Math.round(it.amount / cleanInst));
+      const chk = validateTradeExportCapacity(state, targetId, it.asset as MarketCommodityId, perSlice);
+      if (!chk.ok) return { ok: false, msg: chk.reasonTR || 'Hedef ülke talep edilen kaynağı üretmiyor.' };
+    }
+  }
+
   const evalRes = evaluateBarterFairValue(state, actorId, targetId, offers, requests);
   if (!evalRes.accepted) {
     return { ok: false, msg: evalRes.counterSuggestionTR };
   }
-
-  const cleanInst = Math.max(1, Math.min(24, Math.round(installments)));
   const applyBarterSlice = (fromC: Country, toC: Country, items: Array<{ asset: BarterAssetId; amount: number }>, frac: number) => {
     for (const it of items) {
       const slice = Math.max(1, Math.round(it.amount * frac));
@@ -1501,13 +1865,10 @@ export function evaluateAiAgreementAcceptance(
     return { accepted: false, reasonTR: `${partner.nameTR} ilişkiler soğuk olduğu için teklifi reddetti (İlişki: ${Math.round(score)}).` };
   }
 
-  // Stock availability check for AI exporter
-  if ((payload.type === 'trade_import' || payload.type === 'energy') && payload.resource) {
-    const qty = payload.amountPerMonth || 20;
-    const stock = partner.economy.resources[payload.resource] || 0;
-    if (stock < qty * 0.5) {
-      return { accepted: false, reasonTR: `${partner.nameTR} bu miktarda ${payload.resource.toUpperCase()} ihraç edecek rezerve sahip değil.` };
-    }
+  // Strict production-surplus & Central Bank gold reserve validation for exporter(s)
+  const supplyCheck = validateAgreementSupplyCapacity(state, proposerId, partnerId, payload);
+  if (!supplyCheck.ok) {
+    return { accepted: false, reasonTR: supplyCheck.reasonTR || 'Yeterli ihraç edilebilir üretim fazlası yok.' };
   }
 
   return { accepted: true, reasonTR: `${partner.nameTR} anlaşma şartlarını uygun buldu ve onayladı.` };
@@ -1545,6 +1906,20 @@ export function proposeNewAgreement(
   const qty = Math.max(5, Math.min(160, Math.round(payload.amountPerMonth || 20)));
   const res = payload.resource || (payload.type === 'energy' ? 'oil' : 'oil');
   const unitUsd = payload.pricePerUnitUsd || getAgreementResourcePriceUsd(state, res);
+
+  // Central production-surplus guard (protects against invalid UI or direct engine calls)
+  const directSupplyCheck = validateAgreementSupplyCapacity(state, actorId, payload.partnerId, {
+    type: payload.type,
+    resource: res,
+    amountPerMonth: qty,
+    barterGiveResource: payload.barterGiveResource,
+    barterGiveAmount: payload.barterGiveAmount,
+    barterTakeResource: payload.barterTakeResource,
+    barterTakeAmount: payload.barterTakeAmount,
+  });
+  if (!directSupplyCheck.ok) {
+    return { ok: false, msg: directSupplyCheck.reasonTR || 'Üretim fazlası yetersiz.' };
+  }
 
   const evalRes = evaluateAiAgreementAcceptance(state, actorId, payload.partnerId, {
     type: payload.type,
@@ -1861,11 +2236,58 @@ export function generateAiAgreementProposals(state: GameState): void {
   if (candidates.length === 0 || Math.random() > 0.35) return;
   const sender = candidates[Math.floor(Math.random() * candidates.length)];
 
-  const types: AgreementType[] = ['trade_import', 'trade_export', 'barter', 'free_trade', 'energy', 'transit_rights'];
-  const pickedType = types[Math.floor(Math.random() * types.length)];
-  const resources: Array<Exclude<ResourceType, 'industry'>> = ['oil', 'food', 'iron', 'coal', 'gold', 'timber'];
-  const res = resources[Math.floor(Math.random() * resources.length)];
-  const amt = Math.round(15 + Math.random() * 25);
+  const resources: Array<Exclude<ResourceType, 'industry'>> = ['oil', 'food', 'iron', 'coal', 'silver', 'timber'];
+  let pickedType: AgreementType = (['trade_import', 'trade_export', 'barter', 'free_trade', 'energy', 'transit_rights'] as AgreementType[])[
+    Math.floor(Math.random() * 6)
+  ];
+  let res: Exclude<ResourceType, 'industry'> = resources[Math.floor(Math.random() * resources.length)];
+  let amt = Math.round(12 + Math.random() * 20);
+  let barterGiveRes: Exclude<ResourceType, 'industry'> = res;
+  let barterTakeRes: Exclude<ResourceType, 'industry'> = res === 'food' ? 'oil' : 'food';
+  let barterTakeAmt = Math.max(8, Math.round(amt * 0.85));
+
+  // Ensure commodity-bearing AI proposals ONLY offer commodities with real export surplus
+  if (pickedType === 'trade_import' || pickedType === 'trade_export' || pickedType === 'energy' || pickedType === 'barter') {
+    const senderSurplus = resources
+      .map((r) => ({ r, cap: getCountryCommodityTradeCapacity(state, sender.id, r as MarketCommodityId) }))
+      .filter((x) => x.cap.availableSurplus >= 8);
+    const playerSurplus = resources
+      .map((r) => ({ r, cap: getCountryCommodityTradeCapacity(state, player.id, r as MarketCommodityId) }))
+      .filter((x) => x.cap.availableSurplus >= 8);
+
+    if (pickedType === 'trade_export' || pickedType === 'energy') {
+      // Sender exports to player -> check sender's surplus
+      if (senderSurplus.length > 0) {
+        const pick = senderSurplus[Math.floor(Math.random() * senderSurplus.length)];
+        res = pick.r;
+        amt = Math.min(amt, pick.cap.availableSurplus);
+      } else {
+        pickedType = 'free_trade';
+      }
+    } else if (pickedType === 'trade_import') {
+      // Sender wants to import from player -> check player's surplus
+      if (playerSurplus.length > 0) {
+        const pick = playerSurplus[Math.floor(Math.random() * playerSurplus.length)];
+        res = pick.r;
+        amt = Math.min(amt, pick.cap.availableSurplus);
+      } else {
+        pickedType = 'transit_rights';
+      }
+    } else if (pickedType === 'barter') {
+      if (senderSurplus.length > 0 && playerSurplus.length > 0) {
+        const givePick = senderSurplus[Math.floor(Math.random() * senderSurplus.length)];
+        const takePick = playerSurplus[Math.floor(Math.random() * playerSurplus.length)];
+        barterGiveRes = givePick.r;
+        res = givePick.r;
+        amt = Math.min(amt, givePick.cap.availableSurplus);
+        barterTakeRes = takePick.r;
+        barterTakeAmt = Math.min(barterTakeAmt, takePick.cap.availableSurplus);
+      } else {
+        pickedType = 'free_trade';
+      }
+    }
+  }
+
   const unitUsd = getAgreementResourcePriceUsd(state, res);
 
   const proposal: AgreementProposal = {
@@ -1875,10 +2297,10 @@ export function generateAiAgreementProposals(state: GameState): void {
     type: pickedType,
     resource: res,
     amountPerMonth: amt,
-    barterGiveResource: res,
+    barterGiveResource: barterGiveRes,
     barterGiveAmount: amt,
-    barterTakeResource: res === 'food' ? 'oil' : 'food',
-    barterTakeAmount: Math.max(8, Math.round(amt * 0.85)),
+    barterTakeResource: barterTakeRes,
+    barterTakeAmount: barterTakeAmt,
     pricePerUnitUsd: unitUsd,
     durationYears: pickedType === 'energy' || pickedType === 'free_trade' ? 5 : 3,
     createdDay: state.day,
@@ -1921,11 +2343,26 @@ export function processAgreementsMonthly(state: GameState): NewsItem[] {
         const seller = ag.type === 'trade_import' ? actorB : actorA;
         const buyer = ag.type === 'trade_import' ? actorA : actorB;
         const resKey = ag.resource;
+        if (resKey === 'oil') {
+          const blockade = isMaritimeOilRouteBlocked(state, seller.id, buyer.id);
+          if (blockade.blocked) {
+            ag.remainingMonths = Math.max(0, ag.remainingMonths - 1);
+            if (buyer.isPlayer) {
+              news.push(makeNews(state, buyer.id, 'maritime', `Petrol Sevkiyatı Kesildi: ${ag.titleTR}`, `${blockade.reasonTR}.`));
+            }
+            kept.push(ag);
+            continue;
+          }
+        }
         const avail = seller.economy.resources[resKey] || 0;
         const delivered = Math.min(avail, ag.amountPerMonth);
         if (delivered > 0) {
           seller.economy.resources[resKey] = Math.max(0, seller.economy.resources[resKey] - delivered);
           buyer.economy.resources[resKey] = (buyer.economy.resources[resKey] || 0) + delivered;
+          if (resKey === 'oil') {
+            seller.economy.fuelReserve = Math.round(seller.economy.resources.oil);
+            buyer.economy.fuelReserve = Math.round(buyer.economy.resources.oil);
+          }
 
           const unitUsd = ag.pricingMode === 'floating' ? getAgreementResourcePriceUsd(state, resKey) : (ag.pricePerUnitUsd || getAgreementResourcePriceUsd(state, resKey));
           const usdTotal = delivered * unitUsd;

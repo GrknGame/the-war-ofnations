@@ -856,7 +856,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
               {/* 3. War Reparations */}
               <div className="p-3 rounded bg-slate-900 border border-slate-800 space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="font-medium text-slate-200">3. Savaş Tazminatı (Hazine Ödemesi)</span>
+                  <span className="font-medium text-slate-200">3. Savaş Tazminatı (Bütçe Ödemesi)</span>
                   <span className="font-mono-num text-amber-400">{reparations.toLocaleString('tr-TR')}</span>
                 </div>
                 <input

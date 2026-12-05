@@ -660,7 +660,8 @@ export interface CountryEconomy {
   electricitySupply?: number;
   electricityDemand?: number;
   logisticsScore?: number; // 0-100 national infrastructure health
-  fuelReserve?: number; // National refined fuel stockpile for vehicles/air/navy
+  fuelReserve?: number; // National refined fuel stockpile for vehicles/air/navy (mirrored to oil)
+  militaryFuelPriority?: boolean; // Prioritizes military fuel over civilian usage
   stockIndex?: number; // 1000 baseline (16000 for TUR)
   stockIndexBaseline?: number;
   foreignInvestmentAllowed?: boolean;
@@ -831,6 +832,7 @@ export interface Country {
   noConfidenceCooldownDay?: number;
   snapElectionCooldownDay?: number;
   disputedElectionActive?: boolean;
+  lastFuelCrisisDay?: number;
   researchSystem?: CountryResearchSystem;
 }
 
@@ -965,6 +967,12 @@ export interface Province {
   disasterType?: NaturalDisasterType | null;
   disasterUntilDay?: number;
   refugeePop?: number;
+  areaKm2?: number;
+  urbanizationPct?: number;
+  isEstimatedPop?: boolean;
+  portAnchor?: { x: number; y: number; waterKind: 'sea' | 'lake' };
+  isLakePortOnly?: boolean;
+  isSeaCoast?: boolean;
 }
 
 export interface ArmyUnit {
@@ -996,6 +1004,8 @@ export interface ArmyUnit {
   fuelLevel?: number; // 0-100 operational unit fuel gauge
   dailyFuelUse?: number; // cached daily fuel burn
   outOfFuel?: boolean; // immobilized / grounded when fuel reaches 0
+  homePortProvinceId?: number;
+  mapOffset?: { dx: number; dy: number };
 }
 
 export interface ActiveBattle {
@@ -1304,6 +1314,7 @@ export interface NewsItem {
   isHeadline?: boolean;
   newspaperMasthead?: string;
   editorialTone?: string;
+  actionTab?: string;
 }
 
 export interface HistorySnapshot {

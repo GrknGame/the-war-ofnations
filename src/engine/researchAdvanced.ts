@@ -872,7 +872,7 @@ export function advanceResearchMonthly(state: GameState, country: Country, news:
     } else if (roll < 0.62) {
       rs.security.patentProtection = Math.min(100, rs.security.patentProtection + 5);
       country.economy.treasury += 1200;
-      ev = { title: 'Uluslararası Patent Lisans Geliri', effectTR: '+1.200 Hazine ve +5 Patent Koruması.', positive: true };
+      ev = { title: 'Uluslararası Patent Lisans Geliri', effectTR: '+1.200 Bütçe ve +5 Patent Koruması.', positive: true };
     } else if (roll < 0.78 && rs.scientists.length > 2) {
       const unhappy = rs.scientists.find((s) => s.satisfaction < 45);
       if (unhappy) {

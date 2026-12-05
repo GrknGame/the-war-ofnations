@@ -639,7 +639,7 @@ export function resolveBetrayalIntervention(
     return { ok: true, msg: `Önleyici şafak baskınıyla ${f.name} hücreleri dağıtıldı.` };
   }
   // replace_leader
-  if (c.economy.treasury < 4000) return { ok: false, msg: 'Hazine 4.000 olmalı.' };
+  if (c.economy.treasury < 4000) return { ok: false, msg: 'Bütçe 4.000 olmalı.' };
   c.economy.treasury -= 4000;
   f.loyalty = 70;
   f.power = Math.max(15, f.power - 15);

@@ -13,6 +13,7 @@ import {
 import {
   AgreementType,
   GameState,
+  MarketCommodityId,
   ResourceType,
   RiverBasinId,
   StrategicStraitId,
@@ -21,6 +22,7 @@ import {
   AGREEMENT_TYPE_LABELS,
   convertUsdToCountryTreasury,
   counterAgreementProposal,
+  getCountryCommodityTradeCapacity,
   proposeNewAgreement,
   respondAgreementProposal,
   terminateAgreement,
@@ -110,6 +112,39 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const estUsdTotal = amountPerMonth * estUnitUsd;
   const estPlayerCost = convertUsdToCountryTreasury(estUsdTotal, playerC);
   const estPartnerValue = selectedPartner ? convertUsdToCountryTreasury(estUsdTotal, selectedPartner) : estUsdTotal;
+
+  const isResourceAgreement = agType === 'trade_import' || agType === 'trade_export' || agType === 'energy';
+  const tradeExporterId = agType === 'trade_export' ? playerC.id : partnerId;
+  const selectedResCapacity = isResourceAgreement
+    ? getCountryCommodityTradeCapacity(state, tradeExporterId, resource as MarketCommodityId)
+    : null;
+  const barterGiveCapacity =
+    agType === 'barter'
+      ? getCountryCommodityTradeCapacity(state, playerC.id, barterGiveRes as MarketCommodityId)
+      : null;
+  const barterTakeCapacity =
+    agType === 'barter'
+      ? getCountryCommodityTradeCapacity(state, partnerId, barterTakeRes as MarketCommodityId)
+      : null;
+
+  const supplyBlockedMsg =
+    isResourceAgreement && selectedResCapacity
+      ? selectedResCapacity.availableSurplus <= 0
+        ? selectedResCapacity.reasonTR || 'Bu ülkede ihraç edilebilir üretim fazlası yok.'
+        : amountPerMonth > selectedResCapacity.availableSurplus
+        ? `Maksimum aylık ihraç kapasitesi ${selectedResCapacity.availableSurplus} br/ay.`
+        : null
+      : agType === 'barter'
+      ? barterGiveCapacity && barterGiveCapacity.availableSurplus < barterGiveAmt
+        ? barterGiveCapacity.availableSurplus <= 0
+          ? barterGiveCapacity.reasonTR || 'Teklif ettiğiniz kaynağı üretmiyorsunuz.'
+          : `Kendi ${barterGiveRes.toUpperCase()} ihraç fazlası sınırınız: ${barterGiveCapacity.availableSurplus} br/ay.`
+        : barterTakeCapacity && barterTakeCapacity.availableSurplus < barterTakeAmt
+        ? barterTakeCapacity.availableSurplus <= 0
+          ? barterTakeCapacity.reasonTR || 'Karşı ülke talep ettiğiniz kaynağı üretmiyor.'
+          : `${selectedPartner?.nameTR || partnerId} ${barterTakeRes.toUpperCase()} ihraç fazlası sınırı: ${barterTakeCapacity.availableSurplus} br/ay.`
+        : null
+      : null;
 
   const myAgreements = (state.agreements || []).filter(
     (a) => a.fromCountryId === playerC.id || a.toCountryId === playerC.id
@@ -273,43 +308,56 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 </div>
 
                 {(agType === 'trade_import' || agType === 'trade_export' || agType === 'energy') && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Kaynak</label>
-                      <select
-                        value={resource}
-                        onChange={(e) => setResource(e.target.value as Exclude<ResourceType, 'industry'>)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
-                      >
-                        {RESOURCES.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.labelTR}
-                          </option>
-                        ))}
-                      </select>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="text-[11px] text-slate-400 block mb-1">Kaynak</label>
+                        <select
+                          value={resource}
+                          onChange={(e) => setResource(e.target.value as Exclude<ResourceType, 'industry'>)}
+                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                        >
+                          {RESOURCES.map((r) => {
+                            const cap = getCountryCommodityTradeCapacity(state, tradeExporterId, r.id as MarketCommodityId);
+                            const ok = cap.availableSurplus > 0;
+                            return (
+                              <option key={r.id} value={r.id} disabled={!ok}>
+                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Bu ülkede üretilmiyor)'}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-slate-400 block mb-1">
+                          Aylık Miktar {selectedResCapacity && selectedResCapacity.availableSurplus > 0 ? `(Maks ${selectedResCapacity.availableSurplus})` : ''}
+                        </label>
+                        <input
+                          type="number"
+                          min={5}
+                          max={Math.max(5, selectedResCapacity?.availableSurplus || 160)}
+                          value={amountPerMonth}
+                          onChange={(e) => setAmountPerMonth(Math.max(5, Math.min(160, Number(e.target.value) || 5)))}
+                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100 font-mono-num"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-slate-400 block mb-1">Fiyatlandırma</label>
+                        <select
+                          value={pricingMode}
+                          onChange={(e) => setPricingMode(e.target.value as 'fixed' | 'floating')}
+                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                        >
+                          <option value="fixed">Sabit Fiyat (${estUnitUsd}/br)</option>
+                          <option value="floating">Dünya Piyasasına Endeksli</option>
+                        </select>
+                      </div>
                     </div>
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Aylık Miktar</label>
-                      <input
-                        type="number"
-                        min={5}
-                        max={160}
-                        value={amountPerMonth}
-                        onChange={(e) => setAmountPerMonth(Math.max(5, Math.min(160, Number(e.target.value) || 5)))}
-                        className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100 font-mono-num"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Fiyatlandırma</label>
-                      <select
-                        value={pricingMode}
-                        onChange={(e) => setPricingMode(e.target.value as 'fixed' | 'floating')}
-                        className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
-                      >
-                        <option value="fixed">Sabit Fiyat (${estUnitUsd}/br)</option>
-                        <option value="floating">Dünya Piyasasına Endeksli</option>
-                      </select>
-                    </div>
+                    {selectedResCapacity && selectedResCapacity.availableSurplus > 0 && (
+                      <div className="text-[10px] font-mono-num text-emerald-300/90">
+                        İhracatçı Üretim: {selectedResCapacity.monthlyProd} · İç Tüketim: {selectedResCapacity.monthlyCons} · Kalan İhraç Fazlası: {selectedResCapacity.availableSurplus} br/ay
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -327,9 +375,15 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           onChange={(e) => setBarterGiveRes(e.target.value as Exclude<ResourceType, 'industry'>)}
                           className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
                         >
-                          {RESOURCES.map((r) => (
-                            <option key={r.id} value={r.id}>{r.labelTR}</option>
-                          ))}
+                          {RESOURCES.map((r) => {
+                            const cap = getCountryCommodityTradeCapacity(state, playerC.id, r.id as MarketCommodityId);
+                            const ok = cap.availableSurplus > 0;
+                            return (
+                              <option key={r.id} value={r.id} disabled={!ok}>
+                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Üretilmiyor)'}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                       <div>
@@ -350,9 +404,15 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           onChange={(e) => setBarterTakeRes(e.target.value as Exclude<ResourceType, 'industry'>)}
                           className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
                         >
-                          {RESOURCES.map((r) => (
-                            <option key={r.id} value={r.id}>{r.labelTR}</option>
-                          ))}
+                          {RESOURCES.map((r) => {
+                            const cap = getCountryCommodityTradeCapacity(state, partnerId, r.id as MarketCommodityId);
+                            const ok = cap.availableSurplus > 0;
+                            return (
+                              <option key={r.id} value={r.id} disabled={!ok}>
+                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Bu ülkede üretilmiyor)'}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                       <div>
@@ -434,8 +494,15 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                   </div>
                 </div>
 
+                {supplyBlockedMsg && (
+                  <div className="p-2 rounded bg-rose-950/60 border border-rose-500/50 text-rose-200 text-[11px]">
+                    {supplyBlockedMsg}
+                  </div>
+                )}
+
                 <button
                   type="button"
+                  disabled={Boolean(supplyBlockedMsg)}
                   onClick={() =>
                     runAction((d) => {
                       const res = proposeNewAgreement(d, playerC.id, {
@@ -457,7 +524,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                       return res.msg;
                     })
                   }
-                  className="w-full py-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs whitespace-nowrap shrink-0"
+                  className="w-full py-2.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs whitespace-nowrap shrink-0"
                 >
                   Resmi Anlaşma Teklifi Gönder
                 </button>
@@ -503,7 +570,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           <span className="text-amber-300">${estUsdTotal.toLocaleString('tr-TR')}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Hazine Karşılığı ({playerC.currencyCode})</span>
+                          <span className="text-slate-400">Bütçe Karşılığı ({playerC.currencyCode})</span>
                           <span className="text-slate-100">{estPlayerCost.toLocaleString('tr-TR')} {playerC.currencyCode}</span>
                         </div>
                         <div className="flex justify-between">

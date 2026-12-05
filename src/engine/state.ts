@@ -14,6 +14,7 @@ import {
 } from '../data/peoplesCatalog';
 import { initializeWaterAndStraits } from './waterControl';
 import { initializeWeaponInventories } from './warfareAdvanced';
+import { applyProvincePopulationCatalog } from '../data/provincePopulation';
 import {
   ArmyUnit,
   Character,
@@ -46,6 +47,7 @@ import { loadSavedMapLabels } from '../network/mapLabelsApi';
 import { initializeGovernanceForCountry } from './governance';
 import { SCENARIO_COUNTRY_RD_PROFILES } from '../data/techCatalog';
 import { ensureCountryResearchSystem } from './researchAdvanced';
+import { ensurePortAnchorsOnState } from './navalAnchors';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -519,15 +521,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       opts.scenarioId === '2026'
         ? get2026PowerTierRank(mc.iso3, mc.population, ownedIds.length)
         : mc.rank;
-    const startTreasury = Math.round(
-      Math.max(
-        8500,
-        Math.min(
-          280000,
-          (realPowerBase ? realPowerBase * 24 : mc.population / 2200) * (effectiveTierRank <= 15 ? 1.35 : 1)
-        )
-      )
-    );
+    // Kesin başlangıç kuralı: Her ülke oyuna tam olarak 10.000 başlangıç parasıyla başlar.
+    const startTreasury = 10000;
 
     const scenarioRussiaNameTR =
       mc.iso3 === 'RUS'
@@ -601,7 +596,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       globalRank: effectiveTierRank,
       economy: {
         treasury: startTreasury,
-        secretTreasury: Math.round(startTreasury * 0.12) + secretVaultBonus,
+        secretTreasury: 1200 + secretVaultBonus,
         annualDiverted: 0,
         secretOil: 0,
         secretFood: 0,
@@ -620,7 +615,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           media: 30,
         },
         resources: {
-          oil: effectiveTierRank <= 20 ? 180 : 60,
+          oil: effectiveTierRank <= 20 ? 220 : 95,
           gold: effectiveTierRank <= 20 ? 90 : 30,
           silver: 80,
           food: 160 + ownedIds.length * 8,
@@ -630,8 +625,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           uranium: effectiveTierRank <= 10 ? 25 : 4,
           lithium: effectiveTierRank <= 20 ? 30 : 5,
         },
-        monthlyIncome: Math.round(startTreasury * 0.12),
-        monthlyExpense: Math.round(startTreasury * 0.08),
+        fuelReserve: effectiveTierRank <= 20 ? 220 : 95,
+        militaryFuelPriority: false,
+        monthlyIncome: 1100,
+        monthlyExpense: 920,
         printedMoneyThisYear: 0,
       },
       cabinet: {
@@ -703,6 +700,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           equipment: 100,
           training: effectiveTierRank <= 15 ? 82 : 70,
           generalId: histGens[u]?.id || null,
+          fuelLevel: 100,
+          outOfFuel: false,
         };
       }
     }
@@ -737,6 +736,9 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     tutorialStep: 0,
   };
 
+  // Apply real Turkey 81-province population catalog & normalize uncatalogued provinces
+  applyProvincePopulationCatalog(provinces, countries, true);
+
   // Apply historical scenario alliances & wars
   applyScenarioDiplomacy(state, opts.scenarioId);
   recomputeGlobalRanks(state);
@@ -748,11 +750,19 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   }
   assignRealDamNamesToProvinces(state.provinces);
   initializeEconomicChainsAndCompanies(state);
+  for (const country of Object.values(state.countries)) {
+    const unifiedOil = Math.max(0, Math.round(country.economy.resources.oil || 0));
+    country.economy.fuelReserve = unifiedOil;
+    if (country.economy.industrialChains) {
+      country.economy.industrialChains.fuel = unifiedOil;
+    }
+  }
   initializeInternationalTrade(state);
   initializeWaterAndStraits(state);
   initializeWeaponInventories(state);
   initializeAIPersonalitiesAndMemory(state);
   initializeArmedGroups(state);
+  ensurePortAnchorsOnState(state);
 
   // Initial Chronicle Snapshot
   const playerC = state.countries[opts.countryId];
@@ -778,7 +788,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     body:
       opts.scenarioId === '1920'
         ? 'Mustafa Kemal Paşa önderliğinde ulusal egemenlik ilan edildi. Anadolu’yu kurtarma mücadelesi başlıyor.'
-        : 'Devlet hazinesi, ordu karargahı ve dışişleri makamları emirlerinizi bekliyor.',
+        : 'Devlet bütçesi, ordu karargahı ve dışişleri makamları emirlerinizi bekliyor.',
     countryId: opts.countryId,
   });
 
@@ -859,6 +869,8 @@ function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
         morale: 80,
         supply: 90,
         generalId: null,
+        fuelLevel: 100,
+        outOfFuel: false,
       };
     }
   } else if (scenarioId === '1939') {

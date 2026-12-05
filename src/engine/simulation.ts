@@ -17,6 +17,7 @@ import {
   orderArmyMove,
   processMilitaryDaily,
   recruitUnit,
+  UNIT_COSTS,
 } from './military';
 import { processIntriguesDaily } from './intrigue';
 import {
@@ -53,6 +54,7 @@ import {
   processDisastersDaily,
   processEraSpecificEventsMonthly,
   processMigrationMonthly,
+  processProvinceDemographicsMonthly,
   processWorldCouncilMonthly,
 } from './worldSystems';
 import { processLeaderLifeMonthly } from './modernLeaderLife';
@@ -301,6 +303,7 @@ export function advanceGameDay(
         dailyNews.push(...processLeaderLifeMonthly(state, country));
       }
     });
+    measureSync('tick', 'processProvinceDemographicsMonthly', () => processProvinceDemographicsMonthly(state));
     measureSync('tick', 'runAiMonthlyDecisions', () => runAiMonthlyDecisions(state));
     measureSync('tick', 'recomputeGlobalRanks', () => recomputeGlobalRanks(state));
     recordPerfSample('tick', 'monthlyTick.total', performance.now() - monthlyStart);
@@ -393,9 +396,11 @@ function runAiWartimeTactics(state: GameState) {
 
       // 2. Assign idle armies to reinforce weak fronts or attack vulnerable enemy sectors
       let ordersIssued = 0;
+      const hasOilSupply = (c.economy.resources.oil || 0) > 0;
       for (const a of idleArmies) {
         if (ordersIssued >= 3) break;
         if (a.morale < 35) continue;
+        if (UNIT_COSTS[a.unitType]?.usesFuel && (a.outOfFuel || !hasOilSupply)) continue;
 
         const curP = state.provinces[a.provinceId];
         if (!curP) continue;
@@ -455,12 +460,18 @@ function runAiMonthlyDecisions(state: GameState) {
 
       const myArmies = Object.values(state.armies).filter((a) => a.ownerId === cId);
       const notDemil = !c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day;
-      if (notDemil && myArmies.length < 6 && c.economy.treasury > 2600) {
+      if (notDemil && myArmies.length < 6 && c.economy.treasury > 1800) {
         const cap =
           Object.values(state.provinces).find((p) => p.owner === cId && !p.occupiedBy && p.isCapital) ||
           Object.values(state.provinces).find((p) => getProvinceController(p) === cId);
         if (cap) {
-          recruitUnit(state, cId, cap.id, myArmies.length % 3 === 1 && c.economy.treasury > 4200 ? 'armor' : 'infantry');
+          const canUseFuel = (c.economy.resources.oil || 0) > 15;
+          recruitUnit(
+            state,
+            cId,
+            cap.id,
+            canUseFuel && myArmies.length % 3 === 1 && c.economy.treasury > 3200 ? 'armor' : 'infantry'
+          );
         }
       }
     }
@@ -535,15 +546,15 @@ function runAiMonthlyDecisions(state: GameState) {
       }
     }
 
-    // 2b. Realistic Infrastructure Construction
-    if (capProv && c.economy.treasury > 5200 && (c.globalRank <= 60 || Math.random() < 0.45)) {
-      if (c.economy.resources.food < 75 && c.economy.treasury > 3600) {
+    // 2b. Realistic Infrastructure Construction (rebalanced for 10,000 start treasury)
+    if (capProv && c.economy.treasury > 2800 && (c.globalRank <= 60 || Math.random() < 0.45)) {
+      if (c.economy.resources.food < 75 && c.economy.treasury > 2200) {
         constructBuilding(state, c.id, capProv.id, 'farm');
-      } else if (c.globalRank <= 35 && !capProv.buildings.airbase && c.economy.treasury > 8000) {
+      } else if (c.globalRank <= 35 && !capProv.buildings.airbase && c.economy.treasury > 4500) {
         constructBuilding(state, c.id, capProv.id, 'airbase');
-      } else if (coastalProv && !coastalProv.buildings.port && c.economy.treasury > 7200) {
+      } else if (coastalProv && !coastalProv.buildings.port && c.economy.treasury > 4000) {
         constructBuilding(state, c.id, coastalProv.id, 'port');
-      } else if (c.economy.treasury > 9500 && Math.random() < 0.45) {
+      } else if (c.economy.treasury > 5200 && Math.random() < 0.45) {
         const oilProv = myProvs.find((p) => p.resource === 'oil' && (p.buildings.oil_refinery || 0) < 2);
         if (oilProv) constructBuilding(state, c.id, oilProv.id, 'oil_refinery');
         else if ((capProv.buildings.bank || 0) < 3) constructBuilding(state, c.id, capProv.id, 'bank');
@@ -551,25 +562,26 @@ function runAiMonthlyDecisions(state: GameState) {
       }
     }
 
-    // 2c. Realistic Balanced Military Recruitment (land + air + coastal navy)
+    // 2c. Realistic Balanced Military Recruitment (land + air + coastal navy, fuel-aware)
     const targetArmies =
       c.globalRank <= 10 ? 12 : c.globalRank <= 25 ? 8 : c.globalRank <= 55 ? 5 : myProvs.length >= 3 ? 3 : 2;
-    if (notDemil && capProv && myArmies.length < targetArmies && c.economy.treasury > (atWar ? 2200 : 4200)) {
-      const navalCount = myArmies.filter((a) => a.unitType === 'navy' || a.unitType === 'carrier' || a.unitType.startsWith('naval_transport_')).length;
-      const airCount = myArmies.filter((a) => a.unitType === 'air' || a.unitType === 'uav' || a.unitType === 'bomber').length;
+    if (notDemil && capProv && myArmies.length < targetArmies && c.economy.treasury > (atWar ? 1600 : 2500)) {
+      const navalCount = myArmies.filter((a) => a.unitType === 'navy' || a.unitType === 'carrier' || a.unitType === 'submarine' || a.unitType.startsWith('naval_transport_')).length;
+      const airCount = myArmies.filter((a) => a.unitType === 'air' || a.unitType === 'helicopter' || a.unitType === 'uav' || a.unitType === 'bomber').length;
+      const hasOilForFuelUnits = (c.economy.resources.oil || 0) > 15;
       let spawnProvId = capProv.id;
       let chosenUnit: UnitType = 'infantry';
 
-      if (coastalProv && navalCount === 0 && c.globalRank <= 45 && c.economy.treasury > 6500) {
+      if (hasOilForFuelUnits && coastalProv && navalCount === 0 && c.globalRank <= 45 && c.economy.treasury > 4200) {
         spawnProvId = coastalProv.id;
         chosenUnit = Math.random() < 0.55 ? 'navy' : 'naval_transport_medium';
-      } else if (airCount < 2 && c.globalRank <= 40 && c.economy.treasury > 6500 && (capProv.buildings.airbase || capProv.isCapital)) {
+      } else if (hasOilForFuelUnits && airCount < 2 && c.globalRank <= 40 && c.economy.treasury > 4200 && (capProv.buildings.airbase || capProv.isCapital)) {
         chosenUnit = Math.random() < 0.5 ? 'air' : 'uav';
-      } else if (c.economy.treasury > 4800 && myArmies.length % 3 === 1) {
-        chosenUnit = 'armor';
-      } else if (c.economy.treasury > 3600 && myArmies.length % 4 === 2) {
+      } else if (hasOilForFuelUnits && c.economy.treasury > 3200 && myArmies.length % 3 === 1) {
+        chosenUnit = c.completedTechs.includes('tank') ? 'mechanized' : 'armor';
+      } else if (hasOilForFuelUnits && c.economy.treasury > 2600 && myArmies.length % 4 === 2) {
         chosenUnit = 'artillery';
-      } else if (c.economy.treasury > 2600 && Math.random() < 0.4) {
+      } else if (c.economy.treasury > 1800 && Math.random() < 0.4) {
         chosenUnit = 'mg_infantry';
       }
       recruitUnit(state, c.id, spawnProvId, chosenUnit);
@@ -602,7 +614,7 @@ function runAiMonthlyDecisions(state: GameState) {
   // 3. AI Covert Cults & Foreign Organizations (every ~2 months for rival AI powers)
   if (state.day % 60 === 0) {
     const sponsors = Object.values(state.countries).filter(
-      (c) => !c.isPlayer && !c.isExileMode && !c.isOppositionMode && c.globalRank <= 45 && c.economy.treasury > 12000
+      (c) => !c.isPlayer && !c.isExileMode && !c.isOppositionMode && c.globalRank <= 45 && c.economy.treasury > 6500
     );
     const activeSponsor = sponsors[Math.floor(Math.random() * sponsors.length)];
     if (activeSponsor) {
@@ -704,6 +716,7 @@ function runAiMonthlyDecisions(state: GameState) {
         !c.isPlayer &&
         !c.isExileMode &&
         c.globalRank <= 40 &&
+        (c.economy.resources.oil || 0) > 15 &&
         c.aiPersonality !== 'peaceful' &&
         c.aiPersonality !== 'cautious' &&
         (!c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day)

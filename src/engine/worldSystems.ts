@@ -16,6 +16,7 @@ import { formatGameDate } from './dynasty';
 import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
 import { convertUsdToCountryTreasury } from './internationalTrade';
 import { STRATEGIC_STRAITS } from './waterControl';
+import { syncCountryPopulationFromProvinces } from '../data/provincePopulation';
 
 function makeNews(
   state: GameState,
@@ -800,8 +801,8 @@ export function processMigrationMonthly(state: GameState): NewsItem[] {
     sourceProv.population = Math.max(25000, sourceProv.population - people);
     hostProv.population += people;
     hostProv.refugeePop = (hostProv.refugeePop || 0) + people;
-    host.population += people;
-    country.population = Math.max(50000, country.population - people);
+    syncCountryPopulationFromProvinces(state, host.id);
+    syncCountryPopulationFromProvinces(state, country.id);
 
     const citizenshipTier = host.parliament?.laws?.citizenship ?? 1;
     if (citizenshipTier >= 2) {
@@ -889,9 +890,16 @@ export function processDisastersDaily(state: GameState): NewsItem[] {
       prov.disasterType = picked.type;
       prov.disasterUntilDay = dis.expiresDay;
 
-      // Apply immediate damage unless mitigated by automatic disaster fund
+      // Apply immediate damage & realistic civilian casualties unless mitigated by automatic disaster fund
       const fund = country.economy.disasterFund || 0;
       const autoRelief = fund >= 1500;
+      const disasterCasualties = Math.min(
+        Math.round(prov.population * 0.008),
+        Math.round(severity * 45 * (autoRelief ? 0.25 : 1))
+      );
+      prov.population = Math.max(5000, prov.population - disasterCasualties);
+      syncCountryPopulationFromProvinces(state, country.id);
+
       if (autoRelief) {
         country.economy.disasterFund = Math.max(0, fund - 1500);
         dis.reliefFunded = true;
@@ -985,3 +993,41 @@ export function processEraSpecificEventsMonthly(state: GameState): NewsItem[] {
 
   return news;
 }
+
+/**
+ * Aylık il/eyalet bazlı doğal nüfus değişimi ve ülke toplam nüfus senkronizasyonu.
+ * Tek geçişte O(N_provinces) çalışır.
+ */
+export function processProvinceDemographicsMonthly(state: GameState): void {
+  const warCountries = new Set<string>();
+  for (const w of Object.values(state.wars || {})) {
+    for (const id of w.attackers) warCountries.add(id);
+    for (const id of w.defenders) warCountries.add(id);
+  }
+
+  const countryPopSums = new Map<string, number>();
+
+  for (const prov of Object.values(state.provinces)) {
+    const owner = state.countries[prov.owner];
+    if (owner && !owner.isExileMode) {
+      const healthEdu = ((owner.economy.spending.welfare ?? 50) + (owner.economy.spending.research ?? 50)) / 100;
+      let monthlyRate = 0.00068 * (0.65 + 0.55 * healthEdu);
+      if (warCountries.has(owner.id)) monthlyRate -= 0.00055;
+      if ((owner.economy.resources.food || 0) < 15) monthlyRate -= 0.0011;
+      if (prov.disasterType) monthlyRate -= 0.0014;
+      if (prov.occupiedBy) monthlyRate -= 0.00045;
+
+      const delta = Math.round(prov.population * monthlyRate);
+      prov.population = Math.max(5000, prov.population + delta);
+    }
+    countryPopSums.set(prov.owner, (countryPopSums.get(prov.owner) || 0) + prov.population);
+  }
+
+  for (const [cId, totalPop] of countryPopSums.entries()) {
+    const c = state.countries[cId];
+    if (c && !c.isExileMode && totalPop > 0) {
+      c.population = totalPop;
+    }
+  }
+}
+

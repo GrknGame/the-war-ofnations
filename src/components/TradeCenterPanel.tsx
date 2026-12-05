@@ -33,6 +33,7 @@ import {
   evaluateBarterFairValue,
   executeOneTimeSale,
   getCommodityStock,
+  getCountryCommodityTradeCapacity,
   initializeInternationalTrade,
   manageCompanyTradeAction,
   managePaymentAndFx,
@@ -205,7 +206,7 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
             )}
             <div className="hidden md:flex items-center gap-3 font-mono-num text-[11px] bg-slate-950 border border-slate-800 rounded px-3 py-1">
               <span>
-                Hazine: <b className="text-emerald-400">{playerC.economy.treasury.toLocaleString('tr-TR')}</b>
+                Bütçe: <b className="text-emerald-400">{playerC.economy.treasury.toLocaleString('tr-TR')}</b>
               </span>
               <span>
                 Döviz: <b className="text-sky-300">${(tp?.fxReservesUsd ?? 0).toLocaleString('tr-TR')}</b>
@@ -295,11 +296,15 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                     onChange={(e) => setSpotCommodity(e.target.value as MarketCommodityId)}
                     className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
                   >
-                    {COMMODITY_DEFS.map((cd) => (
-                      <option key={cd.id} value={cd.id}>
-                        {cd.labelTR}
-                      </option>
-                    ))}
+                    {COMMODITY_DEFS.map((cd) => {
+                      const pCap = getCountryCommodityTradeCapacity(state, partnerId, cd.id);
+                      const myCap = getCountryCommodityTradeCapacity(state, playerC.id, cd.id);
+                      return (
+                        <option key={cd.id} value={cd.id}>
+                          {cd.labelTR} (Satıcı: {pCap.availableSurplus} · Biz: {myCap.availableSurplus})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>
@@ -466,9 +471,15 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                       }}
                       className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5"
                     >
-                      {COMMODITY_DEFS.map((cd) => (
-                        <option key={cd.id} value={cd.id}>{cd.labelTR}</option>
-                      ))}
+                      {COMMODITY_DEFS.map((cd) => {
+                        const exporterId = ctDir === 'export' ? playerC.id : partnerId;
+                        const cap = getCountryCommodityTradeCapacity(state, exporterId, cd.id);
+                        return (
+                          <option key={cd.id} value={cd.id} disabled={cap.availableSurplus <= 0}>
+                            {cd.labelTR} {cap.availableSurplus > 0 ? `(Maks: ${cap.availableSurplus}/ay)` : '(Üretilmiyor)'}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                   <div>
@@ -541,46 +552,63 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const neg = negotiateTradeProposal(state, playerC.id, partnerId, ctCommodity, ctQty, ctCustomPrice, ctDir);
-                      setBargainMsg(neg.reasonTR);
-                      if (!neg.accepted) {
-                        setCtCustomPrice(neg.counterPriceUsd);
-                        setCtQty(neg.counterAmount);
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold whitespace-nowrap shrink-0"
-                  >
-                    Fiyat & Miktar Pazarlığı Yap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction((d) =>
-                        createAdvancedTradeContract(d, {
-                          actorId: playerC.id,
-                          targetId: partnerId,
-                          direction: ctDir,
-                          commodity: ctCommodity,
-                          amountPerMonth: ctQty,
-                          durationYears: ctYears,
-                          pricingMode: ctPricing,
-                          customPriceUsd: ctCustomPrice,
-                          currency: ctCurrency,
-                          isSecret: ctSecret,
-                          transitCountryId: ctTransitId || null,
-                          participantIds: ctMultilateral ? [playerC.id, partnerId, ctExtraPartnerId] : undefined,
-                        }).msg
-                      )
-                    }
-                    className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0"
-                  >
-                    Sözleşmeyi İmzala
-                  </button>
-                </div>
+                {(() => {
+                  const exporterId = ctDir === 'export' ? playerC.id : partnerId;
+                  const cap = getCountryCommodityTradeCapacity(state, exporterId, ctCommodity);
+                  const blocked = cap.availableSurplus <= 0 || ctQty > cap.availableSurplus;
+                  return (
+                    <>
+                      {blocked && (
+                        <div className="p-2 rounded bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px]">
+                          {cap.availableSurplus <= 0
+                            ? cap.reasonTR || 'Seçili ülkede bu mal için ihraç fazlası yok.'
+                            : `Maksimum aylık ihraç kapasitesi ${cap.availableSurplus} br/ay.`}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const neg = negotiateTradeProposal(state, playerC.id, partnerId, ctCommodity, ctQty, ctCustomPrice, ctDir);
+                            setBargainMsg(neg.reasonTR);
+                            if (!neg.accepted) {
+                              setCtCustomPrice(neg.counterPriceUsd);
+                              setCtQty(neg.counterAmount);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Fiyat & Miktar Pazarlığı Yap
+                        </button>
+                        <button
+                          type="button"
+                          disabled={blocked}
+                          onClick={() =>
+                            runAction((d) =>
+                              createAdvancedTradeContract(d, {
+                                actorId: playerC.id,
+                                targetId: partnerId,
+                                direction: ctDir,
+                                commodity: ctCommodity,
+                                amountPerMonth: ctQty,
+                                durationYears: ctYears,
+                                pricingMode: ctPricing,
+                                customPriceUsd: ctCustomPrice,
+                                currency: ctCurrency,
+                                isSecret: ctSecret,
+                                transitCountryId: ctTransitId || null,
+                                participantIds: ctMultilateral ? [playerC.id, partnerId, ctExtraPartnerId] : undefined,
+                              }).msg
+                            )
+                          }
+                          className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Sözleşmeyi İmzala
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Tariff & Whitelist Policy */}

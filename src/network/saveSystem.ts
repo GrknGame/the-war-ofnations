@@ -6,6 +6,9 @@ import { initializeWaterAndStraits } from '../engine/waterControl';
 import { initializeWeaponInventories } from '../engine/warfareAdvanced';
 import { syncWorldCouncilSeats } from '../engine/worldSystems';
 import { initializeArmedGroups } from '../engine/armedGroups';
+import { normalizeLegacySavesPopulation } from '../data/provincePopulation';
+import { ensurePortAnchorsOnState, relocateStrandedNavalUnits } from '../engine/navalAnchors';
+import { auditInvalidAgreementsOnSaveLoad } from '../engine/internationalTrade';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
 const SETTINGS_KEY = 'twon_settings_v1';
@@ -75,21 +78,31 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
         : getDefaultPeopleForCountry(c.id, c.region, c.civilizationId);
       c.peopleId = fallback.id;
     }
-    if (c.economy.fuelReserve === undefined) {
-      c.economy.fuelReserve = c.economy.industrialChains?.fuel ?? Math.max(40, Math.round((c.economy.resources?.oil || 0) * 0.5));
+    if (c.economy.militaryFuelPriority === undefined) {
+      c.economy.militaryFuelPriority = false;
     }
+    const unifiedOil = Math.max(0, Math.round(c.economy.resources?.oil || 0));
+    if (c.economy.resources) {
+      c.economy.resources.oil = unifiedOil;
+    }
+    c.economy.fuelReserve = unifiedOil;
     if (c.economy.industrialChains) {
-      c.economy.industrialChains.fuel = c.economy.fuelReserve;
+      c.economy.industrialChains.fuel = unifiedOil;
     }
   }
   for (const a of Object.values(rawState.armies || {})) {
     if (a.fuelLevel === undefined) a.fuelLevel = 100;
+    a.outOfFuel = Boolean(a.outOfFuel);
   }
 
+  normalizeLegacySavesPopulation(rawState);
   initializeWaterAndStraits(rawState);
   initializeWeaponInventories(rawState);
   syncWorldCouncilSeats(rawState, false);
   initializeArmedGroups(rawState);
+  ensurePortAnchorsOnState(rawState);
+  relocateStrandedNavalUnits(rawState);
+  auditInvalidAgreementsOnSaveLoad(rawState);
   return rawState;
 }
 

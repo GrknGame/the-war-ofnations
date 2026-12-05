@@ -131,7 +131,7 @@ export function initializeEconomicChainsAndCompanies(state: GameState): void {
       country.economy.industrialChains = {
         steel: Math.round(25 + country.powerScore * 0.15),
         machinery: Math.round(18 + country.powerScore * 0.1),
-        fuel: Math.round(30 + (country.economy.resources.oil || 0) * 0.35),
+        fuel: Math.round(country.economy.resources.oil || 0),
         chips: Math.round(10 + (country.completedTechs.length * 4)),
         processedFood: Math.round(40 + (country.economy.resources.food || 0) * 0.2),
         armorHardware: Math.round(12 + country.powerScore * 0.08),
@@ -270,15 +270,14 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     chainRevenue += armorOut * 42;
   }
 
-  // 4. Oil -> Refined Fuel
-  const refCap = Math.max(1, refineries * 12 + metrics.pipelineCount * 5);
-  const fuelRuns = Math.min(refCap, Math.floor((country.economy.resources.oil || 0) * 0.25));
-  if (fuelRuns > 0) {
-    country.economy.resources.oil = Math.max(0, country.economy.resources.oil - fuelRuns * 0.6);
-    const fuelOut = Math.round(fuelRuns * 1.4 * eff);
-    chains.fuel = Math.min(5000, chains.fuel + fuelOut);
-    chainRevenue += fuelOut * 16;
+  // 4. Refineries add net fuel yield directly to unified national oil/fuel stock
+  if (refineries > 0 || metrics.pipelineCount > 0) {
+    const netRefineGain = Math.round((refineries * 4 + metrics.pipelineCount * 2) * eff);
+    country.economy.resources.oil = Math.max(0, Math.round((country.economy.resources.oil || 0) + netRefineGain));
   }
+  const syncedFuel = Math.round(country.economy.resources.oil || 0);
+  country.economy.fuelReserve = syncedFuel;
+  chains.fuel = syncedFuel;
 
   // 5. Lithium + Uranium -> Microchips
   const chipCap = Math.max(0, chipFabs * 9 + (country.completedTechs.includes('res_int_2') ? 3 : 0));
@@ -287,7 +286,6 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.resources.lithium = Math.max(0, country.economy.resources.lithium - chipRuns * 0.7);
     const chipOut = Math.round(chipRuns * 1.25 * eff);
     chains.chips = Math.min(3000, chains.chips + chipOut);
-    chainRevenue += chipOut * 65;
   }
 
   // 6. Food -> Processed Food
@@ -297,11 +295,10 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.resources.food = Math.max(0, country.economy.resources.food - foodRuns * 0.45);
     const pfOut = Math.round(foodRuns * 1.3 * eff);
     chains.processedFood = Math.min(6000, chains.processedFood + pfOut);
-    chainRevenue += pfOut * 9;
   }
 
   return {
-    chainRevenue: Math.round(chainRevenue * 0.52),
+    chainRevenue: 0,
     electricitySupply,
     electricityDemand,
     logisticsScore: metrics.logisticsScore,
@@ -430,14 +427,14 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
     cmp.sharePrice = Math.max(12, Math.min(cmp.basePrice * 4.5, Number((cmp.sharePrice * (1 + deltaPct)).toFixed(1))));
     const baseProfit = Math.round((cmp.sharePrice - cmp.basePrice * 0.55) * (cmp.ownership === 'state' ? 5.2 : 3.4) * logisticsFactor);
     cmp.profitMonthly = (cmp.permitted === false ? 0 : baseProfit) + branchIncome;
-    const taxIncome = Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100)));
+    const taxIncome = Math.min(120, Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100) * 0.35)));
 
     if (cmp.ownership === 'state' && c.economy.treasury !== undefined) {
-      c.economy.treasury += Math.round(cmp.profitMonthly * 0.4) + taxIncome;
+      c.economy.treasury += Math.min(140, Math.round(Math.max(0, cmp.profitMonthly) * 0.14) + taxIncome);
     } else {
       c.economy.treasury += taxIncome;
       if (cmp.playerShares > 0 && c.isPlayer) {
-        c.economy.treasury += Math.round((cmp.playerShares / cmp.totalShares) * cmp.profitMonthly * 0.6);
+        c.economy.treasury += Math.min(160, Math.round((cmp.playerShares / cmp.totalShares) * Math.max(0, cmp.profitMonthly) * 0.18));
       }
     }
 

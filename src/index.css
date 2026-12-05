@@ -6,6 +6,8 @@
     --font-display: 'Cinzel', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    --twon-font-scale: 1;
+    font-size: calc(16px * var(--twon-font-scale, 1));
   }
 
   body {
@@ -22,6 +24,16 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.text-\[9px\] {
+  font-size: calc(9px * var(--twon-font-scale, 1));
+}
+.text-\[10px\] {
+  font-size: calc(10px * var(--twon-font-scale, 1));
+}
+.text-\[11px\] {
+  font-size: calc(11px * var(--twon-font-scale, 1));
 }
 
 /* Custom sleek scrollbars for strategy panels */

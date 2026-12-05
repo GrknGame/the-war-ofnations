@@ -32,6 +32,30 @@ import {
   getExcludedPlayerLeaderNames,
   randomizePartiesOnPoliticalShift,
 } from '../data/politicalParties';
+import { BUILDINGS } from '../data/factionsAndLore';
+import {
+  getCountryConscriptionStatus,
+  syncCountryPopulationFromProvinces,
+} from '../data/provincePopulation';
+import {
+  OCEAN_ONLY_UNIT_TYPES,
+  canSpawnNavalInProvince,
+  ensurePortAnchorsOnState,
+  findSeaRoute,
+  hasWaterPortCapability,
+  refreshNavalPortOffsets,
+  spawnNavalUnit,
+} from './navalAnchors';
+
+// Tunable Fuel / Oil Logistics Constants
+export const FUEL_RATE_PEACE_MULT = 0.04; // Barışta konuşlu beklerken düşük bakım tüketimi (yıllarca yeter)
+export const FUEL_RATE_MOVE_MULT = 0.72; // İntikal / devriye sırasında tüketim
+export const FUEL_RATE_WAR_MULT = 0.95; // Savaş durumunda yüksek hazırlık tüketimi
+export const FUEL_RATE_COMBAT_MULT = 1.55; // Aktif muharebe tüketimi
+export const FUEL_RATE_DAILY_BASE = 0.22; // Birim yoğunluk başına günlük temel varil çarpanı
+export const FUEL_RATE_PRIORITY_CIVILIAN_SCALE = 0.25; // Askeri yakıt önceliğinde sivil kullanım %75 kısıtlanır
+export const EMERGENCY_OIL_PACK_AMOUNT = 60;
+export const EMERGENCY_OIL_PACK_COST_USD = 240;
 
 export type UnitBranch = 'land' | 'air' | 'navy';
 
@@ -42,6 +66,8 @@ export interface UnitSpec {
   power: number;
   mobility: number;
   baseTraining: number;
+  usesFuel: boolean;
+  fuelIntensity: number;
   nameTR: string;
   nameEN: string;
   descTR: string;
@@ -54,79 +80,106 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   // KARA KUVVETLERİ
   infantry: {
     category: 'land',
-    cost: 2800,
+    cost: 1400,
     manpower: 12000,
     power: 1.0,
     mobility: 27,
     baseTraining: 70,
+    usesFuel: false,
+    fuelIntensity: 0,
     nameTR: 'Siper Piyadesi',
     nameEN: 'Trench Infantry',
-    descTR: 'Standart hat ve siper savunma piyadesi',
+    descTR: 'Standart hat ve siper savunma piyadesi (Yakıt tüketmez)',
   },
   mg_infantry: {
     category: 'land',
-    cost: 3900,
+    cost: 1950,
     manpower: 10000,
     power: 1.38,
     mobility: 30,
     baseTraining: 76,
+    usesFuel: false,
+    fuelIntensity: 0,
     nameTR: 'Makineli Piyade',
-    nameEN: 'Mechanized MG Infantry',
-    descTR: 'Yoğun ateş destekli ağır makineli piyade tümeni',
+    nameEN: 'MG Infantry',
+    descTR: 'Yoğun ateş destekli ağır makineli piyade tümeni (Yakıt tüketmez)',
+  },
+  mechanized: {
+    category: 'land',
+    cost: 2600,
+    manpower: 9500,
+    power: 1.78,
+    mobility: 39,
+    baseTraining: 80,
+    usesFuel: true,
+    fuelIntensity: 1.8,
+    nameTR: 'Mekanize Piyade',
+    nameEN: 'Mechanized Infantry',
+    descTR: 'Zırhlı personel taşıyıcılı hızlı mekanize birlik',
   },
   armor: {
     category: 'land',
-    cost: 8600,
+    cost: 4200,
     manpower: 8000,
     power: 2.35,
     mobility: 43,
     baseTraining: 82,
+    usesFuel: true,
+    fuelIntensity: 3.5,
     nameTR: 'Zırhlı Tank Tümeni',
     nameEN: 'Armored Tank Division',
     descTR: 'Hızlı yarma harekâtı için ağır tank tugayı',
   },
   artillery: {
     category: 'land',
-    cost: 6200,
+    cost: 2900,
     manpower: 7000,
     power: 1.82,
     mobility: 20,
     baseTraining: 78,
+    usesFuel: true,
+    fuelIntensity: 1.4,
     nameTR: 'Ağır Topçu Bataryası',
     nameEN: 'Heavy Artillery Regiment',
-    descTR: 'Kale yıkıcı uzun menzilli obüs ve topçu ateşi',
+    descTR: 'Kale yıkıcı uzun menzilli motorize obüs ve topçu ateşi',
   },
   paratrooper: {
     category: 'land',
-    cost: 7900,
+    cost: 3600,
     manpower: 7500,
     power: 1.9,
     mobility: 46,
     baseTraining: 86,
+    usesFuel: false,
+    fuelIntensity: 0,
     nameTR: 'Hava İndirme Komando',
     nameEN: 'Airborne Commandos',
-    descTR: 'Özel eğitimli taarruz komandoları',
+    descTR: 'Özel eğitimli taarruz komandoları (Yakıt tüketmez)',
   },
   militia: {
     category: 'land',
-    cost: 1400,
+    cost: 900,
     manpower: 9000,
     power: 0.65,
     mobility: 24,
     baseTraining: 52,
+    usesFuel: false,
+    fuelIntensity: 0,
     nameTR: 'Halk Milisi',
     nameEN: 'Militia',
-    descTR: 'Düşük maliyetli acil savunma ve garnizon gücü',
+    descTR: 'Düşük maliyetli acil savunma ve garnizon gücü (Yakıt tüketmez)',
   },
 
   // HAVA KUVVETLERİ
   air: {
     category: 'air',
-    cost: 12400,
+    cost: 5400,
     manpower: 3500,
     power: 2.55,
     mobility: 70,
     baseTraining: 88,
+    usesFuel: true,
+    fuelIntensity: 4.4,
     nameTR: 'Avcı Jet Filosu',
     nameEN: 'Fighter Jet Wing',
     descTR: 'Hava üstünlüğü ve taktik yakın hava desteği',
@@ -134,23 +187,41 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   bomber: {
     category: 'air',
-    cost: 16800,
+    cost: 7200,
     manpower: 4000,
     power: 2.95,
     mobility: 62,
     baseTraining: 86,
+    usesFuel: true,
+    fuelIntensity: 5.8,
     nameTR: 'Stratejik Bombardıman Filosu',
     nameEN: 'Strategic Bomber Wing',
     descTR: 'Düşman tahkimat ve ordularına ağır hava bombardımanı',
     airStrikePower: 1.65,
   },
+  helicopter: {
+    category: 'air',
+    cost: 4100,
+    manpower: 2600,
+    power: 2.15,
+    mobility: 68,
+    baseTraining: 85,
+    usesFuel: true,
+    fuelIntensity: 3.0,
+    nameTR: 'Taarruz Helikopter Filosu',
+    nameEN: 'Attack Helicopter Squadron',
+    descTR: 'Alçak irtifa tanksavar ve yakın kara ateş desteği',
+    airStrikePower: 1.15,
+  },
   uav: {
     category: 'air',
-    cost: 9600,
+    cost: 4500,
     manpower: 2000,
     power: 2.25,
     mobility: 76,
     baseTraining: 90,
+    usesFuel: true,
+    fuelIntensity: 1.1,
     nameTR: 'SİHA Taarruz Filosu',
     nameEN: 'Armed Drone Squadron',
     descTR: 'Düşük yakıtlı nokta atışı SİHA keşif ve taarruzu',
@@ -158,11 +229,13 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   air_transport_light: {
     category: 'air',
-    cost: 7400,
+    cost: 3400,
     manpower: 1500,
     power: 0.45,
     mobility: 66,
     baseTraining: 80,
+    usesFuel: true,
+    fuelIntensity: 2.4,
     nameTR: 'Hafif Nakliye Uçağı Filosu',
     nameEN: 'Light Airlift Wing',
     descTR: 'Bir kara ordusunun içine bağlanarak 6.000 askeri havadan taşır',
@@ -170,11 +243,13 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   air_transport_heavy: {
     category: 'air',
-    cost: 13800,
+    cost: 6200,
     manpower: 2000,
     power: 0.6,
     mobility: 64,
     baseTraining: 82,
+    usesFuel: true,
+    fuelIntensity: 4.2,
     nameTR: 'Ağır Stratejik Nakliye Filosu',
     nameEN: 'Heavy Strategic Airlift Wing',
     descTR: 'Bir kara ordusunun içine bağlanarak 18.000 askeri kıtalararası taşır',
@@ -184,34 +259,53 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   // DENİZ KUVVETLERİ
   navy: {
     category: 'navy',
-    cost: 11800,
+    cost: 5200,
     manpower: 5500,
     power: 2.25,
     mobility: 40,
     baseTraining: 80,
+    usesFuel: true,
+    fuelIntensity: 4.2,
     nameTR: 'Muhrip & Fırkateyn Filosu',
     nameEN: 'Destroyer & Frigate Fleet',
     descTR: 'Açık deniz devriyesi, kıyı ablukası ve deniz muharebesi',
   },
   carrier: {
     category: 'navy',
-    cost: 23500,
+    cost: 8800,
     manpower: 7500,
     power: 3.1,
     mobility: 36,
     baseTraining: 88,
+    usesFuel: true,
+    fuelIntensity: 6.8,
     nameTR: 'Uçak Gemisi Taarruz Grubu',
     nameEN: 'Aircraft Carrier Strike Group',
     descTR: 'Denizaşırı hava saldırısı başlatabilen yüzen hava üssü',
     airStrikePower: 1.35,
   },
+  submarine: {
+    category: 'navy',
+    cost: 4800,
+    manpower: 3200,
+    power: 2.45,
+    mobility: 44,
+    baseTraining: 86,
+    usesFuel: true,
+    fuelIntensity: 2.8,
+    nameTR: 'Taarruz Denizaltı Filosu',
+    nameEN: 'Attack Submarine Flotilla',
+    descTR: 'Ticaret yollarına pusu ve düşman donanma avı',
+  },
   naval_transport_light: {
     category: 'navy',
-    cost: 5600,
+    cost: 2600,
     manpower: 2000,
     power: 0.4,
     mobility: 42,
     baseTraining: 72,
+    usesFuel: true,
+    fuelIntensity: 1.6,
     nameTR: 'Hafif Çıkarma Gemisi',
     nameEN: 'Light Landing Craft',
     descTR: 'Donanma havuzuna +6.000 asker denizaşırı taşıma kapasitesi ekler',
@@ -219,11 +313,13 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   naval_transport_medium: {
     category: 'navy',
-    cost: 10500,
+    cost: 4600,
     manpower: 3000,
     power: 0.55,
     mobility: 39,
     baseTraining: 74,
+    usesFuel: true,
+    fuelIntensity: 2.6,
     nameTR: 'Orta Asker Nakliye Gemisi',
     nameEN: 'Medium Troopship Convoy',
     descTR: 'Donanma havuzuna +15.000 asker denizaşırı taşıma kapasitesi ekler',
@@ -231,11 +327,13 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
   naval_transport_heavy: {
     category: 'navy',
-    cost: 18800,
+    cost: 7600,
     manpower: 4500,
     power: 0.75,
     mobility: 35,
     baseTraining: 78,
+    usesFuel: true,
+    fuelIntensity: 3.8,
     nameTR: 'Büyük Amfibi Çıkarma Filosu',
     nameEN: 'Heavy Amphibious Fleet',
     descTR: 'Donanma havuzuna +35.000 asker kıtalararası taşıma kapasitesi ekler',
@@ -252,7 +350,215 @@ export function isAirUnit(uType: UnitType): boolean {
 }
 
 export function isCombatAirUnit(uType: UnitType): boolean {
-  return uType === 'air' || uType === 'bomber' || uType === 'uav';
+  return uType === 'air' || uType === 'bomber' || uType === 'uav' || uType === 'helicopter';
+}
+
+export function unitUsesFuel(uType: UnitType): boolean {
+  return Boolean(UNIT_COSTS[uType]?.usesFuel);
+}
+
+export function getUnitFuelIntensity(uType: UnitType): number {
+  return UNIT_COSTS[uType]?.fuelIntensity || 0;
+}
+
+export interface CountryFuelProfile {
+  oilStock: number;
+  dailyMilitaryBurn: number;
+  monthlyMilitaryBurn: number;
+  monthlyCivilianBurn: number;
+  monthlyTotalBurn: number;
+  monthlyProduction: number;
+  monthlyImport: number;
+  netMonthly: number;
+  recommendedReserve: number;
+  stockRatio: number; // 0-1+ against recommended reserve
+  monthsRemaining: number; // 999 if netMonthly >= 0
+  fuelUsingUnitsCount: number;
+  outOfFuelUnitsCount: number;
+  militaryFuelPriority: boolean;
+}
+
+export function computeCountryFuelProfile(state: GameState, countryId: string): CountryFuelProfile {
+  const c = state.countries[countryId];
+  if (!c) {
+    return {
+      oilStock: 0,
+      dailyMilitaryBurn: 0,
+      monthlyMilitaryBurn: 0,
+      monthlyCivilianBurn: 0,
+      monthlyTotalBurn: 0,
+      monthlyProduction: 0,
+      monthlyImport: 0,
+      netMonthly: 0,
+      recommendedReserve: 120,
+      stockRatio: 0,
+      monthsRemaining: 0,
+      fuelUsingUnitsCount: 0,
+      outOfFuelUnitsCount: 0,
+      militaryFuelPriority: false,
+    };
+  }
+
+  const inWar = Object.values(state.wars).some(
+    (w) => w.attackers.includes(countryId) || w.defenders.includes(countryId)
+  );
+  const priority = Boolean(c.economy.militaryFuelPriority);
+
+  // Batch unit counts/manpower grouped by (unitType + activityBucket)
+  let dailyMilitaryBurn = 0;
+  let fuelUsingUnitsCount = 0;
+  let outOfFuelUnitsCount = 0;
+
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId !== countryId || a.manpower <= 0) continue;
+    const spec = UNIT_COSTS[a.unitType];
+    if (!spec?.usesFuel) continue;
+    fuelUsingUnitsCount += 1;
+    if (a.outOfFuel || c.economy.resources.oil <= 0) outOfFuelUnitsCount += 1;
+
+    const actMult = a.inBattleId
+      ? FUEL_RATE_COMBAT_MULT
+      : a.targetProvinceId !== null
+      ? FUEL_RATE_MOVE_MULT
+      : inWar
+      ? FUEL_RATE_WAR_MULT
+      : FUEL_RATE_PEACE_MULT;
+    const unitScale = Math.max(0.25, a.manpower / Math.max(1, spec.manpower));
+    dailyMilitaryBurn += unitScale * spec.fuelIntensity * actMult * FUEL_RATE_DAILY_BASE;
+  }
+
+  const monthlyMilitaryBurn = Number((dailyMilitaryBurn * 30).toFixed(1));
+  let ownedCount = 0;
+  let rawOilProd = 0;
+  const refDef = BUILDINGS.find((b) => b.id === 'oil_refinery');
+  const refOut = refDef?.monthlyResource?.type === 'oil' ? refDef.monthlyResource.amount : 18;
+
+  for (const p of Object.values(state.provinces)) {
+    if (p.owner !== countryId || p.occupiedBy) continue;
+    ownedCount += 1;
+    if (p.resource === 'oil') rawOilProd += p.isCapital ? 10 : 5;
+    if (p.buildings?.oil_refinery) rawOilProd += p.buildings.oil_refinery * refOut;
+  }
+
+  // Monthly civilian industrial/transport demand (reduced if Askeri Yakıt Önceliği active)
+  const baseCivBurn = Math.max(2, Math.round(ownedCount * 0.45));
+  const monthlyCivilianBurn = Number((baseCivBurn * (priority ? FUEL_RATE_PRIORITY_CIVILIAN_SCALE : 1)).toFixed(1));
+  const monthlyTotalBurn = Number((monthlyMilitaryBurn + monthlyCivilianBurn).toFixed(1));
+
+  let monthlyImport = 0;
+  for (const ct of state.contracts || []) {
+    if (ct.expiresDay <= state.day) continue;
+    if (ct.toCountryId === countryId && (ct.resource === 'oil' || ct.commodity === 'oil' || ct.commodity === 'gas')) {
+      monthlyImport += ct.amountPerMonth;
+    } else if (ct.fromCountryId === countryId && (ct.resource === 'oil' || ct.commodity === 'oil' || ct.commodity === 'gas')) {
+      monthlyImport -= ct.amountPerMonth;
+    }
+  }
+  for (const ag of state.agreements || []) {
+    if (ag.status !== 'active') continue;
+    if (ag.resource !== 'oil') continue;
+    const buyerId = ag.type === 'trade_import' ? ag.fromCountryId : ag.toCountryId;
+    const sellerId = ag.type === 'trade_import' ? ag.toCountryId : ag.fromCountryId;
+    if (buyerId === countryId) monthlyImport += ag.amountPerMonth || 0;
+    else if (sellerId === countryId) monthlyImport -= ag.amountPerMonth || 0;
+  }
+
+  const monthlyProduction = Math.round(rawOilProd);
+  const netMonthly = Number((monthlyProduction + monthlyImport - monthlyTotalBurn).toFixed(1));
+  const oilStock = Math.max(0, Number((c.economy.resources.oil || 0).toFixed(1)));
+  const recommendedReserve = Math.max(120, Math.round(monthlyTotalBurn * 6));
+  const stockRatio = Math.min(1, oilStock / recommendedReserve);
+  const monthsRemaining =
+    oilStock <= 0
+      ? 0
+      : netMonthly >= 0
+      ? 999
+      : Number((oilStock / Math.abs(netMonthly)).toFixed(1));
+
+  return {
+    oilStock,
+    dailyMilitaryBurn: Number(dailyMilitaryBurn.toFixed(2)),
+    monthlyMilitaryBurn,
+    monthlyCivilianBurn,
+    monthlyTotalBurn,
+    monthlyProduction,
+    monthlyImport,
+    netMonthly,
+    recommendedReserve,
+    stockRatio,
+    monthsRemaining,
+    fuelUsingUnitsCount,
+    outOfFuelUnitsCount,
+    militaryFuelPriority: priority,
+  };
+}
+
+export function buyEmergencyOil(
+  state: GameState,
+  countryId: string,
+  amount = EMERGENCY_OIL_PACK_AMOUNT
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  const costUsd = Math.round((amount / EMERGENCY_OIL_PACK_AMOUNT) * EMERGENCY_OIL_PACK_COST_USD * (state.globalOilPrice / 78));
+  const costTreasury = Math.max(400, Math.round(costUsd * Math.max(0.25, c.usdRate * 0.25)));
+  if (c.economy.treasury < costTreasury) {
+    return { ok: false, msg: `Acil petrol alımı için ${costTreasury.toLocaleString('tr-TR')} ${c.currencyCode} gerekli.` };
+  }
+  c.economy.treasury -= costTreasury;
+  c.economy.resources.oil = Math.round((c.economy.resources.oil || 0) + amount);
+  c.economy.fuelReserve = c.economy.resources.oil;
+  if (c.economy.industrialChains) c.economy.industrialChains.fuel = c.economy.resources.oil;
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId === countryId && UNIT_COSTS[a.unitType]?.usesFuel) {
+      a.outOfFuel = false;
+      a.fuelLevel = 100;
+    }
+  }
+  return {
+    ok: true,
+    msg: `Acil spot alım: +${amount} Petrol (${costTreasury.toLocaleString('tr-TR')} ${c.currencyCode}). Yakıtlı birlikler yeniden göreve hazır.`,
+  };
+}
+
+export function toggleMilitaryFuelPriority(state: GameState, countryId: string): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  c.economy.militaryFuelPriority = !c.economy.militaryFuelPriority;
+  return {
+    ok: true,
+    msg: c.economy.militaryFuelPriority
+      ? 'Askeri Yakıt Önceliği AÇILDI: Sivil yakıt %75 kısıtlandı, ordu ikmali öncelikli.'
+      : 'Askeri Yakıt Önceliği KAPATILDI: Sivil ve ekonomik yakıt dağıtımı normale döndü.',
+  };
+}
+
+export function debugSetOilStock(
+  state: GameState,
+  countryId: string,
+  targetOil = 20
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  const clamped = Math.max(0, Math.round(targetOil));
+  c.economy.resources.oil = clamped;
+  c.economy.fuelReserve = clamped;
+  if (c.economy.industrialChains) c.economy.industrialChains.fuel = clamped;
+  for (const a of Object.values(state.armies)) {
+    if (a.ownerId === countryId && UNIT_COSTS[a.unitType]?.usesFuel) {
+      a.outOfFuel = clamped <= 0;
+      a.fuelLevel = clamped <= 0 ? 0 : Math.min(100, Math.max(15, clamped));
+      if (clamped <= 0) {
+        a.targetProvinceId = null;
+        a.routeQueue = [];
+        a.moveProgress = 0;
+      }
+    }
+  }
+  return {
+    ok: true,
+    msg: `[Test] Petrol stoğu ${clamped} seviyesine ayarlandı.`,
+  };
 }
 
 export function isAirTransportUnit(uType: UnitType): boolean {
@@ -363,7 +669,7 @@ export function canEnterProvince(state: GameState, countryId: string, prov: Prov
 }
 
 export function isCoastalWatersProvince(p: Province): boolean {
-  return p.terrain === 'coastal' || Boolean(p.strait);
+  return hasWaterPortCapability(p);
 }
 
 export function isHostileController(state: GameState, countryId: string, targetId: string): boolean {
@@ -389,8 +695,11 @@ export function recruitUnit(
   if (c.demilitarizedUntilDay && c.demilitarizedUntilDay > state.day) {
     return { ok: false, msg: `Silahsızlandırma antlaşması sürüyor (${c.demilitarizedUntilDay - state.day} gün kaldı).` };
   }
-  if (isNavalUnit(unitType) && !isCoastalWatersProvince(p)) {
-    return { ok: false, msg: 'Deniz birimi sadece kıyı veya boğaz illerinde kurulabilir.' };
+  if (isNavalUnit(unitType)) {
+    const navalCheck = canSpawnNavalInProvince(state, countryId, p, unitType);
+    if (!navalCheck.ok) {
+      return { ok: false, msg: navalCheck.reasonTR || 'Deniz birimi bu ilde kurulamaz.' };
+    }
   }
   if (isAirUnit(unitType) && !p.buildings.airbase) {
     if (unitType === 'bomber' || unitType === 'air_transport_heavy') {
@@ -403,8 +712,8 @@ export function recruitUnit(
   if (c.economy.treasury < spec.cost) {
     return { ok: false, msg: `Yetersiz hazine (${spec.cost.toLocaleString()} ${c.currencyCode} gerekli).` };
   }
-  // TRL 8-9 / Historical Tech & Production readiness gating for 1914 Armor & 2026 UCAV
-  if (unitType === 'armor' && state.scenarioId === '1914') {
+  // TRL 8-9 / Historical Tech & Production readiness gating for 1914 Armor & 2026 UCAV / Helicopter
+  if ((unitType === 'armor' || unitType === 'mechanized') && state.scenarioId === '1914') {
     const rs = ensureCountryResearchSystem(state, c);
     const hasTank =
       (rs.techStates['res_tank_1915'] && rs.techStates['res_tank_1915'].trl >= 8) ||
@@ -414,31 +723,56 @@ export function recruitUnit(
     if (!hasTank) {
       return {
         ok: false,
-        msg: '1914 başlangıcında tank teknolojisi henüz hazır değil! 1915+ yılında İlk Muharebe Tankı Ar-Ge ve Prototip (TRL 8) tamamlanmalıdır.',
+        msg: '1914 başlangıcında zırhlı/mekanize teknolojisi henüz hazır değil! 1915+ yılında İlk Muharebe Tankı Ar-Ge ve Prototip (TRL 8) tamamlanmalıdır.',
       };
     }
   }
-  if (unitType === 'uav' && state.scenarioId !== '2026') {
+  if ((unitType === 'uav' || unitType === 'helicopter') && (state.scenarioId === '1914' || state.scenarioId === '1920')) {
     const rs = ensureCountryResearchSystem(state, c);
-    const hasUav = (rs.techStates['res_mil_2']?.trl || 0) >= 8 || c.completedTechs.includes('res_mil_2');
-    if (!hasUav) {
-      return { ok: false, msg: 'SİHA üretimi için 5. Nesil Hava & SİHA teknolojisi (TRL 8) tamamlanmalıdır.' };
+    const hasAirTech = (rs.techStates['res_mil_2']?.trl || 0) >= 8 || c.completedTechs.includes('res_mil_2');
+    if (!hasAirTech) {
+      return { ok: false, msg: `${spec.nameTR} üretimi için modern hava teknolojisi (TRL 8) tamamlanmalıdır.` };
     }
   }
 
-  c.economy.treasury -= spec.cost;
   const lawMod = getLawModifiers(c);
   const effectiveManpower =
     !isNavalUnit(unitType) && !isAirUnit(unitType)
       ? Math.round(spec.manpower * lawMod.militaryManpowerMult)
       : spec.manpower;
+  const conscription = getCountryConscriptionStatus(state, countryId);
+  if (conscription.remainingPool < effectiveManpower) {
+    return {
+      ok: false,
+      msg: `Askerlik çağı insan gücü havuzu yetersiz! Kalan kapasite: ${conscription.remainingPool.toLocaleString('tr-TR')} / Gerekli: ${effectiveManpower.toLocaleString('tr-TR')}. Seferberlik veya askerlik yasasını artırın.`,
+    };
+  }
+
+  c.economy.treasury -= spec.cost;
   const effectiveMorale = Math.max(45, Math.min(100, 85 + lawMod.militaryMoraleDelta));
-  const id = `ARMY_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
   const generals = Object.values(state.characters).filter(
     (ch) => ch.countryId === countryId && ch.isAlive && (ch.role === 'general' || ch.role === 'marshal')
   );
   const assignedGen = generals.find((g) => !Object.values(state.armies).some((a) => a.generalId === g.id));
+  const noFuel = spec.usesFuel && (c.economy.resources.oil || 0) <= 0;
 
+  if (isNavalUnit(unitType)) {
+    const spawned = spawnNavalUnit(state, countryId, provinceId, unitType, {
+      name: `${p.name} ${spec.nameTR}`,
+      manpower: effectiveManpower,
+      morale: effectiveMorale,
+      training: spec.baseTraining,
+      generalId: assignedGen?.id || null,
+      noFuel,
+    });
+    if (!spawned.ok) {
+      c.economy.treasury += spec.cost;
+      return { ok: false, msg: spawned.msg };
+    }
+    return { ok: true, msg: `${p.name} limanında ${spec.nameTR} göreve hazır.` };
+  }
+
+  const id = `ARMY_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
   state.armies[id] = {
     id,
     name: `${p.name} ${spec.nameTR}`,
@@ -457,6 +791,8 @@ export function recruitUnit(
     equipment: 100,
     training: spec.baseTraining,
     generalId: assignedGen?.id || null,
+    fuelLevel: noFuel ? 0 : 100,
+    outOfFuel: noFuel,
   };
 
   return { ok: true, msg: `${p.name} ilinde ${spec.nameTR} göreve hazır.` };
@@ -592,14 +928,38 @@ export function findArmyPath(
   if (!fromProv || !toProv) return { ok: false, path: [], isNaval: false, msg: 'Geçersiz bölge.' };
   if (army.provinceId === targetProvinceId) return { ok: true, path: [], isNaval: false };
 
-  // Naval fleets navigate directly between coastal provinces, ports & straits — including foreign waters
+  // Naval fleets navigate along water/coastal waypoints — never across inland landmasses
   if (isNavalUnit(army.unitType)) {
     if (!isCoastalWatersProvince(toProv)) {
       return {
         ok: false,
         path: [],
         isNaval: false,
-        msg: 'Deniz birimleri sadece kıyı illerine, limanlara veya boğazlara seyredebilir.',
+        msg: 'Deniz birimleri sadece kıyı illerine, boğazlara veya büyük göl limanlarına seyredebilir.',
+      };
+    }
+    ensurePortAnchorsOnState(state);
+    if ((toProv.isLakePortOnly || toProv.portAnchor?.waterKind === 'lake') && OCEAN_ONLY_UNIT_TYPES.has(army.unitType)) {
+      return {
+        ok: false,
+        path: [],
+        isNaval: false,
+        msg: 'Açık deniz savaş filoları kapalı iç göllere giremez.',
+      };
+    }
+    const seaPath = findSeaRoute(state, army.provinceId, targetProvinceId);
+    if (seaPath && seaPath.length > 0) {
+      return { ok: true, path: seaPath, isNaval: true };
+    }
+    if (
+      fromProv.portAnchor?.waterKind === 'lake' ||
+      toProv.portAnchor?.waterKind === 'lake'
+    ) {
+      return {
+        ok: false,
+        path: [],
+        isNaval: false,
+        msg: 'Kapalı göl ile açık deniz arasında doğrudan su yolu bağlantısı yok.',
       };
     }
     return { ok: true, path: [targetProvinceId], isNaval: true };
@@ -726,6 +1086,15 @@ export function orderArmyMove(
     if (stance) army.stance = stance;
     army.orderType = army.stance === 'attack' ? 'attack' : 'defend';
     return { ok: true, msg: `${army.name} ${toProv.name} bölgesinde mevzilendi.` };
+  }
+
+  const moveSpec = UNIT_COSTS[army.unitType];
+  const ownerFuelC = state.countries[countryId];
+  if (moveSpec?.usesFuel && (army.outOfFuel || (ownerFuelC && ownerFuelC.economy.resources.oil <= 0))) {
+    return {
+      ok: false,
+      msg: `Yakıt stoğu tükendi! ${army.name} yakıt olmadan hareket veya taarruz edemez (Piyade birlikleri etkilenmez).`,
+    };
   }
 
   const route = findArmyPath(state, army, targetProvinceId);
@@ -1090,6 +1459,51 @@ export function getAirStrikeRangeStatus(
   };
 }
 
+export function isCountryAtWarWithProvince(state: GameState, countryId: string, prov: Province): boolean {
+  const ctrl = getProvinceController(prov);
+  if (ctrl === countryId && prov.owner === countryId) return false;
+  return isHostileController(state, countryId, ctrl) || (prov.owner !== countryId && isHostileController(state, countryId, prov.owner));
+}
+
+export function canAirStrikeProvince(
+  state: GameState,
+  countryId: string,
+  targetProvinceId: number,
+  airArmyId?: string
+): { ok: boolean; reason: string; rangeCheck?: ReturnType<typeof getAirStrikeRangeStatus> } {
+  const c = state.countries[countryId];
+  const p = state.provinces[targetProvinceId];
+  if (!c || !p) return { ok: false, reason: 'Hedef il bulunamadı.' };
+  if (!isCountryAtWarWithProvince(state, countryId, p)) {
+    return {
+      ok: false,
+      reason: 'Sadece aktif savaş hâlinde olduğunuz düşman ülkelerin illerine hava/SİHA saldırısı düzenlenebilir.',
+    };
+  }
+  const strikeUnits = Object.values(state.armies).filter(
+    (a) =>
+      a.ownerId === countryId &&
+      a.manpower > 0 &&
+      (isCombatAirUnit(a.unitType) || a.unitType === 'carrier') &&
+      (!airArmyId || a.id === airArmyId)
+  );
+  if (strikeUnits.length === 0) {
+    return { ok: false, reason: 'Hava saldırısı için Avcı Jet, Taarruz Helikopteri, Bombardıman, SİHA veya Uçak Gemisi filonuz olmalı.' };
+  }
+  if (c.economy.resources.oil < 15 || strikeUnits.every((u) => u.outOfFuel)) {
+    return { ok: false, reason: 'Yakıt stoğu yetersiz (min. 15 Petrol gerekli) — hava araçları havalanamıyor!' };
+  }
+  const rangeCheck = getAirStrikeRangeStatus(state, countryId, targetProvinceId, airArmyId);
+  if (!rangeCheck.inRange) {
+    return {
+      ok: false,
+      reason: `Hedef menzil dışında! (${rangeCheck.baseProvinceName || 'Üs'} → ${p.name}: ${rangeCheck.dist} km, Maks: ${rangeCheck.maxRange} km).`,
+      rangeCheck,
+    };
+  }
+  return { ok: true, reason: '', rangeCheck };
+}
+
 export function airStrikeProvince(
   state: GameState,
   countryId: string,
@@ -1099,22 +1513,28 @@ export function airStrikeProvince(
   const c = state.countries[countryId];
   const p = state.provinces[targetProvinceId];
   if (!c || !p) return { ok: false, msg: 'Hedef bulunamadı.' };
-  const rangeCheck = getAirStrikeRangeStatus(state, countryId, targetProvinceId, airArmyId);
-  if (!rangeCheck.hasCombatAir) {
-    return { ok: false, msg: 'Hava saldırısı için Avcı Jet, Bombardıman, SİHA veya Uçak Gemisi filonuz olmalı.' };
-  }
-  if (!rangeCheck.inRange) {
-    return {
-      ok: false,
-      msg: `Hedef menzil dışında! (${rangeCheck.baseProvinceName || 'Üs'} → ${p.name}: ${rangeCheck.dist} km, Maks: ${rangeCheck.maxRange} km). Sınıra Hava Üssü inşa edin veya Uçak Gemisi yaklaştırın.`,
-    };
-  }
-  if (c.economy.resources.oil < 15) return { ok: false, msg: 'Hava taarruzu için 15 Petrol gerekli.' };
 
-  c.economy.resources.oil -= 15;
+  const gate = canAirStrikeProvince(state, countryId, targetProvinceId, airArmyId);
+  if (!gate.ok || !gate.rangeCheck) {
+    return { ok: false, msg: gate.reason };
+  }
+  const rangeCheck = gate.rangeCheck;
+
+  c.economy.resources.oil = Math.max(0, c.economy.resources.oil - 15);
+  c.economy.fuelReserve = Math.round(c.economy.resources.oil);
+  if (c.economy.industrialChains) c.economy.industrialChains.fuel = c.economy.fuelReserve;
+
   const fortDamage = rangeCheck.bestAirPower >= 1.5 ? 2 : 1;
   p.fortLevel = Math.max(0, (p.fortLevel || 0) - fortDamage);
   p.loyalty = Math.max(0, p.loyalty - Math.round(7 * rangeCheck.bestAirPower));
+
+  // Küçük çaplı sivil/bölgesel nüfus kaybı ve ülke toplam nüfus senkronizasyonu
+  const civLoss = Math.min(Math.round(p.population * 0.004), Math.round(650 * rangeCheck.bestAirPower));
+  if (civLoss > 0 && p.population > 5000) {
+    p.population = Math.max(5000, p.population - civLoss);
+    syncCountryPopulationFromProvinces(state, p.owner);
+  }
+
   let hitCount = 0;
   let totalCasualties = 0;
   const killRatio = Math.min(0.36, 0.14 * rangeCheck.bestAirPower);
@@ -1186,11 +1606,8 @@ export function computeDailyMoveSpeed(
 
   const isAirlifted = isAirUnit(army.unitType) || (!isSeaHop && !fromProv.neighbors.includes(toProv.id) && (army.attachedAirCapacity || 0) >= army.manpower);
   let baseSpeed = isSeaHop ? 42 : isAirlifted ? 62 : spec.mobility;
-  const oilShortage = ownerC
-    ? ownerC.economy.resources.oil <= 0 &&
-      (army.unitType === 'armor' || isAirUnit(army.unitType) || isNavalUnit(army.unitType))
-    : false;
-  if (oilShortage) baseSpeed *= 0.35;
+  const oilShortage = Boolean(ownerC && spec.usesFuel && (army.outOfFuel || ownerC.economy.resources.oil <= 0));
+  if (oilShortage) return 0;
 
   // 1. Distance normalization (~22 map units is standard neighbor distance)
   const distFactor = Math.max(0.45, Math.min(1.65, 24 / dist));
@@ -1261,8 +1678,8 @@ function getCombatPower(
     power *= getCountryWeaponDesignBonus(c, army.unitType);
     power *= getWarPlanCombatModifier(state, c.id, prov.id, !isDefender);
   }
-  if (c && c.economy.resources.oil <= 0 && (army.unitType === 'armor' || isAirUnit(army.unitType) || isNavalUnit(army.unitType))) {
-    power *= 0.45;
+  if (c && unitSpec.usesFuel && (army.outOfFuel || c.economy.resources.oil <= 0)) {
+    power *= 0.32;
   }
   if (gen) {
     power *= 1 + gen.stats.military * 0.008;
@@ -1419,11 +1836,64 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
   const dateStr = formatGameDate(state);
   if (!state.battles) state.battles = {};
 
+  // 0. Batched Daily Fuel / Oil Logistics Pass (single pass grouped per country)
+  const countriesAtWar = new Set<string>();
+  for (const w of Object.values(state.wars)) {
+    for (const id of w.attackers) countriesAtWar.add(id);
+    for (const id of w.defenders) countriesAtWar.add(id);
+  }
+  const dailyFuelBurnByCountry = new Map<string, number>();
+  for (const army of Object.values(state.armies)) {
+    if (army.manpower <= 0) continue;
+    const spec = UNIT_COSTS[army.unitType];
+    if (!spec?.usesFuel) {
+      army.outOfFuel = false;
+      army.dailyFuelUse = 0;
+      continue;
+    }
+    const actMult = army.inBattleId
+      ? FUEL_RATE_COMBAT_MULT
+      : army.targetProvinceId !== null
+      ? FUEL_RATE_MOVE_MULT
+      : countriesAtWar.has(army.ownerId)
+      ? FUEL_RATE_WAR_MULT
+      : FUEL_RATE_PEACE_MULT;
+    const unitScale = Math.max(0.25, army.manpower / Math.max(1, spec.manpower));
+    const burn = unitScale * spec.fuelIntensity * actMult * FUEL_RATE_DAILY_BASE;
+    army.dailyFuelUse = Number(burn.toFixed(2));
+    dailyFuelBurnByCountry.set(army.ownerId, (dailyFuelBurnByCountry.get(army.ownerId) || 0) + burn);
+  }
+  for (const [cid, totalBurn] of dailyFuelBurnByCountry.entries()) {
+    const c = state.countries[cid];
+    if (!c) continue;
+    const prevOil = c.economy.resources.oil || 0;
+    const nextOil = Math.max(0, Number((prevOil - totalBurn).toFixed(2)));
+    c.economy.resources.oil = nextOil;
+    c.economy.fuelReserve = Math.round(nextOil);
+    if (c.economy.industrialChains) c.economy.industrialChains.fuel = c.economy.fuelReserve;
+
+    if (nextOil <= 0 && (prevOil > 0 || !c.lastFuelCrisisDay || state.day - c.lastFuelCrisisDay >= 30)) {
+      c.lastFuelCrisisDay = state.day;
+      if (c.isPlayer || c.globalRank <= 20) {
+        news.push({
+          id: `n_fuel_crisis_${state.day}_${cid}`,
+          day: state.day,
+          dateStr,
+          category: 'crisis',
+          isHeadline: c.isPlayer,
+          title: `YAKIT KRİZİ: ${c.nameTR} Petrol Stoğu Tükendi!`,
+          body: `${c.nameTR} ordusunun yakıt/petrol stoğu sıfırlandı! Tank, mekanize, topçu, hava ve deniz kuvvetleri yakıtsız kalarak durdu. Piyade birlikleri etkilenmedi.`,
+          countryId: cid,
+        });
+      }
+    }
+  }
+
   // Precompute weak enemy border provinces for frontline breakthrough bonus
   const frontlineInfo = computeWarFrontlines(state);
   const weakProvIds = new Set<number>(frontlineInfo.weakProvinceIds);
 
-  // 1. Daily unit supply, recovery, and march progress
+  // 1. Daily unit supply, fuel grounding, recovery, and march progress
   for (const army of Object.values(state.armies)) {
     if (army.manpower <= 0) {
       delete state.armies[army.id];
@@ -1452,6 +1922,22 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
 
     const ownerC = state.countries[army.ownerId];
+    const unitSpec = UNIT_COSTS[army.unitType];
+    if (unitSpec?.usesFuel && ownerC) {
+      const noOil = ownerC.economy.resources.oil <= 0;
+      army.outOfFuel = noOil;
+      army.fuelLevel = noOil ? 0 : Math.min(100, Math.round(ownerC.economy.resources.oil >= 20 ? 100 : ownerC.economy.resources.oil * 4.5));
+      if (noOil) {
+        army.targetProvinceId = null;
+        army.routeQueue = [];
+        army.moveProgress = 0;
+        army.morale = Math.max(10, army.morale - 2);
+      }
+    } else {
+      army.outOfFuel = false;
+      army.fuelLevel = 100;
+    }
+
     const supplied = army.isRebelMilitia ? true : hasSupplyConnection(state, army);
 
     if (!supplied) {
@@ -1538,6 +2024,9 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         army.isNavalTransport = false;
         army.provinceId = targetProv.id;
         army.targetProvinceId = null;
+        if (isNavalUnit(army.unitType)) {
+          refreshNavalPortOffsets(state);
+        }
 
         // Check enemies in arrived province
         const defenders = Object.values(state.armies).filter(
@@ -1737,6 +2226,12 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
       { day: daysElapsed, atkLoss: atkLossToday, defLoss: defLossToday, phase: battle.phase },
     ].slice(-6);
     recordWarCasualties(state, battle.warId, battle.attackerCountryId, atkLossToday, battle.defenderCountryId, defLossToday);
+    // Muharebe yaşanan ilde sivil/demografik kayıp ve ülke nüfusu senkronizasyonu
+    const warProvPopDrop = Math.min(Math.round(prov.population * 0.002), Math.round((atkLossToday + defLossToday) * 0.12));
+    if (warProvPopDrop > 0 && prov.population > 5000) {
+      prov.population = Math.max(5000, prov.population - warProvPopDrop);
+      syncCountryPopulationFromProvinces(state, prov.owner);
+    }
 
     // Estimate remaining battle duration & progress bar percentage
     const maxAtkMorale = attackers.reduce((m, a) => Math.max(m, a.morale), 16);
@@ -2499,8 +2994,8 @@ function computeUnitEfficiency(
     const equipFactor = 0.5 + equip / 200;
     const trainFactor = 0.75 + train / 220;
     const oilPenalty =
-      c && c.economy.resources.oil <= 0 && (u.unitType === 'armor' || isAirUnit(u.unitType) || isNavalUnit(u.unitType))
-        ? 0.55
+      c && UNIT_COSTS[u.unitType]?.usesFuel && (u.outOfFuel || c.economy.resources.oil <= 0)
+        ? 0.32
         : 1;
 
     let roleMult = mods.militaryPower;
@@ -2663,7 +3158,7 @@ export function computeFrontlineAnalysis(
         deployedTroops += a.manpower;
         frontlineUnits.push({ unit: a, prov });
         if (a.unitType === 'infantry' || a.unitType === 'mg_infantry' || a.unitType === 'militia') breakdown.infantry += a.manpower;
-        else if (a.unitType === 'armor') breakdown.armor += a.manpower;
+        else if (a.unitType === 'armor' || a.unitType === 'mechanized') breakdown.armor += a.manpower;
         else if (a.unitType === 'artillery') breakdown.artillery += a.manpower;
         else if (isAirUnit(a.unitType)) breakdown.air += a.manpower;
         else if (isNavalUnit(a.unitType)) breakdown.navy += a.manpower;
@@ -3376,6 +3871,9 @@ export function applyPeaceTreaty(
   }
 
   delete state.wars[warId];
+  for (const cid of [...winnerSide, ...loserIds]) {
+    if (state.countries[cid]) syncCountryPopulationFromProvinces(state, cid);
+  }
   if (state.pendingModals.peaceVictory?.warId === warId) {
     state.pendingModals.peaceVictory = undefined;
   }

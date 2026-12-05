@@ -44,7 +44,7 @@ interface ArmedGroupsPanelProps {
   onToggleArmedGroupsOverlay: () => void;
   onFocusProvince?: (provinceId: number) => void;
   embedded?: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   mutate: (fn: (draft: GameState) => string | void) => void;
 }
 
@@ -185,7 +185,7 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
             >
               <Eye className="w-3 h-3" /> Harita Katmanı
             </button>
-            <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded" title="Kapat">
+            <button onClick={() => onClose?.()} className="text-slate-400 hover:text-white p-1 rounded" title="Kapat">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -509,7 +509,7 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
                     : lackIntel
                     ? `İstihbarat puanı yetersiz (En az %${btn.minIntel})`
                     : lackTreasury
-                    ? `Hazine yetersiz (${cost.toLocaleString('tr-TR')} gerekli)`
+                    ? `Bütçe yetersiz (${cost.toLocaleString('tr-TR')} gerekli)`
                     : '';
 
                   return (

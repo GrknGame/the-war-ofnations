@@ -569,6 +569,54 @@ export const MainMenu: React.FC<Props> = ({
                     className="w-full accent-amber-500"
                   />
                 </div>
+                <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-slate-100">Yazı Boyutu (Arayüz & Harita)</span>
+                    <span className="text-xs text-amber-300 font-mono-num font-semibold">
+                      %{(Math.round((settings.fontScale ?? 1.0) * 100))} ({(settings.fontScale ?? 1.0).toFixed(2)}x)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.85}
+                    max={1.25}
+                    step={0.05}
+                    value={settings.fontScale ?? 1.0}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        fontScale: Math.max(0.85, Math.min(1.25, Number(Number(e.target.value).toFixed(2)))),
+                      })
+                    }
+                    className="w-full accent-amber-500"
+                  />
+                  <div className="grid grid-cols-3 gap-1.5 text-xs">
+                    {([
+                      [0.85, 'En Küçük'],
+                      [1.0, 'Normal'],
+                      [1.25, 'En Büyük'],
+                    ] as const).map(([val, lbl]) => {
+                      const active = Math.abs((settings.fontScale ?? 1.0) - val) < 0.01;
+                      return (
+                        <button
+                          key={lbl}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, fontScale: val })}
+                          className={`py-1 rounded font-semibold border transition ${
+                            active
+                              ? 'bg-amber-500 text-slate-950 border-amber-400'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          {lbl} ({val.toFixed(2)}x)
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-xs text-slate-400 pt-1 border-t border-slate-800/70">
+                    Örnek görünüm: <span className="text-slate-100 font-medium">Türkiye · 10.000 TL · Ekonomi & Diplomasi</span>
+                  </div>
+                </div>
                 <label className="flex items-center justify-between p-3 rounded bg-slate-950 border border-slate-800 cursor-pointer">
                   <div>
                     <div className="text-sm text-slate-100">{t.lowSpecMode}</div>

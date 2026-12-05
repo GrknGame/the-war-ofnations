@@ -549,7 +549,7 @@ export const GameModals: React.FC<ModalProps> = ({
                 <strong>Mareşal Naip:</strong> Güçlü ordu ama tahtı gasp etme ihtimali!
               </button>
               <button onClick={() => onResolveRegency('economist', praetorian)} className="p-2.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left">
-                <strong>Ekonomi Başveziri Naip:</strong> Dengeli hazine ve yüksek sadakat.
+                <strong>Ekonomi Başveziri Naip:</strong> Dengeli bütçe ve yüksek sadakat.
               </button>
               <button onClick={() => onResolveRegency('cleric', praetorian)} className="p-2.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left">
                 <strong>Din & İrfan Naibi:</strong> Halk refahı ve tarikat desteği.
@@ -988,7 +988,7 @@ export const GameModals: React.FC<ModalProps> = ({
                   </div>
                   <div className="text-right font-mono-num text-slate-300">
                     <div>{snap.provinceCount} İl · Refah %{snap.stability}</div>
-                    <div className="text-slate-400">Hazine: {snap.treasury.toLocaleString()}</div>
+                    <div className="text-slate-400">Bütçe: {snap.treasury.toLocaleString()}</div>
                   </div>
                 </div>
               ))}
@@ -1067,9 +1067,9 @@ export const GameModals: React.FC<ModalProps> = ({
                     mSub > 0
                       ? `-${mSub.toLocaleString('tr-TR')}/ay`
                       : tDelta < 0
-                      ? `${tDelta.toLocaleString('tr-TR')} Hazine`
+                      ? `${tDelta.toLocaleString('tr-TR')} Bütçe`
                       : tDelta > 0
-                      ? `+${tDelta.toLocaleString('tr-TR')} Hazine`
+                      ? `+${tDelta.toLocaleString('tr-TR')} Bütçe`
                       : 'Ek Bütçe Yükü Yok';
                   return (
                     <button

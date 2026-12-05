@@ -67,11 +67,23 @@ export default function App() {
   const [armyInspectorOpen, setArmyInspectorOpen] = useState(false);
   const [showAgreementsOnMap, setShowAgreementsOnMap] = useState(false);
   const [showArmedGroupsOverlay, setShowArmedGroupsOverlay] = useState(true);
+  const [highlightedRelationsCountryId, setHighlightedRelationsCountryId] = useState<string | null>(null);
+  const [rightStatsPanelOpen, setRightStatsPanelOpen] = useState(false);
   const [hudToast, setHudToast] = useState<{ msg: string; seq: number } | null>(null);
   const [focusProvinceRequest, setFocusProvinceRequest] = useState<{ id: number; seq: number } | null>(null);
   const [focusCountryRequest, setFocusCountryRequest] = useState<{ iso3: string; seq: number } | null>(null);
   const [newspaperOpen, setNewspaperOpen] = useState(false);
   const [diplomacyFocusReq, setDiplomacyFocusReq] = useState<{ id: string; seq: number } | null>(null);
+  const [diplomacyCouncilSeq, setDiplomacyCouncilSeq] = useState(0);
+
+  const handleSetTab = (t: HudTab) => {
+    if ((t as string) === 'council') {
+      setActiveTab('diplomacy');
+      setDiplomacyCouncilSeq((s) => s + 1);
+      return;
+    }
+    setActiveTab(t);
+  };
 
   // Modals & Editors
   const [peaceWarId, setPeaceWarId] = useState<string | null>(null);
@@ -107,6 +119,8 @@ export default function App() {
   useEffect(() => {
     gameAudio.volume = settings.volume / 100;
     gameAudio.muted = settings.muted;
+    const clamped = Math.max(0.85, Math.min(1.25, settings.fontScale ?? 1.0));
+    document.documentElement.style.setProperty('--twon-font-scale', String(clamped));
   }, [settings]);
 
   useEffect(() => {
@@ -259,6 +273,17 @@ export default function App() {
       setAirStrikeTargetMode(false);
     }
   }, [selectedArmyIds.length]);
+
+  useEffect(() => {
+    if (!gameState) return;
+    const pId = gameState.playerCountryId;
+    const inWar = Object.values(gameState.wars || {}).some(
+      (w) => w.attackers.includes(pId) || w.defenders.includes(pId)
+    );
+    if (!inWar && airStrikeTargetMode) {
+      setAirStrikeTargetMode(false);
+    }
+  }, [gameState?.wars, gameState?.playerCountryId, airStrikeTargetMode]);
 
   const resolvedPeaceWarId =
     peaceWarId || gameState?.pendingModals.peaceVictory?.warId || null;
@@ -643,10 +668,15 @@ export default function App() {
           peaceSelectedProvinceIds={peaceAnnexIds}
           armyInspectorOpen={armyInspectorOpen}
           sensitivity={settings.sensitivity}
+          fontScale={settings.fontScale ?? 1.0}
           lowSpecMode={settings.lowSpecMode}
           waveAnimationEnabled={settings.waveAnimationEnabled}
           showAgreementsOnMap={showAgreementsOnMap}
           showArmedGroupsOverlay={showArmedGroupsOverlay}
+          highlightedRelationsCountryId={highlightedRelationsCountryId}
+          rightPanelOpen={Boolean(
+            labelEditorOpen || selectedProvinceId !== null || selectedCountryId !== null || rightStatsPanelOpen
+          )}
           focusProvinceRequest={focusProvinceRequest}
           focusCountryRequest={focusCountryRequest}
           labelEditorActive={labelEditorOpen}
@@ -660,6 +690,7 @@ export default function App() {
             if (pid !== null) {
               gameAudio.click();
               setSelectedCountryId(null);
+              setHighlightedRelationsCountryId(null);
             }
             setSelectedProvinceId(pid);
           }}
@@ -667,6 +698,9 @@ export default function App() {
             if (cId !== null) {
               gameAudio.click();
               setSelectedProvinceId(null);
+            }
+            if (cId !== highlightedRelationsCountryId) {
+              setHighlightedRelationsCountryId(null);
             }
             setSelectedCountryId(cId);
           }}
@@ -740,20 +774,32 @@ export default function App() {
           armyInspectorOpen={armyInspectorOpen}
           showAgreementsOnMap={showAgreementsOnMap}
           showArmedGroupsOverlay={showArmedGroupsOverlay}
+          highlightedRelationsCountryId={highlightedRelationsCountryId}
+          onToggleHighlightRelations={(cId) =>
+            setHighlightedRelationsCountryId((prev) => (prev === cId ? null : cId))
+          }
+          onRightStatsPanelOpenChange={setRightStatsPanelOpen}
           externalToast={hudToast}
           diplomacyCountryTarget={diplomacyFocusReq}
+          diplomacyCouncilSeq={diplomacyCouncilSeq}
           chatMessages={chatMessages}
-          onSetTab={setActiveTab}
+          onSetTab={handleSetTab}
           onSetMapMode={(m) => setMapMode(coerceSafeMapMode(m))}
           onToggleAgreementsOnMap={() => setShowAgreementsOnMap((v) => !v)}
           onToggleArmedGroupsOverlay={() => setShowArmedGroupsOverlay((v) => !v)}
           onSetSpeed={handleSetSpeed}
           onSelectProvince={(pid) => {
-            if (pid !== null) setSelectedCountryId(null);
+            if (pid !== null) {
+              setSelectedCountryId(null);
+              setHighlightedRelationsCountryId(null);
+            }
             setSelectedProvinceId(pid);
           }}
           onSelectCountry={(cId) => {
             if (cId !== null) setSelectedProvinceId(null);
+            if (cId !== highlightedRelationsCountryId) {
+              setHighlightedRelationsCountryId(null);
+            }
             setSelectedCountryId(cId);
           }}
           onSelectArmies={(ids, armMoveMode = false) => {
@@ -867,6 +913,10 @@ export default function App() {
               if (res.ok) {
                 gameAudio.peace();
                 setPeaceWarId(null);
+                const stillAtWar = Object.values(next.wars || {}).some(
+                  (w) => w.attackers.includes(next.playerCountryId) || w.defenders.includes(next.playerCountryId)
+                );
+                if (!stillAtWar) setAirStrikeTargetMode(false);
               }
               handleUpdateState(next);
               setHudToast({ msg: res.msg, seq: Date.now() });

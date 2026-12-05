@@ -91,6 +91,8 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
     (a) => a.ownerId === state.playerCountryId && isAirTransportUnit(a.unitType) && a.id !== primary.id
   );
   const canLaunchAirStrike = isCombatAirUnit(primary.unitType) || primary.unitType === 'carrier';
+  const playerOil = state.countries[state.playerCountryId]?.economy.resources.oil || 0;
+  const canExecuteWarAirStrike = myWars.length > 0 && canLaunchAirStrike && !primary.outOfFuel && playerOil >= 15;
   const isLandArmy = spec.category === 'land';
 
   const sameProvForMerge = selectedArmies.filter((a) => a.provinceId === primary.provinceId).length >= 2;
@@ -205,7 +207,18 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
               </span>{' '}
               · %{Math.round(primary.equipment ?? 100)} · %{Math.round(primary.training ?? spec.baseTraining)}
             </div>
-            <div className="text-[10px] text-slate-500">İkmal: %{Math.round(primary.supply)}</div>
+            <div className="text-[10px] text-slate-500">
+              İkmal: %{Math.round(primary.supply)} ·{' '}
+              {!spec.usesFuel ? (
+                <span className="text-emerald-400">Yakıt Gerekmez</span>
+              ) : primary.outOfFuel ? (
+                <span className="text-rose-400 font-bold">YAKIT YOK — HAREKETSİZ</span>
+              ) : (
+                <span className={playerOil <= 20 ? 'text-amber-300' : 'text-sky-300'}>
+                  Yakıt: %{Math.round(primary.fuelLevel ?? 100)}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="p-2 rounded bg-slate-900 border border-slate-800">
@@ -324,7 +337,7 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
             {primary.stance === 'attack' ? 'Emir: Taarruz' : 'Emir: Savunma'}
           </button>
 
-          {canLaunchAirStrike && onToggleAirStrikeTargetMode && (
+          {canExecuteWarAirStrike && onToggleAirStrikeTargetMode && (
             <button
               onClick={onToggleAirStrikeTargetMode}
               className={`px-2.5 py-1 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${

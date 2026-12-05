@@ -39,7 +39,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     traits: 'Karakter Özellikleri (2 Seç)',
     startGame: 'Oyunu Başlat',
     back: 'Geri',
-    treasury: 'Devlet Hazinesi',
+    treasury: 'Devlet Bütçesi',
     secretTreasury: 'Gizli Kasa',
     oil: 'Petrol',
     gold: 'Altın',
@@ -188,7 +188,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 export const GLOSSARY_ITEMS = {
   tr: [
     { term: 'Meşruiyet (Legitimacy)', desc: '32 altına düşerse devlet krize girer; 20 altında hükümet devrilir veya darbe tetiklenir.' },
-    { term: 'Gizli Kasa (Secret Vault)', desc: 'Devlet hazinesinden ayrı, liderin şahsi parası. Seçim kaybedilirse darbe, rüşvet veya iç savaş ordusu kurmak için kullanılır.' },
+    { term: 'Gizli Kasa (Secret Vault)', desc: 'Devlet bütçesinden ayrı, liderin şahsi parası. Seçim kaybedilirse darbe, rüşvet veya iç savaş ordusu kurmak için kullanılır.' },
     { term: 'Yalancı Bahar Etkisi', desc: 'Medya kontrolü %100 iken halk refahı yapay yüksek görünür; ancak gıda sıfırlanır veya enflasyon %150 aşarsa sansür çöker ve ani iç savaş patlar.' },
     { term: 'İkmal Hattı (Supply Line)', desc: 'Düşman derinliğine ilerleyen ordunun kendi başkenti/limanıyla bağlantısı kesilirse gücü ve morali hızla erir.' },
     { term: 'İlk 15 Süper Güç Kalkanı', desc: 'Küresel sıralamada ilk 15 ülkede dış darbe başarı şansı %5-10 civarındadır ve yakalanırsanız ağır misilleme alırsınız.' },

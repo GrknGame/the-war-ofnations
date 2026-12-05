@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActiveBattle, ArmyUnit, GameState, MapMode, Province, UnitType } from '../types/game';
 import { WorldMapRaw } from '../engine/state';
-import { getProvinceController, isAirUnit, isHostileController, isNavalUnit } from '../engine/military';
+import { canAirStrikeProvince, getProvinceController, isAirUnit, isHostileController, isNavalUnit } from '../engine/military';
 import {
   getCanalAvailable,
   getProvinceDamName,
@@ -13,6 +13,8 @@ import {
 import { formatMaskedManpower, getArmyIntelVisibility } from '../engine/warfareAdvanced';
 import { STRATEGIC_STRAITS, canControl, riverRoleToBasin } from '../engine/waterControl';
 import { getGroupIntelForCountry } from '../engine/armedGroups';
+import { computeCountryRelationsSummary } from '../engine/centralBankAndRelations';
+import { computeNavalSlotOffset, pointInPolygonRing } from '../engine/navalAnchors';
 import { measureClick, recordPerfSample } from '../utils/perfMonitor';
 
 export const WAVE_CONFIG = {
@@ -83,10 +85,13 @@ interface Props {
   peacePickEnemyIds?: string[];
   peaceSelectedProvinceIds?: number[];
   sensitivity: number;
+  fontScale?: number;
   lowSpecMode: boolean;
   waveAnimationEnabled?: boolean;
   showAgreementsOnMap?: boolean;
   showArmedGroupsOverlay?: boolean;
+  highlightedRelationsCountryId?: string | null;
+  rightPanelOpen?: boolean;
   focusProvinceRequest?: { id: number; seq: number } | null;
   focusCountryRequest?: { iso3: string; seq: number } | null;
   labelEditorActive?: boolean;
@@ -307,6 +312,14 @@ function drawUnitTypeGlyph(
     ctx.moveTo(cx + s, cy - s * 0.65);
     ctx.lineTo(cx - s, cy + s * 0.65);
     ctx.stroke();
+  } else if (unitType === 'mechanized') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, s * 1.05, s * 0.55, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx - s * 0.72, cy - s * 0.42);
+    ctx.lineTo(cx + s * 0.72, cy + s * 0.42);
+    ctx.moveTo(cx + s * 0.72, cy - s * 0.42);
+    ctx.lineTo(cx - s * 0.72, cy + s * 0.42);
+    ctx.stroke();
   } else if (unitType === 'armor') {
     ctx.beginPath();
     ctx.ellipse(cx, cy, s * 1.05, s * 0.52, 0, 0, Math.PI * 2);
@@ -315,12 +328,27 @@ function drawUnitTypeGlyph(
     ctx.beginPath();
     ctx.arc(cx, cy, s * 0.45, 0, Math.PI * 2);
     ctx.fill();
+  } else if (unitType === 'submarine') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s * 0.15, s * 1.0, s * 0.34, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx, cy - s * 0.15);
+    ctx.lineTo(cx, cy - s * 0.68);
+    ctx.lineTo(cx + s * 0.36, cy - s * 0.68);
+    ctx.stroke();
   } else if (isNavalUnit(unitType)) {
     ctx.beginPath();
     ctx.moveTo(cx, cy - s * 0.75);
     ctx.lineTo(cx, cy + s * 0.65);
     ctx.moveTo(cx - s * 0.7, cy + s * 0.25);
     ctx.quadraticCurveTo(cx, cy + s * 0.9, cx + s * 0.7, cy + s * 0.25);
+    ctx.stroke();
+  } else if (unitType === 'helicopter') {
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 1.0, cy - s * 0.45);
+    ctx.lineTo(cx + s * 1.0, cy - s * 0.45);
+    ctx.moveTo(cx, cy - s * 0.45);
+    ctx.lineTo(cx, cy + s * 0.1);
+    ctx.ellipse(cx, cy + s * 0.2, s * 0.65, s * 0.32, 0, 0, Math.PI * 2);
     ctx.stroke();
   } else if (isAirUnit(unitType) || unitType === 'paratrooper') {
     ctx.beginPath();
@@ -606,10 +634,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
   peacePickEnemyIds,
   peaceSelectedProvinceIds,
   sensitivity,
+  fontScale = 1.0,
   lowSpecMode,
   waveAnimationEnabled = true,
   showAgreementsOnMap = false,
   showArmedGroupsOverlay = true,
+  highlightedRelationsCountryId = null,
+  rightPanelOpen = false,
   focusProvinceRequest,
   focusCountryRequest,
   labelEditorActive = false,
@@ -661,7 +692,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
   >([]);
 
   const visibleArmyBoxesRef = useRef<
-    Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }>
+    Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean; unitId?: string }>
   >([]);
 
   const visibleArmyDetailBoxesRef = useRef<
@@ -839,7 +870,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       countryEntries.push(entry);
     }
 
-    // Precompute offshore sea coordinates for coastal/port/strait provinces so naval units sit on water, never on land
+    // Precompute offshore sea & navigable lake coordinates for coastal/port/strait provinces so naval units sit on water, never on land
     const seaAnchorStart = performance.now();
     const provSeaAnchor: Record<number, { x: number; y: number }> = {};
     const isInsideAnyLand = (wx: number, wy: number) => {
@@ -851,24 +882,61 @@ export const WorldMapCanvas: React.FC<Props> = ({
       return false;
     };
 
-    const radii = [4.5, 8, 12, 17, 23, 30];
+    const radii = [4.5, 8, 12, 17, 23, 30, 39, 50, 63, 78, 96, 118, 145];
     for (const p of mapData.provinces) {
-      if (p.terrain !== 'coastal' && !p.strait) continue;
-      let found: { x: number; y: number } | null = null;
-      for (const r of radii) {
-        for (let k = 0; k < 16; k++) {
-          const ang = (k * Math.PI) / 8;
-          const tx = Math.max(4, Math.min(mapData.width - 4, p.cx + Math.cos(ang) * r));
-          const ty = Math.max(4, Math.min(mapData.height - 4, p.cy + Math.sin(ang) * r));
-          if (!isInsideAnyLand(tx, ty)) {
-            found = { x: tx, y: ty };
-            break;
+      const isSea = p.terrain === 'coastal' || Boolean(p.strait);
+      if (isSea) {
+        let found: { x: number; y: number } | null = null;
+        for (const r of radii) {
+          for (let k = 0; k < 24; k++) {
+            const ang = (k * Math.PI) / 12;
+            const tx = Math.max(4, Math.min(mapData.width - 4, p.cx + Math.cos(ang) * r));
+            const ty = Math.max(4, Math.min(mapData.height - 4, p.cy + Math.sin(ang) * r));
+            if (!isInsideAnyLand(tx, ty)) {
+              found = { x: tx, y: ty };
+              break;
+            }
+          }
+          if (found) break;
+        }
+        if (!found) {
+          const rings = p.polys && p.polys.length > 0 ? p.polys : p.poly ? [p.poly] : [];
+          outer: for (const ring of rings) {
+            const step = Math.max(1, Math.floor(ring.length / 18));
+            for (let i = 0; i < ring.length; i += step) {
+              const vx = ring[i][0];
+              const vy = ring[i][1];
+              const dx = vx - p.cx;
+              const dy = vy - p.cy;
+              const len = Math.hypot(dx, dy) || 1;
+              for (const push of [3.5, 7, 12, 20]) {
+                const tx = Math.max(4, Math.min(mapData.width - 4, vx + (dx / len) * push));
+                const ty = Math.max(4, Math.min(mapData.height - 4, vy + (dy / len) * push));
+                if (!isInsideAnyLand(tx, ty)) {
+                  found = { x: tx, y: ty };
+                  break outer;
+                }
+              }
+            }
           }
         }
-        if (found) break;
-      }
-      if (found) {
-        provSeaAnchor[p.id] = found;
+        if (found) {
+          provSeaAnchor[p.id] = found;
+        }
+      } else if (p.lakeNearId) {
+        const lake = WORLD_LAKES.find((l) => l.id === p.lakeNearId && l.allowsLakesidePort);
+        if (lake) {
+          let chosen = { x: lake.cx, y: lake.cy };
+          for (const frac of [0.35, 0.5, 0.65, 0.8, 0.92]) {
+            const sx = p.cx + (lake.cx - p.cx) * frac;
+            const sy = p.cy + (lake.cy - p.cy) * frac;
+            if (lake.poly.length >= 3 && pointInPolygonRing(sx, sy, lake.poly as number[][])) {
+              chosen = { x: sx, y: sy };
+              break;
+            }
+          }
+          provSeaAnchor[p.id] = chosen;
+        }
       }
     }
     recordPerfSample('map', 'vectorCache.provSeaAnchor', performance.now() - seaAnchorStart);
@@ -1523,10 +1591,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
     selectedCountryId,
     selectedArmyIds,
     armyInspectorOpen,
+    fontScale,
     lowSpecMode,
     waveAnimationEnabled,
     showAgreementsOnMap,
     showArmedGroupsOverlay,
+    highlightedRelationsCountryId,
     boxSelect,
     vectorCache,
     countryRenderSummary,
@@ -1548,10 +1618,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
     selectedCountryId,
     selectedArmyIds,
     armyInspectorOpen,
+    fontScale,
     lowSpecMode,
     waveAnimationEnabled,
     showAgreementsOnMap,
     showArmedGroupsOverlay,
+    highlightedRelationsCountryId,
     boxSelect,
     vectorCache,
     countryRenderSummary,
@@ -1578,10 +1650,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
       selectedCountryId: selCountryId,
       selectedArmyIds: selArmies,
       armyInspectorOpen: inspectorOpen,
+      fontScale: curFontScale = 1.0,
       lowSpecMode: lowSpec,
       waveAnimationEnabled: curWaveEnabled,
       showAgreementsOnMap: curShowAgreements,
       showArmedGroupsOverlay: curShowArmedGroups,
+      highlightedRelationsCountryId: curHighlightedRelCountryId,
       boxSelect: curBox,
       vectorCache: vc,
       countryRenderSummary: summary,
@@ -1813,7 +1887,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
         if (isWaterMode && zoom >= 2.4) {
           if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
-            const rFont = Math.max(1.7, Math.min(3.8, 5.2 / scale));
+            const rFont = Math.max(1.7 * curFontScale, Math.min(3.8 * curFontScale, (5.2 * curFontScale) / scale));
             ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
@@ -2041,7 +2115,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
         if (isWaterClose || zoom >= 9.0) {
           if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
-            const rFont = Math.max(1.5, Math.min(3.5, 5.0 / scale));
+            const rFont = Math.max(1.5 * curFontScale, Math.min(3.5 * curFontScale, (5.0 * curFontScale) / scale));
             ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
@@ -2085,7 +2159,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.lineWidth = px(0.5);
         ctx.stroke(activePath);
         if (isWaterClose || zoom >= 9.0) {
-          const lFont = Math.max(1.7, Math.min(3.8, 5.4 / scale));
+          const lFont = Math.max(1.7 * curFontScale, Math.min(3.8 * curFontScale, (5.4 * curFontScale) / scale));
           ctx.font = `italic 600 ${lFont}px "Plus Jakarta Sans", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -2387,6 +2461,53 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
+    // 1f. Highlighted Country Relations Overlay ("Haritada Göster" inside Ülke Bilgileri)
+    if (curHighlightedRelCountryId && curState.countries[curHighlightedRelCountryId]) {
+      const relSummary = computeCountryRelationsSummary(curState, curHighlightedRelCountryId);
+      const allProvs = Object.values(curState.provinces);
+      const findCap = (cid: string) =>
+        allProvs.find((pr) => pr.owner === cid && pr.isCapital) || allProvs.find((pr) => pr.owner === cid);
+      const originCap = findCap(curHighlightedRelCountryId);
+      if (originCap && relSummary.mapArcs.length > 0) {
+        const arcColor: Record<string, string> = {
+          alliance: '#10b981',
+          vassal: '#a855f7',
+          war: '#ef4444',
+          trade: '#fbbf24',
+          agreement: '#38bdf8',
+        };
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const arc of relSummary.mapArcs) {
+          const destCap = findCap(arc.toCountryId);
+          if (!destCap) continue;
+          const dist = Math.hypot(destCap.cx - originCap.cx, destCap.cy - originCap.cy);
+          const mx = (originCap.cx + destCap.cx) / 2;
+          const my = (originCap.cy + destCap.cy) / 2 - Math.min(42, dist * 0.18);
+          const col = arcColor[arc.kind] || '#38bdf8';
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = px(arc.kind === 'war' ? 1.8 : 1.45);
+          ctx.setLineDash(arc.kind === 'war' ? [px(4), px(2.5)] : arc.kind === 'trade' ? [px(6), px(3)] : []);
+          ctx.beginPath();
+          ctx.moveTo(originCap.cx, originCap.cy);
+          ctx.quadraticCurveTo(mx, my, destCap.cx, destCap.cy);
+          ctx.stroke();
+
+          ctx.setLineDash([]);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(destCap.cx, destCap.cy, 2.8 / scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(originCap.cx, originCap.cy, 3.8 / scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // 2. Country Names (Always clear) + Pressed/Hovered/Editor Province Labels
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2423,16 +2544,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (!c) continue;
 
         const rawLabel = (c.customName || c.nameTR).toUpperCase();
-        const maxFontCap = modAnchor ? 6.8 : 11;
-        const baseSize = Math.max(1.8, Math.min(maxFontCap, effLabelW * (modAnchor ? 0.11 : 0.13)));
-        const maxWidthAllowed = Math.max(effLabelW * 0.8, effLabelR * 2.5);
+        const maxFontCap = (modAnchor ? 6.8 : 11) * curFontScale;
+        const baseSize = Math.max(1.8 * curFontScale, Math.min(maxFontCap, effLabelW * (modAnchor ? 0.11 : 0.13) * curFontScale));
+        const maxWidthAllowed = Math.max(effLabelW * 0.84, effLabelR * 2.55);
         ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
         const measured = ctx.measureText(rawLabel).width;
         const fontSize =
           measured > maxWidthAllowed && measured > 0
-            ? Math.max(1.5, baseSize * (maxWidthAllowed / measured))
+            ? Math.max(1.4, baseSize * (maxWidthAllowed / measured))
             : baseSize;
-        if (fontSize * scale < 4.8 && !edActive) continue;
+        if (fontSize * scale < 4.5 && !edActive) continue;
 
         ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
         const textW = ctx.measureText(rawLabel).width;
@@ -2478,8 +2599,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
       for (const dyn of summary.dynamicCountryAnchors) {
         if (dyn.x < vMinX || dyn.x > vMaxX || dyn.y < vMinY || dyn.y > vMaxY) continue;
         if (dyn.labelW * scale < 20) continue;
-        const baseSize = Math.max(1.6, Math.min(6.4, dyn.labelW * 0.105));
-        const maxWidthAllowed = Math.max(4, Math.min(dyn.labelW * 0.78, dyn.labelR * 2.4));
+        const baseSize = Math.max(1.6 * curFontScale, Math.min(6.4 * curFontScale, dyn.labelW * 0.105 * curFontScale));
+        const maxWidthAllowed = Math.max(4, Math.min(dyn.labelW * 0.8, dyn.labelR * 2.45));
         ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
         const measured = ctx.measureText(dyn.label).width;
         const fontSize =
@@ -2505,13 +2626,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (zoom < gl.minZoom || (gl.maxZoom && zoom > gl.maxZoom)) continue;
         if (gl.x < vMinX - 25 || gl.x > vMaxX + 25 || gl.y < vMinY - 25 || gl.y > vMaxY + 25) continue;
         const fSize =
-          gl.kind === 'ocean'
+          (gl.kind === 'ocean'
             ? Math.max(3.6, Math.min(9.5, 11.5 / scale))
             : gl.kind === 'sea'
             ? Math.max(2.4, Math.min(6.2, 8.2 / scale))
             : gl.kind === 'strait'
             ? Math.max(1.8, Math.min(4.2, 6.4 / scale))
-            : Math.max(2.0, Math.min(4.8, 7.0 / scale));
+            : Math.max(2.0, Math.min(4.8, 7.0 / scale))) * curFontScale;
 
         ctx.save();
         ctx.translate(gl.x, gl.y);
@@ -2587,7 +2708,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       // At deep interior zoom (10.5x+), show crisp province names inside visible provinces
       if (zoom >= 10.5) {
         let interiorRendered = 0;
-        const intFont = Math.max(0.75, Math.min(4.2, 8.8 / scale));
+        const intFont = Math.max(0.75 * curFontScale, Math.min(4.2 * curFontScale, (8.8 * curFontScale) / scale));
         ctx.font = `600 ${intFont}px "Plus Jakarta Sans", sans-serif`;
         for (const p of Object.values(curState.provinces)) {
           if (p.id === selId || p.id === hov?.id) continue;
@@ -2617,7 +2738,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
 
       for (const { prov, isSelected } of taggedProvs) {
-        const tagFont = Math.max(1.2, Math.min(8, 12.5 / scale));
+        const tagFont = Math.max(1.2 * curFontScale, Math.min(8 * curFontScale, (12.5 * curFontScale) / scale));
         ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
         const label = `${prov.isCapital ? '★ ' : ''}${prov.name}`;
         const textW = ctx.measureText(label).width;
@@ -2681,7 +2802,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
             (summary.changedOwnerIds.has(p.owner) && zoom >= 1.6))
         ) {
           const capLabel = ownerCountry?.capital || p.name;
-          const capFont = Math.max(2.2, Math.min(5.8, 9.0 / scale));
+          const capFont = Math.max(2.2 * curFontScale, Math.min(5.8 * curFontScale, (9.0 * curFontScale) / scale));
           ctx.font = `700 ${capFont}px "Plus Jakarta Sans", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
@@ -2732,7 +2853,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.stroke();
           if (zoom >= 2.2) {
             const damLabel = getProvinceDamName(p);
-            const dFont = Math.max(2.1, Math.min(4.8, 7.2 / scale));
+            const dFont = Math.max(2.1 * curFontScale, Math.min(4.8 * curFontScale, (7.2 * curFontScale) / scale));
             ctx.font = `600 ${dFont}px "Plus Jakarta Sans", sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'top';
@@ -2806,10 +2927,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
-    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges (Naval strictly offshore!), Siege Bars & Active Battle Clashes
-    const getUnitPoint = (unit: ArmyUnit | undefined, p: Province) => {
+    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges (Naval strictly on portAnchor water + fanned!), Siege Bars & Active Battle Clashes
+    const getSeaAnchorPoint = (p: Province) =>
+      p.portAnchor || vc.provSeaAnchor[p.id] || { x: p.cx, y: p.cy };
+
+    const getUnitPoint = (unit: ArmyUnit | undefined, p: Province, slotIdx = 0) => {
       if (unit && isNavalUnit(unit.unitType)) {
-        return vc.provSeaAnchor[p.id] || { x: p.cx, y: p.cy };
+        const base = getSeaAnchorPoint(p);
+        const rawOff = unit.mapOffset || computeNavalSlotOffset(slotIdx);
+        // Scale offset cleanly in screen space so fanned port ships stay adjacent without overlapping badges
+        const fanScale = 3.1 / scale;
+        return {
+          x: base.x + rawOff.dx * fanScale,
+          y: base.y + rawOff.dy * fanScale,
+        };
       }
       return { x: p.cx, y: p.cy };
     };
@@ -2831,8 +2962,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
           const fromP = curState.provinces[hops[i]];
           const toP = curState.provinces[hops[i + 1]];
           if (!fromP || !toP) continue;
-          const ptFrom = naval ? vc.provSeaAnchor[fromP.id] || { x: fromP.cx, y: fromP.cy } : { x: fromP.cx, y: fromP.cy };
-          const ptTo = naval ? vc.provSeaAnchor[toP.id] || { x: toP.cx, y: toP.cy } : { x: toP.cx, y: toP.cy };
+          const ptFrom = naval ? getSeaAnchorPoint(fromP) : { x: fromP.cx, y: fromP.cy };
+          const ptTo = naval ? getSeaAnchorPoint(toP) : { x: toP.cx, y: toP.cy };
           const isSeaLeg =
             naval ||
             (!fromP.neighbors.includes(toP.id) &&
@@ -2865,8 +2996,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
       cy: number,
       pid: number,
       isNavalBadge: boolean,
-      nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }>,
-      nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>
+      nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean; unitId?: string }>,
+      nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>,
+      specificUnitId?: string
     ) => {
       if (unitList.length === 0) return;
       const first = unitList[0];
@@ -2901,8 +3033,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const sumMan = unitList.reduce((s, x) => s + x.manpower, 0);
       const visibility = isPlayerUnit ? 'exact' : getArmyIntelVisibility(curState, curState.playerCountryId, first);
       const manpowerText = formatMaskedManpower(sumMan, visibility);
+      const badgeScale = Math.max(0.88, Math.min(1.18, curFontScale));
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${visibility === 'estimate' ? 7.0 / scale : 8.5 / scale}px "JetBrains Mono", monospace`;
+      ctx.font = `bold ${((visibility === 'estimate' ? 7.0 : 8.5) * badgeScale) / scale}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(manpowerText, cx + 4.5 / scale, cy);
@@ -2915,10 +3048,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
           hw: bw / 2 + 2 / scale,
           hh: bh / 2 + 2 / scale,
           isNaval: isNavalBadge,
+          unitId: specificUnitId,
         });
         if (isSelected) {
           const btnLabel = inspectorOpen ? 'Detayları Gizle' : 'Detayları Göster';
-          ctx.font = `600 ${7.4 / scale}px "Plus Jakarta Sans", system-ui, sans-serif`;
+          ctx.font = `600 ${(7.4 * badgeScale) / scale}px "Plus Jakarta Sans", system-ui, sans-serif`;
           const textW = ctx.measureText(btnLabel).width;
           const btnW = Math.max(54 / scale, textW + 9 / scale);
           const btnH = bh;
@@ -2949,17 +3083,21 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     };
 
-    const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean }> = [];
+    const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean; unitId?: string }> = [];
     const nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
     for (const [pid, list] of armiesByProv.entries()) {
       const p = curState.provinces[pid];
-      if (!p || p.cx < vMinX - 35 || p.cx > vMaxX + 35 || p.cy < vMinY - 35 || p.cy > vMaxY + 35) continue;
+      if (!p) continue;
+      const anchorCheck = getSeaAnchorPoint(p);
+      const inLandView = p.cx >= vMinX - 45 && p.cx <= vMaxX + 45 && p.cy >= vMinY - 45 && p.cy <= vMaxY + 45;
+      const inSeaView = anchorCheck.x >= vMinX - 45 && anchorCheck.x <= vMaxX + 45 && anchorCheck.y >= vMinY - 45 && anchorCheck.y <= vMaxY + 45;
+      if (!inLandView && !inSeaView) continue;
 
       const landList = list.filter((a) => !isNavalUnit(a.unitType));
       const navalList = list.filter((a) => isNavalUnit(a.unitType));
       const bat = activeBattleByProv.get(pid);
 
-      if (landList.length > 0) {
+      if (landList.length > 0 && inLandView) {
         if (bat) {
           const atkUnits = landList.filter(
             (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
@@ -2987,9 +3125,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
       }
 
-      if (navalList.length > 0) {
-        const seaPt = getUnitPoint(navalList[0], p);
+      if (navalList.length > 0 && inSeaView) {
         if (bat) {
+          const seaPt = getSeaAnchorPoint(p);
           const atkSea = navalList.filter(
             (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
           );
@@ -3000,7 +3138,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
           drawArmyBadge(atkSea, seaPt.x - offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
           drawArmyBadge(defSea, seaPt.x + offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
         } else {
-          drawArmyBadge(navalList, seaPt.x, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+          // Render every naval unit visibly on open water with deterministic fan offset around portAnchor
+          const sortedNav = [...navalList].sort((a, b) => a.id.localeCompare(b.id));
+          sortedNav.forEach((navUnit, idx) => {
+            const pt = getUnitPoint(navUnit, p, idx);
+            drawArmyBadge([navUnit], pt.x, pt.y, pid, true, nextArmyBoxes, nextDetailBoxes, navUnit.id);
+          });
         }
       }
     }
@@ -3171,6 +3314,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     mapMode,
     showAgreementsOnMap,
     showArmedGroupsOverlay,
+    highlightedRelationsCountryId,
     selectedProvinceId,
     selectedCountryId,
     selectedArmyIds,
@@ -3509,7 +3653,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
           const p = state.provinces[a.provinceId];
           if (!p) return false;
           const anchor = isNavalUnit(a.unitType)
-            ? vectorCache.provSeaAnchor[p.id] || { x: p.cx, y: p.cy }
+            ? p.portAnchor || vectorCache.provSeaAnchor[p.id] || { x: p.cx, y: p.cy }
             : { x: p.cx, y: p.cy };
           return anchor.x >= minX && anchor.x <= maxX && anchor.y >= minY && anchor.y <= maxY;
         })
@@ -3533,8 +3677,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
         return;
       }
 
-      if (airStrikeTargetMode && p && p.owner !== state.playerCountryId) {
-        onAirStrikeOrder?.(p.id);
+      if (airStrikeTargetMode && p) {
+        const strikeCheck = canAirStrikeProvince(state, state.playerCountryId, p.id, selectedArmyIds[0]);
+        if (strikeCheck.ok || p.owner !== state.playerCountryId) {
+          onAirStrikeOrder?.(p.id);
+        }
         return;
       }
 
@@ -3552,14 +3699,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
         (b) => Math.abs(wx - b.x) <= b.hw && Math.abs(wy - b.y) <= b.hh
       );
       if (hitArmyBox && e.shiftKey) {
-        const myArmiesHere = Object.values(state.armies)
-          .filter(
-            (a) =>
-              a.provinceId === hitArmyBox.provId &&
-              a.ownerId === state.playerCountryId &&
-              (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
-          )
-          .map((a) => a.id);
+        const myArmiesHere = hitArmyBox.unitId
+          ? [hitArmyBox.unitId]
+          : Object.values(state.armies)
+              .filter(
+                (a) =>
+                  a.provinceId === hitArmyBox.provId &&
+                  a.ownerId === state.playerCountryId &&
+                  (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
+              )
+              .map((a) => a.id);
         if (myArmiesHere.length > 0) {
           const merged = new Set(selectedArmyIds);
           for (const id of myArmiesHere) {
@@ -3574,12 +3723,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
       // If Peace Map Pick Mode is active, clicking an enemy province toggles it in annex list!
       if (peaceMapPickMode && p && peacePickEnemyIds?.includes(p.owner)) {
         onTogglePeaceProvince?.(p.id);
-        return;
-      }
-
-      // If Air Strike Target Mode is active, clicking a province launches air strike!
-      if (airStrikeTargetMode && p) {
-        onAirStrikeOrder?.(p.id);
         return;
       }
 
@@ -3616,14 +3759,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       // Check direct click on an own army/fleet badge -> select & arm immediate click-to-march!
       if (hitArmyBox) {
-        const myArmiesHere = Object.values(state.armies)
-          .filter(
-            (a) =>
-              a.provinceId === hitArmyBox.provId &&
-              a.ownerId === state.playerCountryId &&
-              (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
-          )
-          .map((a) => a.id);
+        const myArmiesHere = hitArmyBox.unitId
+          ? [hitArmyBox.unitId]
+          : Object.values(state.armies)
+              .filter(
+                (a) =>
+                  a.provinceId === hitArmyBox.provId &&
+                  a.ownerId === state.playerCountryId &&
+                  (hitArmyBox.isNaval === undefined || isNavalUnit(a.unitType) === hitArmyBox.isNaval)
+              )
+              .map((a) => a.id);
         if (myArmiesHere.length > 0) {
           onSelectArmies(myArmiesHere, true);
           if (camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) {
@@ -3757,8 +3902,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
           return;
         }
 
-        if (airStrikeTargetMode && p && p.owner !== state.playerCountryId) {
-          onAirStrikeOrder?.(p.id);
+        if (airStrikeTargetMode && p) {
+          const strikeCheck = canAirStrikeProvince(state, state.playerCountryId, p.id, selectedArmyIds[0]);
+          if (strikeCheck.ok || p.owner !== state.playerCountryId) {
+            onAirStrikeOrder?.(p.id);
+          }
           dragRef.current.active = false;
           pinchDistRef.current = null;
           return;
@@ -3898,7 +4046,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
       />
 
       {/* Quick Zoom / Capital Controls + Active Warscore + LOD Indicator */}
-      <div className="absolute bottom-14 right-4 flex flex-col items-end gap-1 z-20">
+      <div
+        className={`absolute bottom-14 ${
+          rightPanelOpen ? 'right-4 sm:right-[344px]' : 'right-4'
+        } flex flex-col items-end gap-1 z-20 transition-all duration-150`}
+      >
         {(() => {
           const activePlayerWars = Object.values(state.wars).filter(
             (w) => w.attackers.includes(state.playerCountryId) || w.defenders.includes(state.playerCountryId)

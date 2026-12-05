@@ -45,7 +45,7 @@ const PHASE_TR: Record<ActiveBattle['phase'], string> = {
 function renderUnitGlyph(unitType: UnitType, className: string) {
   if (isNavalUnit(unitType)) return <Anchor className={className} />;
   if (isAirUnit(unitType) || unitType === 'paratrooper') return <Plane className={className} />;
-  if (unitType === 'armor' || unitType === 'artillery') return <Swords className={className} />;
+  if (unitType === 'armor' || unitType === 'mechanized' || unitType === 'artillery') return <Swords className={className} />;
   return <Shield className={className} />;
 }
 

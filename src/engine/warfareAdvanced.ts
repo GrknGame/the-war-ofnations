@@ -299,9 +299,9 @@ export function getCountryWeaponDesignBonus(country: GameState['countries'][stri
   const designs = getUnlockedWeaponSystemsForCountry(country);
   if (!designs || designs.length === 0) return 1.0;
   let cat: WeaponCategory = 'rifle';
-  if (unitType === 'armor' || unitType === 'artillery') cat = 'tank';
-  else if (unitType === 'air' || unitType === 'bomber' || unitType === 'uav') cat = 'fighter';
-  else if (unitType === 'navy' || unitType === 'carrier') cat = 'warship';
+  if (unitType === 'armor' || unitType === 'artillery' || unitType === 'mechanized') cat = 'tank';
+  else if (unitType === 'air' || unitType === 'bomber' || unitType === 'uav' || unitType === 'helicopter') cat = 'fighter';
+  else if (unitType === 'navy' || unitType === 'carrier' || unitType === 'submarine') cat = 'warship';
 
   const best = designs.filter((d) => d.category === cat).sort((a, b) => b.powerBonusPct - a.powerBonusPct)[0];
   if (!best) return 1.0;
