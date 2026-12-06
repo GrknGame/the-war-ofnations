@@ -9,6 +9,9 @@ import { initializeArmedGroups } from '../engine/armedGroups';
 import { normalizeLegacySavesPopulation } from '../data/provincePopulation';
 import { ensurePortAnchorsOnState, relocateStrandedNavalUnits } from '../engine/navalAnchors';
 import { auditInvalidAgreementsOnSaveLoad } from '../engine/internationalTrade';
+import { getCurrencySpecForMeta } from '../data/currencyData';
+import { ensureCentralBankState } from '../engine/centralBank';
+import { Language } from '../types/game';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
 const SETTINGS_KEY = 'twon_settings_v1';
@@ -70,6 +73,17 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
   if (!Array.isArray(rawState.agreementProposals)) rawState.agreementProposals = [];
   if (!Array.isArray(rawState.agreementHistory)) rawState.agreementHistory = [];
   if (!Array.isArray(rawState.incomingArmsOffers)) rawState.incomingArmsOffers = [];
+  if (!Array.isArray(rawState.constructionQueue)) rawState.constructionQueue = [];
+  if (!Array.isArray(rawState.aidShipments)) rawState.aidShipments = [];
+  if (!rawState.humanitarianPoints) rawState.humanitarianPoints = {};
+  if (!rawState.intelFog) rawState.intelFog = {};
+  if (!Array.isArray(rawState.delayedEventEffects)) rawState.delayedEventEffects = [];
+  if (!Array.isArray(rawState.decisionHistory)) rawState.decisionHistory = [];
+  if (!Array.isArray(rawState.queuedDecisionEventIds)) rawState.queuedDecisionEventIds = [];
+  if (typeof rawState.globalGoldPriceUsd !== 'number') rawState.globalGoldPriceUsd = 2650;
+  if (!Array.isArray(rawState.goldPriceHistory) || rawState.goldPriceHistory.length === 0) {
+    rawState.goldPriceHistory = [rawState.globalGoldPriceUsd];
+  }
 
   for (const c of Object.values(rawState.countries || {})) {
     if (!c.peopleId) {
@@ -77,6 +91,18 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
         ? getPeopleById(c.civilizationId)
         : getDefaultPeopleForCountry(c.id, c.region, c.civilizationId);
       c.peopleId = fallback.id;
+    }
+    const spec = getCurrencySpecForMeta(c.iso3 || c.id, c.currencyCode, c.currencyName, c.usdRate);
+    c.currencyCode = spec.code;
+    c.currencyName = spec.nameTR;
+    if (!c.baseUsdRate || Math.abs(c.baseUsdRate - spec.usdRate) > spec.usdRate * 0.25) {
+      c.baseUsdRate = spec.usdRate;
+    }
+    if (!c.usdRate || (c.id === 'TUR' && c.usdRate < 40)) {
+      c.usdRate = spec.usdRate;
+    }
+    if (!Array.isArray(c.economy.fxHistory) || c.economy.fxHistory.length === 0) {
+      c.economy.fxHistory = [c.usdRate];
     }
     if (c.economy.militaryFuelPriority === undefined) {
       c.economy.militaryFuelPriority = false;
@@ -89,6 +115,7 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
     if (c.economy.industrialChains) {
       c.economy.industrialChains.fuel = unifiedOil;
     }
+    ensureCentralBankState(rawState, c);
   }
   for (const a of Object.values(rawState.armies || {})) {
     if (a.fuelLevel === undefined) a.fuelLevel = 100;
@@ -126,16 +153,39 @@ export function saveUserProfile(p: UserProfile) {
   } catch {}
 }
 
+export function detectBrowserLanguage(): Language {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.language) {
+      const code = navigator.language.toLowerCase().slice(0, 2);
+      if (code === 'en' || code === 'fr' || code === 'ja' || code === 'tr') return code;
+    }
+  } catch {}
+  return 'tr';
+}
+
+export function getDefaultPortraitStyle(): GameSettings['portraitStyle'] {
+  try {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) return 'simple';
+  } catch {}
+  return 'realistic';
+}
+
 export function loadGameSettings(): GameSettings {
   const defaultWave = getDefaultWaveAnimationEnabled();
+  const defaultLang = detectBrowserLanguage();
+  const defaultPortrait = getDefaultPortraitStyle();
   const clampFontScale = (v: unknown) =>
     typeof v === 'number' && !Number.isNaN(v) ? Math.max(0.85, Math.min(1.25, Number(v.toFixed(2)))) : 1.0;
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
+      const validLang: Language =
+        parsed.language === 'tr' || parsed.language === 'en' || parsed.language === 'fr' || parsed.language === 'ja'
+          ? parsed.language
+          : defaultLang;
       return {
-        language: parsed.language || 'tr',
+        language: validLang,
         volume: typeof parsed.volume === 'number' ? parsed.volume : 55,
         muted: Boolean(parsed.muted),
         sensitivity: typeof parsed.sensitivity === 'number' ? parsed.sensitivity : 1.0,
@@ -145,11 +195,15 @@ export function loadGameSettings(): GameSettings {
           typeof parsed.waveAnimationEnabled === 'boolean' ? parsed.waveAnimationEnabled : defaultWave,
         armedGroupActivity: parsed.armedGroupActivity || 'normal',
         fontScale: clampFontScale(parsed.fontScale),
+        armyDisplayMode: parsed.armyDisplayMode || 'detailed',
+        armySymbolStyle: parsed.armySymbolStyle || 'nato',
+        portraitStyle: parsed.portraitStyle || defaultPortrait,
+        eventFrequency: parsed.eventFrequency || 'normal',
       };
     }
   } catch {}
   return {
-    language: 'tr',
+    language: defaultLang,
     volume: 55,
     muted: false,
     sensitivity: 1.0,
@@ -158,6 +212,10 @@ export function loadGameSettings(): GameSettings {
     waveAnimationEnabled: defaultWave,
     armedGroupActivity: 'normal',
     fontScale: 1.0,
+    armyDisplayMode: 'detailed',
+    armySymbolStyle: 'nato',
+    portraitStyle: defaultPortrait,
+    eventFrequency: 'normal',
   };
 }
 

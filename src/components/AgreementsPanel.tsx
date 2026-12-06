@@ -20,7 +20,6 @@ import {
 } from '../types/game';
 import {
   AGREEMENT_TYPE_LABELS,
-  convertUsdToCountryTreasury,
   counterAgreementProposal,
   getCountryCommodityTradeCapacity,
   proposeNewAgreement,
@@ -29,11 +28,14 @@ import {
 } from '../engine/internationalTrade';
 import { cancelTradeContract } from '../engine/economy';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
+import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
+import { getCountryNameIntl } from '../i18n/translations';
 
 type SubTabId = 'new' | 'active' | 'proposals' | 'history';
 
 interface AgreementsPanelProps {
   state: GameState;
+  lang?: 'tr' | 'en' | 'fr' | 'ja';
   showAgreementsOnMap?: boolean;
   onToggleShowOnMap?: () => void;
   onClose: () => void;
@@ -65,6 +67,7 @@ const BASINS: Array<{ id: RiverBasinId; labelTR: string }> = [
 
 export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   state,
+  lang = 'tr',
   showAgreementsOnMap = false,
   onToggleShowOnMap,
   onClose,
@@ -97,6 +100,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const [riverBasin, setRiverBasin] = useState<RiverBasinId>('firat');
   const [waterQuotaPct, setWaterQuotaPct] = useState<number>(45);
   const [selectedStrait, setSelectedStrait] = useState<StrategicStraitId>('istanbul_canakkale');
+  const [settlementCurrency, setSettlementCurrency] = useState<'USD' | 'EUR' | 'SELLER' | 'BUYER'>('USD');
 
   // Counter-offer state for incoming proposals
   const [counterId, setCounterId] = useState<string | null>(null);
@@ -110,8 +114,6 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const partnerRel = selectedPartner ? playerC.relations[selectedPartner.id] : undefined;
   const estUnitUsd = resource === 'oil' ? state.globalOilPrice || 78 : resource === 'food' ? state.globalFoodPrice || 28 : 50;
   const estUsdTotal = amountPerMonth * estUnitUsd;
-  const estPlayerCost = convertUsdToCountryTreasury(estUsdTotal, playerC);
-  const estPartnerValue = selectedPartner ? convertUsdToCountryTreasury(estUsdTotal, selectedPartner) : estUsdTotal;
 
   const isResourceAgreement = agType === 'trade_import' || agType === 'trade_export' || agType === 'energy';
   const tradeExporterId = agType === 'trade_export' ? playerC.id : partnerId;
@@ -353,6 +355,24 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                         </select>
                       </div>
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                      <div>
+                        <label className="text-[11px] text-slate-400 block mb-1">Anlaşma Ödeme Birimi</label>
+                        <select
+                          value={settlementCurrency}
+                          onChange={(e) => setSettlementCurrency(e.target.value as 'USD' | 'EUR' | 'SELLER' | 'BUYER')}
+                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                        >
+                          <option value="USD">USD (Amerikan Doları)</option>
+                          <option value="EUR">EUR (Euro)</option>
+                          <option value="SELLER">Satıcının Para Birimi</option>
+                          <option value="BUYER">Alıcının Para Birimi</option>
+                        </select>
+                      </div>
+                      <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono-num text-amber-300 truncate">
+                        {formatDualCurrencyPreview(estUsdTotal, playerC, lang)}
+                      </div>
+                    </div>
                     {selectedResCapacity && selectedResCapacity.availableSurplus > 0 && (
                       <div className="text-[10px] font-mono-num text-emerald-300/90">
                         İhracatçı Üretim: {selectedResCapacity.monthlyProd} · İç Tüketim: {selectedResCapacity.monthlyCons} · Kalan İhraç Fazlası: {selectedResCapacity.availableSurplus} br/ay
@@ -519,6 +539,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                         riverBasinId: riverBasin,
                         waterQuotaPct,
                         straitIds: [selectedStrait],
+                        settlementCurrency,
                       });
                       if (res.ok) setSubTab('active');
                       return res.msg;
@@ -538,47 +559,50 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 {selectedPartner && (
                   <div className="space-y-2 text-[11px]">
                     <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Ülke</span>
-                        <span className="font-semibold text-slate-100">{selectedPartner.nameTR}</span>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-400 shrink-0">Ülke</span>
+                          <span className="font-semibold text-slate-100 truncate">{getCountryNameIntl(selectedPartner, lang)}</span>
+                        </div>
+                        <div className="flex justify-between font-mono-num">
+                          <span className="text-slate-400">Diplomatik İlişki</span>
+                          <span className={(partnerRel?.score ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                            {Math.round(partnerRel?.score ?? 0)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Durum</span>
+                          <span className="text-slate-200">
+                            {partnerRel?.atWar
+                              ? 'Savaşta (Engelli)'
+                              : partnerRel?.embargo
+                              ? 'Ambargolu (Engelli)'
+                              : (partnerRel?.allianceUntilDay || 0) > state.day
+                              ? 'Müttefik'
+                              : 'Diplomatik Temas Açık'}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex justify-between font-mono-num">
-                        <span className="text-slate-400">Diplomatik İlişki</span>
-                        <span className={(partnerRel?.score ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                          {Math.round(partnerRel?.score ?? 0)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Durum</span>
-                        <span className="text-slate-200">
-                          {partnerRel?.atWar
-                            ? 'Savaşta (Engelli)'
-                            : partnerRel?.embargo
-                            ? 'Ambargolu (Engelli)'
-                            : (partnerRel?.allianceUntilDay || 0) > state.day
-                            ? 'Müttefik'
-                            : 'Diplomatik Temas Açık'}
-                        </span>
-                      </div>
-                    </div>
 
-                    {(agType === 'trade_import' || agType === 'trade_export' || agType === 'energy') && (
-                      <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1 font-mono-num">
-                        <div className="text-[10px] text-slate-400 font-sans">Aylık Kur Dönüşümü</div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">USD Baz Tutar</span>
-                          <span className="text-amber-300">${estUsdTotal.toLocaleString('tr-TR')}</span>
+                      {(agType === 'trade_import' || agType === 'trade_export' || agType === 'energy') && (
+                        <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1 font-mono-num">
+                          <div className="text-[10px] text-slate-400 font-sans">Aylık Kur Dönüşümü ({settlementCurrency})</div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">USD Baz Tutar</span>
+                            <span className="text-amber-300">${estUsdTotal.toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Bütçe Karşılığı ({playerC.currencyCode})</span>
+                            <span className="text-slate-100">{formatCurrencyAmount(estUsdTotal, playerC, { lang })}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Karşı Taraf ({selectedPartner.currencyCode})</span>
+                            <span className="text-slate-300">{formatCurrencyAmount(estUsdTotal, selectedPartner, { lang })}</span>
+                          </div>
+                          <div className="pt-1 border-t border-slate-800 text-[10px] text-emerald-300 truncate">
+                            {formatDualCurrencyPreview(estUsdTotal, playerC, lang)}
+                          </div>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Bütçe Karşılığı ({playerC.currencyCode})</span>
-                          <span className="text-slate-100">{estPlayerCost.toLocaleString('tr-TR')} {playerC.currencyCode}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Karşı Taraf ({selectedPartner.currencyCode})</span>
-                          <span className="text-slate-300">{estPartnerValue.toLocaleString('tr-TR')} {selectedPartner.currencyCode}</span>
-                        </div>
-                      </div>
-                    )}
+                      )}
 
                     <div className="p-2.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-400 leading-relaxed">
                       Not: Savaş ilanı veya ekonomik ambargo durumunda ilgili ülkeyle yürürlükteki tüm anlaşmalar otomatik feshedilip Geçmiş sekmesine aktarılır.

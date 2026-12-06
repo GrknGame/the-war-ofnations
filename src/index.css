@@ -3,8 +3,8 @@
 
 @layer base {
   :root {
-    --font-display: 'Cinzel', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-display: 'Cinzel', 'Noto Sans JP', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans JP', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
     --twon-font-scale: 1;
     font-size: calc(16px * var(--twon-font-scale, 1));

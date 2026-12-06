@@ -705,6 +705,8 @@ export function getCurrencyMultiplier(country: Country, currency: SettlementCurr
       return { rateMod: Math.min(1.45, Math.max(0.72, fxRatio)), labelTR: `Yerel Para (${country.currencyCode})` };
     case 'CLEARING':
       return { rateMod: 0.92, labelTR: 'İkili Kliring Hesabı' };
+    default:
+      return { rateMod: 1.0, labelTR: 'İkili Para Mutabakatı' };
   }
 }
 
@@ -1527,9 +1529,10 @@ export function managePaymentAndFx(
     return { ok: true, msg: `${amt.toLocaleString('tr-TR')} $ ticari borç kapatıldı (+5 Ticaret Güvenilirliği).` };
   }
   // fx_intervention
-  if (tp.fxReservesUsd < 4000) return { ok: false, msg: 'Müdahale için en az 4.000 $ döviz rezervi gerekiyor.' };
-  tp.fxReservesUsd -= 4000;
-  c.usdRate = Math.max(c.baseUsdRate * 0.85, Number((c.usdRate * 0.94).toFixed(2)));
+  if (tp.fxReservesUsd < 2000) return { ok: false, msg: 'Müdahale için en az 2.000 $ döviz rezervi gerekiyor.' };
+  const spend = Math.min(tp.fxReservesUsd, 4000);
+  tp.fxReservesUsd -= spend;
+  c.usdRate = Math.max(c.baseUsdRate * 0.45, Number((c.usdRate * 0.95).toFixed(3)));
   return { ok: true, msg: `Merkez döviz rezervi müdahalesi ile kur baskısı düşürüldü (1 USD = ${c.usdRate} ${c.currencyCode}).` };
 }
 
@@ -1770,12 +1773,12 @@ export function processWorldMarketAndTradeMonthly(state: GameState): NewsItem[] 
 
 // ── PACK A: CENTRALIZED ANLAŞMALAR (TREATY & TRADE AGREEMENTS) SYSTEM ────────
 
-export function convertUsdToCountryTreasury(usdAmount: number, country: Country): number {
-  return Math.round(usdAmount * Math.max(0.25, country.usdRate) * 0.25);
+export function convertUsdToCountryTreasury(usdAmount: number, _country?: Country): number {
+  return Math.round(usdAmount);
 }
 
 export function convertCurrencyBetweenCountries(amount: number, fromCountry: Country, toCountry: Country): number {
-  return Math.round(amount * (Math.max(0.1, toCountry.usdRate) / Math.max(0.1, fromCountry.usdRate)));
+  return Number((amount * (Math.max(0.01, toCountry.usdRate) / Math.max(0.01, fromCountry.usdRate))).toFixed(2));
 }
 
 function getAgreementResourcePriceUsd(state: GameState, resource: Exclude<ResourceType, 'industry'>): number {
@@ -1887,6 +1890,7 @@ export function proposeNewAgreement(
     barterTakeResource?: Exclude<ResourceType, 'industry'>;
     barterTakeAmount?: number;
     pricePerUnitUsd?: number;
+    settlementCurrency?: 'USD' | 'EUR' | 'SELLER' | 'BUYER';
     pricingMode?: 'fixed' | 'floating';
     durationYears: number;
     riverBasinId?: RiverBasinId;
@@ -1988,6 +1992,15 @@ export function proposeNewAgreement(
     barterTakeResource: payload.barterTakeResource,
     barterTakeAmount: payload.barterTakeAmount ? Math.max(5, Math.round(payload.barterTakeAmount)) : qty,
     pricePerUnitUsd: unitUsd,
+    settlementCurrency: payload.settlementCurrency || 'USD',
+    settlementCode:
+      payload.settlementCurrency === 'EUR'
+        ? 'EUR'
+        : payload.settlementCurrency === 'SELLER'
+        ? (payload.type === 'trade_import' ? partner.currencyCode : actor.currencyCode)
+        : payload.settlementCurrency === 'BUYER'
+        ? (payload.type === 'trade_import' ? actor.currencyCode : partner.currencyCode)
+        : 'USD',
     pricingMode: payload.pricingMode || 'fixed',
     durationYears: years,
     durationMonths: totalMonths,
@@ -2366,8 +2379,33 @@ export function processAgreementsMonthly(state: GameState): NewsItem[] {
 
           const unitUsd = ag.pricingMode === 'floating' ? getAgreementResourcePriceUsd(state, resKey) : (ag.pricePerUnitUsd || getAgreementResourcePriceUsd(state, resKey));
           const usdTotal = delivered * unitUsd;
-          const buyerCost = convertUsdToCountryTreasury(usdTotal, buyer);
-          const sellerGain = convertUsdToCountryTreasury(usdTotal, seller);
+          // Settlement currency FX impact: hard-currency (USD/EUR) shifts FX reserves; local currency spares buyer's USD reserves
+          const settleCur = ag.settlementCurrency || 'USD';
+          let buyerCostUsd = usdTotal;
+          let sellerGainUsd = usdTotal;
+          if (settleCur === 'SELLER') {
+            // Seller invoices in own currency -> if seller's currency depreciated vs base, buyer pays slightly less in USD terms; seller saves FX swap fee
+            const sellerRatio = Math.max(0.75, Math.min(1.25, (seller.baseUsdRate || 1) / Math.max(0.01, seller.usdRate || 1)));
+            buyerCostUsd = Math.round(usdTotal * (0.85 + 0.15 * sellerRatio));
+            sellerGainUsd = Math.round(usdTotal * 1.02);
+          } else if (settleCur === 'BUYER') {
+            // Buyer pays in own currency -> spares buyer FX reserves, seller accepts small FX conversion discount
+            const buyerRatio = Math.max(0.75, Math.min(1.25, (buyer.baseUsdRate || 1) / Math.max(0.01, buyer.usdRate || 1)));
+            buyerCostUsd = Math.round(usdTotal * 0.98);
+            sellerGainUsd = Math.round(usdTotal * (0.85 + 0.15 * buyerRatio));
+          } else {
+            // USD / EUR hard-currency settlement transfers central bank FX reserves
+            if (seller.economy.centralBank) {
+              seller.economy.centralBank.fxReservesUsd = Math.round((seller.economy.centralBank.fxReservesUsd || 0) + usdTotal * 0.35);
+            }
+            if (buyer.economy.centralBank) {
+              buyer.economy.centralBank.fxReservesUsd = Math.max(0, Math.round((buyer.economy.centralBank.fxReservesUsd || 0) - usdTotal * 0.2));
+            }
+            if (seller.economy.tradeProfile) seller.economy.tradeProfile.fxReservesUsd += Math.round(usdTotal * 0.35);
+            if (buyer.economy.tradeProfile) buyer.economy.tradeProfile.fxReservesUsd = Math.max(0, buyer.economy.tradeProfile.fxReservesUsd - Math.round(usdTotal * 0.2));
+          }
+          const buyerCost = convertUsdToCountryTreasury(buyerCostUsd, buyer);
+          const sellerGain = convertUsdToCountryTreasury(sellerGainUsd, seller);
 
           buyer.economy.treasury = Math.max(0, buyer.economy.treasury - buyerCost);
           seller.economy.treasury += sellerGain;

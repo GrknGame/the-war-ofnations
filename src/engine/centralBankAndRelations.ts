@@ -108,7 +108,10 @@ export function computeCreditRatingSummary(state: GameState, countryId: string):
   score = Math.max(5, Math.min(99, Math.round(score)));
 
   let grade: CreditRatingSummary['grade'] = 'BBB';
-  if (score >= 90) grade = 'AAA';
+  if (c.economy.centralBank?.inDefault) {
+    grade = 'D';
+    score = Math.min(score, 15);
+  } else if (score >= 90) grade = 'AAA';
   else if (score >= 82) grade = 'AA';
   else if (score >= 73) grade = 'A';
   else if (score >= 62) grade = 'BBB';
@@ -118,18 +121,23 @@ export function computeCreditRatingSummary(state: GameState, countryId: string):
   else grade = 'D';
 
   const outlookTR: CreditRatingSummary['outlookTR'] =
-    budget.net > 0 && c.economy.inflation < 15 && activeWars === 0
+    c.economy.centralBank?.inDefault
+      ? 'Negatif'
+      : budget.net > 0 && c.economy.inflation < 15 && activeWars === 0
       ? 'Pozitif'
       : c.economy.treasury < 0 || c.economy.inflation > 35 || activeWars > 0
       ? 'Negatif'
       : 'Durağan';
 
-  const borrowingLimit = Math.round(annualIncome * (score >= 73 ? 2.2 : score >= 50 ? 1.5 : 0.9));
+  const borrowingLimit = c.economy.centralBank?.inDefault
+    ? 0
+    : Math.round(annualIncome * (score >= 73 ? 2.2 : score >= 50 ? 1.5 : 0.9));
   const remainingBorrowRoom = Math.max(0, borrowingLimit - Math.round(c.economy.debt));
   const goldReserveUnits = Math.round(c.economy.resources.gold || 0);
-  const goldReserveUsd = Math.round(goldReserveUnits * 980);
-  const fxReservesUsd = Math.round(c.tradeProfile?.fxReservesUsd || 0);
-  const monthlyExpenseUsd = Math.max(800, (budget.expense / Math.max(0.2, c.usdRate || 1)));
+  const goldSpotUsd = state.globalGoldPriceUsd || 980;
+  const goldReserveUsd = Math.round(goldReserveUnits * goldSpotUsd);
+  const fxReservesUsd = Math.round(c.economy.tradeProfile?.fxReservesUsd || 0);
+  const monthlyExpenseUsd = Math.max(800, budget.expense);
   const totalReserveCoverageMonths = Number(
     ((goldReserveUsd + fxReservesUsd) / monthlyExpenseUsd).toFixed(1)
   );
@@ -342,7 +350,7 @@ export function computeCountryRelationsSummary(
   }
 
   // Check if any arms offers / weapons contracts tie them
-  for (const offer of state.armsOffers || []) {
+  for (const offer of state.incomingArmsOffers || []) {
     if (offer.sellerCountryId !== countryId && offer.buyerCountryId !== countryId) continue;
     const otherId = offer.sellerCountryId === countryId ? offer.buyerCountryId : offer.sellerCountryId;
     const other = state.countries[otherId];
@@ -378,7 +386,7 @@ export function computeCountryRelationsSummary(
     if (col.memberIds.includes(countryId)) {
       intlMemberships.push({
         labelTR: col.name,
-        badgeTR: col.leaderId === countryId ? 'Koalisyon Lideri' : 'Üye',
+        badgeTR: col.leaderCountryId === countryId ? 'Koalisyon Lideri' : 'Üye',
       });
     }
   }

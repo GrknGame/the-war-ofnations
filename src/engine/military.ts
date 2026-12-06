@@ -17,6 +17,8 @@ import { getCountryModifiers, recomputeGlobalRanks } from './state';
 import { getLawModifiers } from './governance';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getProvinceLogisticsBonus } from './industrialEconomy';
+import { handleBombingOnProvinceConstructions } from './construction';
+import { formatCurrencyAmount } from './currency';
 import {
   awardBattleExperience,
   getArmyVeteranMultiplier,
@@ -501,9 +503,9 @@ export function buyEmergencyOil(
   const c = state.countries[countryId];
   if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
   const costUsd = Math.round((amount / EMERGENCY_OIL_PACK_AMOUNT) * EMERGENCY_OIL_PACK_COST_USD * (state.globalOilPrice / 78));
-  const costTreasury = Math.max(400, Math.round(costUsd * Math.max(0.25, c.usdRate * 0.25)));
+  const costTreasury = Math.max(80, Math.round(costUsd));
   if (c.economy.treasury < costTreasury) {
-    return { ok: false, msg: `Acil petrol alımı için ${costTreasury.toLocaleString('tr-TR')} ${c.currencyCode} gerekli.` };
+    return { ok: false, msg: `Acil petrol alımı için ${formatCurrencyAmount(costTreasury, c)} gerekli.` };
   }
   c.economy.treasury -= costTreasury;
   c.economy.resources.oil = Math.round((c.economy.resources.oil || 0) + amount);
@@ -517,7 +519,7 @@ export function buyEmergencyOil(
   }
   return {
     ok: true,
-    msg: `Acil spot alım: +${amount} Petrol (${costTreasury.toLocaleString('tr-TR')} ${c.currencyCode}). Yakıtlı birlikler yeniden göreve hazır.`,
+    msg: `Acil spot alım: +${amount} Petrol (${formatCurrencyAmount(costTreasury, c)}). Yakıtlı birlikler yeniden göreve hazır.`,
   };
 }
 
@@ -709,8 +711,17 @@ export function recruitUnit(
       return { ok: false, msg: 'Hava kuvveti kurmak için ilde Hava Üssü inşa edin veya Başkenti seçin.' };
     }
   }
-  if (c.economy.treasury < spec.cost) {
-    return { ok: false, msg: `Yetersiz hazine (${spec.cost.toLocaleString()} ${c.currencyCode} gerekli).` };
+  const barracksLvl = p.buildings?.barracks || 0;
+  const armsLvl = p.buildings?.arms_factory || 0;
+  const branchDiscount = isNavalUnit(unitType)
+    ? Math.min(0.24, (p.buildings?.port || 0) * 0.1)
+    : isAirUnit(unitType)
+      ? Math.min(0.22, (p.buildings?.airbase || 0) * 0.09)
+      : Math.min(0.25, barracksLvl * 0.08 + armsLvl * 0.06);
+  const unitCost = Math.max(300, Math.round(spec.cost * (1 - branchDiscount)));
+
+  if (c.economy.treasury < unitCost) {
+    return { ok: false, msg: `Yetersiz hazine (${formatCurrencyAmount(unitCost, c)} gerekli).` };
   }
   // TRL 8-9 / Historical Tech & Production readiness gating for 1914 Armor & 2026 UCAV / Helicopter
   if ((unitType === 'armor' || unitType === 'mechanized') && state.scenarioId === '1914') {
@@ -748,8 +759,8 @@ export function recruitUnit(
     };
   }
 
-  c.economy.treasury -= spec.cost;
-  const effectiveMorale = Math.max(45, Math.min(100, 85 + lawMod.militaryMoraleDelta));
+  c.economy.treasury -= unitCost;
+  const effectiveMorale = Math.max(45, Math.min(100, 85 + lawMod.militaryMoraleDelta + barracksLvl * 3));
   const generals = Object.values(state.characters).filter(
     (ch) => ch.countryId === countryId && ch.isAlive && (ch.role === 'general' || ch.role === 'marshal')
   );
@@ -1524,12 +1535,18 @@ export function airStrikeProvince(
   c.economy.fuelReserve = Math.round(c.economy.resources.oil);
   if (c.economy.industrialChains) c.economy.industrialChains.fuel = c.economy.fuelReserve;
 
-  const fortDamage = rangeCheck.bestAirPower >= 1.5 ? 2 : 1;
+  const samLevel = p.buildings?.missile_battery || 0;
+  const radarLevel = p.buildings?.radar_station || 0;
+  const airDefenseMitigation = Math.max(0.32, 1 - samLevel * 0.18 - radarLevel * 0.08);
+  const effectiveAirPower = rangeCheck.bestAirPower * airDefenseMitigation;
+
+  const fortDamage = effectiveAirPower >= 1.35 ? 2 : 1;
   p.fortLevel = Math.max(0, (p.fortLevel || 0) - fortDamage);
-  p.loyalty = Math.max(0, p.loyalty - Math.round(7 * rangeCheck.bestAirPower));
+  p.loyalty = Math.max(0, p.loyalty - Math.round(7 * effectiveAirPower));
+  const slowedProjects = handleBombingOnProvinceConstructions(state, targetProvinceId);
 
   // Küçük çaplı sivil/bölgesel nüfus kaybı ve ülke toplam nüfus senkronizasyonu
-  const civLoss = Math.min(Math.round(p.population * 0.004), Math.round(650 * rangeCheck.bestAirPower));
+  const civLoss = Math.min(Math.round(p.population * 0.004), Math.round(650 * effectiveAirPower));
   if (civLoss > 0 && p.population > 5000) {
     p.population = Math.max(5000, p.population - civLoss);
     syncCountryPopulationFromProvinces(state, p.owner);
@@ -1537,20 +1554,20 @@ export function airStrikeProvince(
 
   let hitCount = 0;
   let totalCasualties = 0;
-  const killRatio = Math.min(0.36, 0.14 * rangeCheck.bestAirPower);
+  const killRatio = Math.min(0.36, 0.14 * effectiveAirPower);
   for (const a of Object.values(state.armies)) {
     if (a.provinceId === targetProvinceId && a.ownerId !== countryId) {
       const before = a.manpower;
       a.manpower = Math.max(400, Math.round(a.manpower * (1 - killRatio)));
       totalCasualties += Math.max(0, before - a.manpower);
-      a.morale = Math.max(10, a.morale - Math.round(14 * rangeCheck.bestAirPower));
-      a.equipment = Math.max(15, (a.equipment ?? 100) - Math.round(12 * rangeCheck.bestAirPower));
+      a.morale = Math.max(10, a.morale - Math.round(14 * effectiveAirPower));
+      a.equipment = Math.max(15, (a.equipment ?? 100) - Math.round(12 * effectiveAirPower));
       hitCount++;
     }
   }
   return {
     ok: true,
-    msg: `${rangeCheck.baseProvinceName} üssünden ${p.name} hedefine hava taarruzu!${hitCount > 0 ? ` ${hitCount} düşman birliğine ${totalCasualties.toLocaleString('tr-TR')} zayiat verdirildi.` : ' Bölge tahkimatı ve altyapısı vuruldu.'}`,
+    msg: `${rangeCheck.baseProvinceName} üssünden ${p.name} hedefine hava taarruzu!${hitCount > 0 ? ` ${hitCount} düşman birliğine ${totalCasualties.toLocaleString('tr-TR')} zayiat verdirildi.` : ' Bölge tahkimatı ve altyapısı vuruldu.'}${slowedProjects > 0 ? ` (${slowedProjects} inşaat projesi +10 gün gecikti)` : ''}${samLevel > 0 ? ' [Hava savunma hasarı kısmen kesti]' : ''}`,
   };
 }
 
@@ -1688,7 +1705,13 @@ function getCombatPower(
     if (!isDefender && gen.specialty === 'armor' && army.unitType === 'armor') power *= 1.22;
   }
   if (isDefender) {
-    power *= 1 + (prov.fortLevel || 0) * 0.22;
+    const pb = prov.buildings || {};
+    const facilityDefenseBonus =
+      (pb.radar_station || 0) * 0.10 +
+      (pb.missile_battery || 0) * 0.18 +
+      (pb.ammo_depot || 0) * 0.06 +
+      (pb.border_watch || 0) * 0.10;
+    power *= 1 + (prov.fortLevel || 0) * 0.22 + facilityDefenseBonus;
     if (prov.terrain === 'mountain') power *= 1.38;
     else if (prov.terrain === 'urban') power *= 1.25;
     else if (prov.terrain === 'forest') power *= 1.2;

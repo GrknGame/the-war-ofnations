@@ -1,9 +1,6 @@
 import {
   BUILDINGS,
-  MAX_BUILDING_LEVEL,
   RESEARCH_TREE,
-  canConstructBuildingInProvince,
-  getBuildingUpgradeCost,
 } from '../data/factionsAndLore';
 import {
   BuildingType,
@@ -18,12 +15,15 @@ import { formatGameDate } from './dynasty';
 import { getCountryModifiers } from './state';
 import { adjustCharacterRelation } from './relations';
 import { getLawModifiers } from './governance';
-import { WORLD_LAKES, WORLD_RIVERS, getProvinceDamName } from '../data/worldWaterAndDams';
+import { WORLD_LAKES, WORLD_RIVERS } from '../data/worldWaterAndDams';
 import { getProvinceLogisticsBonus, processIndustrialChainsMonthly } from './industrialEconomy';
 import { addCommodityStock, getCommodityStock, initializeInternationalTrade, isBlockedByEmbargo, isMaritimeOilRouteBlocked, validateTradeExportCapacity } from './internationalTrade';
 import { advanceResearchMonthly, startAdvancedTechResearch } from './researchAdvanced';
 import { computeArmedGroupCountryImpact } from './armedGroups';
 import { FUEL_RATE_PRIORITY_CIVILIAN_SCALE, UNIT_COSTS } from './military';
+import { addMoney, formatCurrencyAmount, spendMoney, updateExchangeRatesMonthly } from './currency';
+import { startConstruction } from './construction';
+import { issueBond, processCentralBankMonthly, repayBondOrDebt, resolveCountryDeficitWithFinancing } from './centralBank';
 
 export type TradableResource = Exclude<ResourceType, 'industry'>;
 
@@ -62,6 +62,8 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
   // Base tax from provinces * taxRate * leader/civ/tech modifiers
   let baseTax = 0;
   let buildingRev = 0;
+  let buildingUpkeep = 0;
+  let tradeBuildingBonusPct = 0;
   let straitBonus = 0;
   const resProd: Record<TradableResource, number> = {
     oil: 0,
@@ -129,6 +131,8 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
       const bDef = BUILDINGS.find((b) => b.id === bKey);
       if (!bDef) continue;
       if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count * logMult * 0.48 * floodMult;
+      if (bDef.monthlyUpkeep) buildingUpkeep += bDef.monthlyUpkeep * count * 0.45;
+      if (bDef.tradeBonusPct) tradeBuildingBonusPct += bDef.tradeBonusPct * count;
       if (bDef.monthlyResource) {
         resProd[bDef.monthlyResource.type] += Math.round(bDef.monthlyResource.amount * count * floodMult);
       }
@@ -203,14 +207,16 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
   const armsExportIncome = (state.armsContracts || [])
     .filter((ac) => ac.sellerId === country.id && ac.expiresDay > state.day)
     .reduce((s, ac) => s + Math.min(380, ac.monthlyRevenue * 0.45), 0);
+  const tradeBoostFactor = 1 + Math.min(0.6, tradeBuildingBonusPct / 100);
   const tradeTariffAndCanal =
-    (country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.14 +
-    (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.42;
+    ((country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.14 +
+      (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.42) *
+    tradeBoostFactor;
 
   const grossBeforeArmedDrag = rawTaxIncome / Math.max(0.5, armedDragFactor) + scaledBuildingAndStrait / Math.max(0.5, armedDragFactor);
   const armedGroupDragCost = Math.max(0, Math.round(grossBeforeArmedDrag - taxIncome));
   const totalExpense =
-    personnelCost + milCost + fuelCost + welfareCost + researchCost + intelCost + mediaCost + interestPayment + veteranCost;
+    personnelCost + milCost + fuelCost + Math.round(buildingUpkeep) + welfareCost + researchCost + intelCost + mediaCost + interestPayment + veteranCost;
 
   const totalIncome = Math.round(taxIncome + armsExportIncome + tradeTariffAndCanal);
 
@@ -228,6 +234,7 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
       personnelCost,
       milCost,
       fuelCost,
+      buildingUpkeep: Math.round(buildingUpkeep),
       stateSpendingCost: Math.round(welfareCost + researchCost + intelCost + mediaCost),
       interestAndVetCost: Math.round(interestPayment + veteranCost),
       armedGroupDragCost,
@@ -286,16 +293,14 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
         buyer.economy.resources[c.barterResource] -= bPaid;
         seller.economy.resources[c.barterResource] = (seller.economy.resources[c.barterResource] || 0) + bPaid;
       } else {
-        const usdTotal = delivered * c.pricePerUnitUsd;
-        const buyerCost = usdTotal * buyer.usdRate * 0.25;
-        const sellerGain = usdTotal * seller.usdRate * 0.25;
-        buyer.economy.treasury -= Math.round(buyerCost);
-        seller.economy.treasury += Math.round(sellerGain);
+        const usdTotal = Math.round(delivered * c.pricePerUnitUsd);
+        buyer.economy.treasury -= usdTotal;
+        seller.economy.treasury += usdTotal;
         if (buyer.economy.tradeProfile) {
-          buyer.economy.tradeProfile.totalImportsUsd += Math.round(usdTotal);
+          buyer.economy.tradeProfile.totalImportsUsd += usdTotal;
         }
         if (seller.economy.tradeProfile) {
-          seller.economy.tradeProfile.totalExportsUsd += Math.round(usdTotal);
+          seller.economy.tradeProfile.totalExportsUsd += usdTotal;
         }
       }
     }
@@ -318,17 +323,31 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
     const budget = computeMonthlyBudget(state, country);
     const chainRes = processIndustrialChainsMonthly(state, country);
 
+    // Apply monthly province-level building bonuses (unrest suppression & pop growth)
+    for (const p of owned) {
+      let sup = 0;
+      let popG = 0;
+      for (const [bKey, lvl] of Object.entries(p.buildings || {})) {
+        if (!lvl || lvl <= 0) continue;
+        const bd = BUILDINGS.find((x) => x.id === bKey);
+        if (!bd) continue;
+        if (bd.unrestSuppression) sup += bd.unrestSuppression * lvl;
+        if (bd.popGrowthPct) popG += bd.popGrowthPct * lvl;
+      }
+      if (sup > 0 && p.unrest) {
+        p.unrest = Math.max(0, +(p.unrest - sup * 0.45).toFixed(1));
+      }
+      if (popG > 0) {
+        p.population = Math.round(p.population * (1 + popG / 1200));
+      }
+    }
+
     country.economy.monthlyIncome = budget.income + chainRes.chainRevenue;
     country.economy.monthlyExpense = budget.expense;
-    country.economy.treasury += budget.net + chainRes.chainRevenue;
+    addMoney(state, country.id, budget.net + chainRes.chainRevenue);
 
-    // Auto-borrow if negative treasury
-    if (country.economy.treasury < 0) {
-      const deficit = Math.abs(country.economy.treasury);
-      country.economy.debt += deficit;
-      country.economy.treasury = 0;
-      country.economy.interestRate = Math.min(45, +(country.economy.interestRate + 0.35).toFixed(2));
-    }
+    // Central Bank & Auto-Borrow / Deficit Solver
+    resolveCountryDeficitWithFinancing(state, country, news);
 
     // Resource production & civilian consumption (military daily fuel runs in processMilitaryDaily)
     const prevOilBeforeMonthly = country.economy.resources.oil || 0;
@@ -378,12 +397,6 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       (country.economy.taxRate < 15 ? 0.15 : 0);
 
     country.economy.inflation = Math.max(1, Math.min(400, +(country.economy.inflation + baseInflDelta).toFixed(2)));
-    // Dynamic USD rate responds to inflation & debt
-    const ratePressure = 1 + Math.max(-0.02, (country.economy.inflation - 8) * 0.0025);
-    country.usdRate = Math.max(
-      country.baseUsdRate * 0.5,
-      +(country.usdRate * ratePressure).toFixed(country.baseUsdRate < 5 ? 2 : 1)
-    );
 
     // Advanced Scenario-Gated & TRL 1-9 Research Progress
     advanceResearchMonthly(state, country, news);
@@ -436,6 +449,10 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       country.economy.printedMoneyThisYear = 0;
     }
   }
+
+  // Monthly global FX & Central Bank bond/gold/credit-rating cycle
+  updateExchangeRatesMonthly(state);
+  processCentralBankMonthly(state, news);
 
   return news;
 }
@@ -612,34 +629,32 @@ export function divertToSecretTreasury(
 export function printUnbackedMoney(state: GameState, countryId: string, amount: number): { ok: boolean; msg: string } {
   const c = state.countries[countryId];
   if (!c || c.isOppositionMode) return { ok: false, msg: 'İktidarda değilsiniz.' };
-  c.economy.treasury += amount;
+  addMoney(state, countryId, amount);
   c.economy.printedMoneyThisYear += amount;
   const ratio = amount / Math.max(10000, c.economy.monthlyIncome * 4);
   const inflJump = Math.max(2.5, Math.min(28, ratio * 12));
   c.economy.inflation = Math.min(400, +(c.economy.inflation + inflJump).toFixed(1));
-  c.usdRate = +(c.usdRate * (1 + inflJump * 0.012)).toFixed(2);
+  c.usdRate = +(c.usdRate * (1 + inflJump * 0.012)).toFixed(3);
   return {
     ok: true,
-    msg: `${amount.toLocaleString()} ${c.currencyCode} basıldı. Enflasyon +%${inflJump.toFixed(1)} arttı!`,
+    msg: `${formatCurrencyAmount(amount, c)} basıldı. Enflasyon +%${inflJump.toFixed(1)} arttı!`,
   };
 }
 
 export function takeLoan(state: GameState, countryId: string, amount: number) {
   const c = state.countries[countryId];
   if (!c || c.isOppositionMode) return;
-  c.economy.treasury += amount;
-  c.economy.debt += amount;
-  c.economy.interestRate = Math.min(40, +(c.economy.interestRate + 1.2).toFixed(1));
+  const res = issueBond(state, countryId, 'bond_2y', 'LOCAL', amount, false);
+  if (!res.ok) {
+    // Emergency bank credit fallback if market demand limit reached
+    addMoney(state, countryId, amount);
+    c.economy.debt += amount;
+    c.economy.interestRate = Math.min(40, +(c.economy.interestRate + 1.2).toFixed(1));
+  }
 }
 
 export function repayDebt(state: GameState, countryId: string, amount: number) {
-  const c = state.countries[countryId];
-  if (!c) return;
-  const pay = Math.min(amount, c.economy.debt, c.economy.treasury);
-  if (pay <= 0) return;
-  c.economy.treasury -= pay;
-  c.economy.debt -= pay;
-  c.economy.interestRate = Math.max(4, +(c.economy.interestRate - 0.8).toFixed(1));
+  repayBondOrDebt(state, countryId, amount);
 }
 
 export function constructBuilding(
@@ -648,38 +663,7 @@ export function constructBuilding(
   provinceId: number,
   buildingType: BuildingType
 ): { ok: boolean; msg: string } {
-  const c = state.countries[countryId];
-  const p = state.provinces[provinceId];
-  const bDef = BUILDINGS.find((b) => b.id === buildingType);
-  if (!c || !p || !bDef || p.owner !== countryId) return { ok: false, msg: 'Geçersiz şehir veya bina.' };
-  if (c.isOppositionMode) return { ok: false, msg: 'Muhalefette inşaat yapılamaz.' };
-
-  const compat = canConstructBuildingInProvince(p, buildingType, c.government);
-  if (!compat.ok) {
-    return { ok: false, msg: compat.reason || 'Bu ilde bu yapı kurulamaz.' };
-  }
-
-  const curLvl = p.buildings[buildingType] || 0;
-  const cost = getBuildingUpgradeCost(bDef, curLvl, c.economy.inflation);
-  if (c.economy.treasury < cost) {
-    return { ok: false, msg: `Yetersiz bütçe (Gerekli: ${cost.toLocaleString()} ${c.currencyCode}).` };
-  }
-  c.economy.treasury -= cost;
-  p.buildings[buildingType] = curLvl + 1;
-  if (buildingType === 'fortress') p.fortLevel = (p.fortLevel || 0) + 1;
-  if (buildingType === 'dam') {
-    if (!p.riverRole) p.riverRole = `${c.id}_upstream`;
-    if (!p.damName) p.damName = getProvinceDamName(p);
-  }
-  if (bDef.loyaltyBonus) p.loyalty = Math.min(100, p.loyalty + bDef.loyaltyBonus);
-  const newLvl = p.buildings[buildingType];
-  return {
-    ok: true,
-    msg:
-      buildingType === 'dam'
-        ? `${p.name} iline ${p.damName} (Sv.${newLvl}/${bDef.maxLevel ?? MAX_BUILDING_LEVEL}) inşa edildi.`
-        : `${p.name} şehrine ${bDef.nameTR} (Sv.${newLvl}/${bDef.maxLevel ?? MAX_BUILDING_LEVEL}) kuruldu.`,
-  };
+  return startConstruction(state, countryId, provinceId, buildingType);
 }
 
 export function startTechResearch(

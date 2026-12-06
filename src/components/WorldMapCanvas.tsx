@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActiveBattle, ArmyUnit, GameState, MapMode, Province, UnitType } from '../types/game';
+import { ActiveBattle, ArmyUnit, GameSettings, GameState, Language, MapMode, Province, UnitType } from '../types/game';
 import { WorldMapRaw } from '../engine/state';
 import { canAirStrikeProvince, getProvinceController, isAirUnit, isHostileController, isNavalUnit } from '../engine/military';
 import {
@@ -11,6 +11,7 @@ import {
   WORLD_RIVERS,
 } from '../data/worldWaterAndDams';
 import { formatMaskedManpower, getArmyIntelVisibility } from '../engine/warfareAdvanced';
+import { canSeeForeignArmy } from '../engine/intelFog';
 import { STRATEGIC_STRAITS, canControl, riverRoleToBasin } from '../engine/waterControl';
 import { getGroupIntelForCountry } from '../engine/armedGroups';
 import { computeCountryRelationsSummary } from '../engine/centralBankAndRelations';
@@ -86,6 +87,9 @@ interface Props {
   peaceSelectedProvinceIds?: number[];
   sensitivity: number;
   fontScale?: number;
+  lang?: Language;
+  armyDisplayMode?: GameSettings['armyDisplayMode'];
+  armySymbolStyle?: GameSettings['armySymbolStyle'];
   lowSpecMode: boolean;
   waveAnimationEnabled?: boolean;
   showAgreementsOnMap?: boolean;
@@ -367,6 +371,67 @@ function drawUnitTypeGlyph(
   }
 }
 
+type AllegianceKind = 'player' | 'ally' | 'enemy' | 'neutral' | 'fog';
+const NATO_SPRITE_CACHE = new Map<string, HTMLCanvasElement>();
+
+function getCachedArmySprite(
+  unitType: UnitType | 'fog_unknown',
+  allegiance: AllegianceKind,
+  style: 'nato' | 'badge',
+  isSelected: boolean
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${unitType}|${allegiance}|${style}|${isSelected ? 1 : 0}`;
+  const cached = NATO_SPRITE_CACHE.get(key);
+  if (cached) return cached;
+
+  const w = 44;
+  const h = 30;
+  const can = document.createElement('canvas');
+  can.width = w;
+  can.height = h;
+  const sctx = can.getContext('2d');
+  if (!sctx) return null;
+
+  const palette: Record<AllegianceKind, { fill: string; border: string; accent: string }> = {
+    player: { fill: '#1d4ed8', border: '#93c5fd', accent: '#ffffff' },
+    ally: { fill: '#047857', border: '#6ee7b7', accent: '#ffffff' },
+    enemy: { fill: '#b91c1c', border: '#fca5a5', accent: '#ffffff' },
+    neutral: { fill: '#334155', border: '#cbd5e1', accent: '#e2e8f0' },
+    fog: { fill: '#1e293b', border: '#f59e0b', accent: '#fbbf24' },
+  };
+  const pal = palette[allegiance];
+
+  // Outer tactical frame
+  sctx.fillStyle = pal.fill;
+  sctx.strokeStyle = isSelected ? '#facc15' : pal.border;
+  sctx.lineWidth = isSelected ? 3 : style === 'nato' ? 2.2 : 1.6;
+  sctx.beginPath();
+  if (style === 'nato') {
+    sctx.rect(4, 3, w - 8, h - 6);
+  } else {
+    sctx.roundRect(4, 3, w - 8, h - 6, 6);
+  }
+  sctx.fill();
+  sctx.stroke();
+
+  if (unitType === 'fog_unknown') {
+    sctx.fillStyle = pal.accent;
+    sctx.font = 'bold 17px "JetBrains Mono", monospace';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('?', w / 2, h / 2 + 1);
+  } else {
+    drawUnitTypeGlyph(sctx, unitType, w / 2, h / 2, 7.2);
+  }
+
+  if (NATO_SPRITE_CACHE.size > 160) {
+    NATO_SPRITE_CACHE.clear();
+  }
+  NATO_SPRITE_CACHE.set(key, can);
+  return can;
+}
+
 function drawRouteArrowhead(
   ctx: CanvasRenderingContext2D,
   x1: number,
@@ -635,6 +700,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
   peaceSelectedProvinceIds,
   sensitivity,
   fontScale = 1.0,
+  lang = 'tr',
+  armyDisplayMode = 'detailed',
+  armySymbolStyle = 'nato',
   lowSpecMode,
   waveAnimationEnabled = true,
   showAgreementsOnMap = false,
@@ -923,8 +991,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (found) {
           provSeaAnchor[p.id] = found;
         }
-      } else if (p.lakeNearId) {
-        const lake = WORLD_LAKES.find((l) => l.id === p.lakeNearId && l.allowsLakesidePort);
+      } else if ((p as { lakeNearId?: string }).lakeNearId) {
+        const lakeId = (p as { lakeNearId?: string }).lakeNearId;
+        const lake = WORLD_LAKES.find((l) => l.id === lakeId && l.allowsLakesidePort);
         if (lake) {
           let chosen = { x: lake.cx, y: lake.cy };
           for (const frac of [0.35, 0.5, 0.65, 0.8, 0.92]) {
@@ -1592,6 +1661,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
     selectedArmyIds,
     armyInspectorOpen,
     fontScale,
+    lang,
+    armyDisplayMode,
+    armySymbolStyle,
     lowSpecMode,
     waveAnimationEnabled,
     showAgreementsOnMap,
@@ -1619,6 +1691,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
     selectedArmyIds,
     armyInspectorOpen,
     fontScale,
+    lang,
+    armyDisplayMode,
+    armySymbolStyle,
     lowSpecMode,
     waveAnimationEnabled,
     showAgreementsOnMap,
@@ -1651,6 +1726,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
       selectedArmyIds: selArmies,
       armyInspectorOpen: inspectorOpen,
       fontScale: curFontScale = 1.0,
+      armyDisplayMode: curArmyDisplayMode = 'detailed',
+      armySymbolStyle: curArmySymbolStyle = 'nato',
       lowSpecMode: lowSpec,
       waveAnimationEnabled: curWaveEnabled,
       showAgreementsOnMap: curShowAgreements,
@@ -2508,6 +2585,72 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
+    // 1g. Active Natural Disaster Rings & In-Transit Humanitarian Aid Shipments
+    if ((curState.activeDisasters && curState.activeDisasters.length > 0) || (curState.aidShipments && curState.aidShipments.length > 0)) {
+      const allProvsForAid = Object.values(curState.provinces);
+      const findCapAid = (cid: string) =>
+        allProvsForAid.find((pr) => pr.owner === cid && pr.isCapital) || allProvsForAid.find((pr) => pr.owner === cid);
+
+      if (curState.activeDisasters) {
+        const pulse = 0.6 + 0.4 * Math.sin(wavePhase * 1.3);
+        ctx.save();
+        for (const dis of curState.activeDisasters) {
+          const dp = curState.provinces[dis.provinceId];
+          if (!dp || dp.cx < vMinX || dp.cx > vMaxX || dp.cy < vMinY || dp.cy > vMaxY) continue;
+          const ringR = (5 + pulse * 3) / scale;
+          ctx.strokeStyle = dis.severity >= 65 ? 'rgba(249, 115, 22, 0.88)' : 'rgba(250, 204, 21, 0.72)';
+          ctx.lineWidth = px(1.25);
+          ctx.beginPath();
+          ctx.arc(dp.cx, dp.cy, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+          if (zoom >= 2.0) {
+            ctx.fillStyle = 'rgba(124, 45, 18, 0.9)';
+            ctx.font = `700 ${Math.max(2.0, Math.min(4.2, 6.2 / scale))}px "Plus Jakarta Sans", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = '#fdba74';
+            ctx.fillText(`⚠ ${dis.nameTR}`, dp.cx, dp.cy - ringR - 1.2 / scale);
+          }
+        }
+        ctx.restore();
+      }
+
+      if (curState.aidShipments && curState.aidShipments.length > 0) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const sh of curState.aidShipments) {
+          const dis = (curState.activeDisasters || []).find((d) => d.id === sh.disasterId);
+          const fromCap = findCapAid(sh.senderCountryId);
+          const toProv = dis ? curState.provinces[dis.provinceId] : findCapAid(sh.targetCountryId);
+          if (!fromCap || !toProv) continue;
+          const dist = Math.hypot(toProv.cx - fromCap.cx, toProv.cy - fromCap.cy);
+          const mx = (fromCap.cx + toProv.cx) / 2;
+          const my = (fromCap.cy + toProv.cy) / 2 - Math.min(40, dist * 0.2);
+          const col = sh.mode === 'air' ? '#34d399' : sh.mode === 'sea' ? '#38bdf8' : '#a3e635';
+          ctx.strokeStyle = col;
+          ctx.lineWidth = px(1.3);
+          ctx.setLineDash([px(4.5), px(3)]);
+          if (!lowSpec) ctx.lineDashOffset = -wavePhase * px(3.5);
+          ctx.beginPath();
+          ctx.moveTo(fromCap.cx, fromCap.cy);
+          ctx.quadraticCurveTo(mx, my, toProv.cx, toProv.cy);
+          ctx.stroke();
+
+          // Progress dot along quadratic curve
+          const tProg = Math.max(0.05, Math.min(0.95, 1 - Math.max(0, sh.arrivalDay - curState.day) / Math.max(1, sh.totalDays)));
+          const omt = 1 - tProg;
+          const pxDot = omt * omt * fromCap.cx + 2 * omt * tProg * mx + tProg * tProg * toProv.cx;
+          const pyDot = omt * omt * fromCap.cy + 2 * omt * tProg * my + tProg * tProg * toProv.cy;
+          ctx.setLineDash([]);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(pxDot, pyDot, 2.7 / scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
     // 2. Country Names (Always clear) + Pressed/Hovered/Editor Province Labels
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2927,7 +3070,39 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
-    // 4. Army Multi-Hop Movement Vectors, Unit Type Badges (Naval strictly on portAnchor water + fanned!), Siege Bars & Active Battle Clashes
+    // 4. Army Multi-Hop Movement Vectors, Cached NATO Unit Sprites, Fog of War ?, Clustering & Construction Indicators
+    if (zoom >= 2.2 && curState.constructionQueue && curState.constructionQueue.length > 0) {
+      const topProjByProv = new Map<number, typeof curState.constructionQueue[number]>();
+      for (const proj of curState.constructionQueue) {
+        if (!proj.isPaused && !topProjByProv.has(proj.provinceId)) {
+          topProjByProv.set(proj.provinceId, proj);
+        }
+      }
+      ctx.save();
+      for (const [pid, proj] of topProjByProv.entries()) {
+        const p = curState.provinces[pid];
+        if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
+        const pct = Math.max(5, Math.min(99, Math.round(((proj.totalDays - proj.daysRemaining) / Math.max(1, proj.totalDays)) * 100)));
+        const tagW = 24 / scale;
+        const tagH = 8 / scale;
+        const tx = p.cx - tagW / 2;
+        const ty = p.cy + 10.5 / scale;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 0.8 / scale;
+        ctx.beginPath();
+        ctx.roundRect(tx, ty, tagW, tagH, 1.8 / scale);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = `700 ${5.6 / scale}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`🏗 %${pct}`, p.cx, ty + tagH / 2);
+      }
+      ctx.restore();
+    }
+
     const getSeaAnchorPoint = (p: Province) =>
       p.portAnchor || vc.provSeaAnchor[p.id] || { x: p.cx, y: p.cy };
 
@@ -2946,41 +3121,58 @@ export const WorldMapCanvas: React.FC<Props> = ({
     };
 
     const armiesByProv = new Map<number, ArmyUnit[]>();
-    for (const a of Object.values(curState.armies)) {
-      if (!armiesByProv.has(a.provinceId)) armiesByProv.set(a.provinceId, []);
-      armiesByProv.get(a.provinceId)!.push(a);
+    if (curArmyDisplayMode !== 'off') {
+      for (const a of Object.values(curState.armies)) {
+        if (!armiesByProv.has(a.provinceId)) armiesByProv.set(a.provinceId, []);
+        armiesByProv.get(a.provinceId)!.push(a);
 
-      // Draw full route queue [provinceId, targetProvinceId, ...routeQueue]
-      if (a.targetProvinceId !== null && curState.provinces[a.targetProvinceId]) {
-        const isOwn = a.ownerId === curState.playerCountryId;
-        const isEnemy = curState.countries[curState.playerCountryId]?.relations[a.ownerId]?.atWar;
-        if (!isOwn && !isEnemy && zoom < PROVINCE_DETAIL_ZOOM) continue;
+        // Draw full route queue [provinceId, targetProvinceId, ...routeQueue]
+        if (a.targetProvinceId !== null && curState.provinces[a.targetProvinceId]) {
+          const isOwn = a.ownerId === curState.playerCountryId;
+          const isEnemy = curState.countries[curState.playerCountryId]?.relations[a.ownerId]?.atWar;
+          const isSelected = selArmies.includes(a.id);
+          if (!isOwn && !isEnemy && zoom < PROVINCE_DETAIL_ZOOM) continue;
+          if (curArmyDisplayMode === 'simple' && !isSelected) continue;
 
-        const hops = [a.provinceId, a.targetProvinceId, ...(a.routeQueue || [])];
-        const naval = isNavalUnit(a.unitType);
-        for (let i = 0; i < hops.length - 1; i++) {
-          const fromP = curState.provinces[hops[i]];
-          const toP = curState.provinces[hops[i + 1]];
-          if (!fromP || !toP) continue;
-          const ptFrom = naval ? getSeaAnchorPoint(fromP) : { x: fromP.cx, y: fromP.cy };
-          const ptTo = naval ? getSeaAnchorPoint(toP) : { x: toP.cx, y: toP.cy };
-          const isSeaLeg =
-            naval ||
-            (!fromP.neighbors.includes(toP.id) &&
-              !isAirUnit(a.unitType) &&
-              !((a.attachedAirCapacity || 0) >= a.manpower));
-          const color = isSeaLeg ? '#38bdf8' : isOwn ? '#fbbf24' : '#ef4444';
+          const hops = [a.provinceId, a.targetProvinceId, ...(a.routeQueue || [])];
+          const naval = isNavalUnit(a.unitType);
+          for (let i = 0; i < hops.length - 1; i++) {
+            const fromP = curState.provinces[hops[i]];
+            const toP = curState.provinces[hops[i + 1]];
+            if (!fromP || !toP) continue;
+            const ptFrom = naval ? getSeaAnchorPoint(fromP) : { x: fromP.cx, y: fromP.cy };
+            const ptTo = naval ? getSeaAnchorPoint(toP) : { x: toP.cx, y: toP.cy };
+            const isSeaLeg =
+              naval ||
+              (!fromP.neighbors.includes(toP.id) &&
+                !isAirUnit(a.unitType) &&
+                !((a.attachedAirCapacity || 0) >= a.manpower));
+            const color = isSeaLeg ? '#38bdf8' : isOwn ? '#fbbf24' : '#ef4444';
 
-          ctx.strokeStyle = color;
-          ctx.lineWidth = (i === 0 ? 2.4 : 1.7) / scale;
-          ctx.setLineDash(isSeaLeg ? [4 / scale, 3 / scale] : [6 / scale, 3.5 / scale]);
-          ctx.beginPath();
-          ctx.moveTo(ptFrom.x, ptFrom.y);
-          ctx.lineTo(ptTo.x, ptTo.y);
-          ctx.stroke();
-          ctx.setLineDash([]);
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = (i === 0 ? 2.4 : 1.7) / scale;
+            ctx.setLineDash(isSeaLeg ? [4 / scale, 3 / scale] : [6 / scale, 3.5 / scale]);
+            if (!lowSpec) ctx.lineDashOffset = -wavePhase * px(3.8);
+            ctx.beginPath();
+            ctx.moveTo(ptFrom.x, ptFrom.y);
+            ctx.lineTo(ptTo.x, ptTo.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
 
-          drawRouteArrowhead(ctx, ptFrom.x, ptFrom.y, ptTo.x, ptTo.y, 5 / scale, color);
+            drawRouteArrowhead(ctx, ptFrom.x, ptFrom.y, ptTo.x, ptTo.y, 5 / scale, color);
+            if (isSelected && i === 0 && zoom >= 1.8) {
+              const etaDays = Math.max(1, (a.moveDaysRemaining || 2) + (a.routeQueue?.length || 0) * 3);
+              const midX = (ptFrom.x + ptTo.x) / 2;
+              const midY = (ptFrom.y + ptTo.y) / 2 - 4 / scale;
+              ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+              ctx.font = `bold ${6.2 / scale}px "JetBrains Mono", monospace`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(`ETA ${etaDays}g`, midX, midY);
+            }
+            ctx.restore();
+          }
         }
       }
     }
@@ -3000,45 +3192,89 @@ export const WorldMapCanvas: React.FC<Props> = ({
       nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }>,
       specificUnitId?: string
     ) => {
-      if (unitList.length === 0) return;
+      if (unitList.length === 0 || curArmyDisplayMode === 'off') return;
       const first = unitList[0];
       const isPlayerUnit = first.ownerId === curState.playerCountryId;
-      const isWarEnemy =
-        curState.countries[curState.playerCountryId]?.relations[first.ownerId]?.atWar ||
-        first.ownerId.startsWith('REB_');
-      if (!isPlayerUnit && !isWarEnemy && zoom < PROVINCE_DETAIL_ZOOM) return;
+      const viewerRel = curState.countries[curState.playerCountryId]?.relations[first.ownerId];
+      const isWarEnemy = Boolean(viewerRel?.atWar || first.ownerId.startsWith('REB_'));
+      const isAllyUnit = Boolean((viewerRel?.allianceUntilDay || 0) > curState.day);
+
+      const fogVis = isPlayerUnit
+        ? { visible: true, exact: true, isQuestionMarker: false }
+        : canSeeForeignArmy(curState, curState.playerCountryId, first);
+      if (!fogVis.visible) return;
+      if (!isPlayerUnit && !isWarEnemy && !isAllyUnit && !fogVis.isQuestionMarker && zoom < PROVINCE_DETAIL_ZOOM) return;
 
       const isSelected = unitList.some((a) => selArmies.includes(a.id));
-      const bw = 34 / scale;
-      const bh = 14 / scale;
-      const bx = cx - bw / 2;
-      const by = cy - bh / 2;
-
-      ctx.fillStyle = isPlayerUnit
-        ? isNavalBadge
-          ? '#0369a1'
-          : '#1d4ed8'
+      const allegiance: AllegianceKind = fogVis.isQuestionMarker
+        ? 'fog'
+        : isPlayerUnit
+        ? 'player'
         : isWarEnemy
-        ? '#b91c1c'
-        : '#334155';
-      ctx.strokeStyle = isSelected ? '#facc15' : isNavalBadge ? '#7dd3fc' : '#f8fafc';
-      ctx.lineWidth = (isSelected ? 2.2 : 1.0) / scale;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 2 / scale);
-      ctx.fill();
-      ctx.stroke();
+        ? 'enemy'
+        : isAllyUnit
+        ? 'ally'
+        : 'neutral';
 
-      drawUnitTypeGlyph(ctx, first.unitType, bx + 6.5 / scale, cy, 3.4 / scale);
+      const sprite = getCachedArmySprite(
+        fogVis.isQuestionMarker ? 'fog_unknown' : first.unitType,
+        allegiance,
+        curArmySymbolStyle,
+        isSelected
+      );
+
+      const compact = curArmyDisplayMode === 'simple' && !isSelected;
+      const iconW = (compact ? 14 : 17) / scale;
+      const iconH = (compact ? 10 : 12) / scale;
+      const badgeScale = Math.max(0.88, Math.min(1.18, curFontScale));
 
       const sumMan = unitList.reduce((s, x) => s + x.manpower, 0);
       const visibility = isPlayerUnit ? 'exact' : getArmyIntelVisibility(curState, curState.playerCountryId, first);
-      const manpowerText = formatMaskedManpower(sumMan, visibility);
-      const badgeScale = Math.max(0.88, Math.min(1.18, curFontScale));
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${((visibility === 'estimate' ? 7.0 : 8.5) * badgeScale) / scale}px "JetBrains Mono", monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(manpowerText, cx + 4.5 / scale, cy);
+      const clusterMode = zoom < 3.2 && unitList.length > 1 && !fogVis.isQuestionMarker;
+      const manpowerText = fogVis.isQuestionMarker
+        ? '?'
+        : clusterMode
+        ? `${unitList.length}b · ${formatMaskedManpower(sumMan, visibility)}`
+        : formatMaskedManpower(sumMan, visibility);
+
+      const bw = compact ? iconW + 2 / scale : (clusterMode ? 48 : 37) / scale;
+      const bh = (compact ? 11.5 : 14) / scale;
+      const bx = cx - bw / 2;
+      const by = cy - bh / 2;
+
+      if (!compact) {
+        ctx.fillStyle = isPlayerUnit
+          ? isNavalBadge
+            ? '#0c4a6e'
+            : '#1e3a8a'
+          : fogVis.isQuestionMarker
+          ? '#1e293b'
+          : isWarEnemy
+          ? '#7f1d1d'
+          : isAllyUnit
+          ? '#065f46'
+          : '#334155';
+        ctx.strokeStyle = isSelected ? '#facc15' : fogVis.isQuestionMarker ? '#f59e0b' : isNavalBadge ? '#7dd3fc' : '#f8fafc';
+        ctx.lineWidth = (isSelected ? 2.1 : 1.0) / scale;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 2 / scale);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (sprite) {
+        ctx.drawImage(sprite, compact ? cx - iconW / 2 : bx + 1.4 / scale, cy - iconH / 2, iconW, iconH);
+      } else {
+        drawUnitTypeGlyph(ctx, first.unitType, bx + 7 / scale, cy, 3.4 / scale);
+      }
+
+      if (!compact) {
+        ctx.fillStyle = fogVis.isQuestionMarker ? '#fbbf24' : '#ffffff';
+        ctx.font = `bold ${((visibility === 'estimate' ? 6.8 : 8.0) * badgeScale) / scale}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(manpowerText, bx + iconW + (bw - iconW) / 2, cy);
+      }
 
       if (isPlayerUnit) {
         nextArmyBoxes.push({
@@ -3085,65 +3321,70 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
     const nextArmyBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number; isNaval?: boolean; unitId?: string }> = [];
     const nextDetailBoxes: Array<{ provId: number; x: number; y: number; hw: number; hh: number }> = [];
-    for (const [pid, list] of armiesByProv.entries()) {
-      const p = curState.provinces[pid];
-      if (!p) continue;
-      const anchorCheck = getSeaAnchorPoint(p);
-      const inLandView = p.cx >= vMinX - 45 && p.cx <= vMaxX + 45 && p.cy >= vMinY - 45 && p.cy <= vMaxY + 45;
-      const inSeaView = anchorCheck.x >= vMinX - 45 && anchorCheck.x <= vMaxX + 45 && anchorCheck.y >= vMinY - 45 && anchorCheck.y <= vMaxY + 45;
-      if (!inLandView && !inSeaView) continue;
+    if (curArmyDisplayMode !== 'off') {
+      for (const [pid, list] of armiesByProv.entries()) {
+        const p = curState.provinces[pid];
+        if (!p) continue;
+        const anchorCheck = getSeaAnchorPoint(p);
+        const inLandView = p.cx >= vMinX - 45 && p.cx <= vMaxX + 45 && p.cy >= vMinY - 45 && p.cy <= vMaxY + 45;
+        const inSeaView = anchorCheck.x >= vMinX - 45 && anchorCheck.x <= vMaxX + 45 && anchorCheck.y >= vMinY - 45 && anchorCheck.y <= vMaxY + 45;
+        if (!inLandView && !inSeaView) continue;
 
-      const landList = list.filter((a) => !isNavalUnit(a.unitType));
-      const navalList = list.filter((a) => isNavalUnit(a.unitType));
-      const bat = activeBattleByProv.get(pid);
+        const landList = list.filter((a) => !isNavalUnit(a.unitType));
+        const navalList = list.filter((a) => isNavalUnit(a.unitType));
+        const bat = activeBattleByProv.get(pid);
 
-      if (landList.length > 0 && inLandView) {
-        if (bat) {
-          const atkUnits = landList.filter(
-            (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
-          );
-          const defUnits = landList.filter(
-            (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
-          );
-          const offset = 21 / scale;
+        if (landList.length > 0 && inLandView) {
+          if (bat) {
+            const atkUnits = landList.filter(
+              (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
+            );
+            const defUnits = landList.filter(
+              (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
+            );
+            const offset = 21 / scale;
 
-          ctx.save();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 1.4 / scale;
-          ctx.beginPath();
-          ctx.moveTo(p.cx - 4 / scale, p.cy - 4 / scale);
-          ctx.lineTo(p.cx + 4 / scale, p.cy + 4 / scale);
-          ctx.moveTo(p.cx + 4 / scale, p.cy - 4 / scale);
-          ctx.lineTo(p.cx - 4 / scale, p.cy + 4 / scale);
-          ctx.stroke();
-          ctx.restore();
+            ctx.save();
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.4 / scale;
+            ctx.beginPath();
+            ctx.moveTo(p.cx - 4 / scale, p.cy - 4 / scale);
+            ctx.lineTo(p.cx + 4 / scale, p.cy + 4 / scale);
+            ctx.moveTo(p.cx + 4 / scale, p.cy - 4 / scale);
+            ctx.lineTo(p.cx - 4 / scale, p.cy + 4 / scale);
+            ctx.stroke();
+            ctx.restore();
 
-          drawArmyBadge(atkUnits, p.cx - offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
-          drawArmyBadge(defUnits, p.cx + offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
-        } else {
-          drawArmyBadge(landList, p.cx, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+            drawArmyBadge(atkUnits, p.cx - offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+            drawArmyBadge(defUnits, p.cx + offset, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+          } else {
+            drawArmyBadge(landList, p.cx, p.cy, pid, false, nextArmyBoxes, nextDetailBoxes);
+          }
         }
-      }
 
-      if (navalList.length > 0 && inSeaView) {
-        if (bat) {
-          const seaPt = getSeaAnchorPoint(p);
-          const atkSea = navalList.filter(
-            (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
-          );
-          const defSea = navalList.filter(
-            (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
-          );
-          const offset = 18 / scale;
-          drawArmyBadge(atkSea, seaPt.x - offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
-          drawArmyBadge(defSea, seaPt.x + offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
-        } else {
-          // Render every naval unit visibly on open water with deterministic fan offset around portAnchor
-          const sortedNav = [...navalList].sort((a, b) => a.id.localeCompare(b.id));
-          sortedNav.forEach((navUnit, idx) => {
-            const pt = getUnitPoint(navUnit, p, idx);
-            drawArmyBadge([navUnit], pt.x, pt.y, pid, true, nextArmyBoxes, nextDetailBoxes, navUnit.id);
-          });
+        if (navalList.length > 0 && inSeaView) {
+          if (bat) {
+            const seaPt = getSeaAnchorPoint(p);
+            const atkSea = navalList.filter(
+              (a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)
+            );
+            const defSea = navalList.filter(
+              (a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)
+            );
+            const offset = 18 / scale;
+            drawArmyBadge(atkSea, seaPt.x - offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+            drawArmyBadge(defSea, seaPt.x + offset, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+          } else if (zoom < 3.2 && navalList.length > 1) {
+            const seaPt = getSeaAnchorPoint(p);
+            drawArmyBadge(navalList, seaPt.x, seaPt.y, pid, true, nextArmyBoxes, nextDetailBoxes);
+          } else {
+            // Render every naval unit visibly on open water with deterministic fan offset around portAnchor
+            const sortedNav = [...navalList].sort((a, b) => a.id.localeCompare(b.id));
+            sortedNav.forEach((navUnit, idx) => {
+              const pt = getUnitPoint(navUnit, p, idx);
+              drawArmyBadge([navUnit], pt.x, pt.y, pid, true, nextArmyBoxes, nextDetailBoxes, navUnit.id);
+            });
+          }
         }
       }
     }
@@ -3319,6 +3560,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
     selectedCountryId,
     selectedArmyIds,
     armyInspectorOpen,
+    armyDisplayMode,
+    armySymbolStyle,
     lowSpecMode,
     waveAnimationEnabled,
     boxSelect,

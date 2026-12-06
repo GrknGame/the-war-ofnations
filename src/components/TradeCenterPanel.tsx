@@ -51,6 +51,7 @@ import {
   toggleRationing,
 } from '../engine/internationalTrade';
 import { getCanalAvailable, WORLD_CANALS } from '../data/worldWaterAndDams';
+import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
 
 type TradeTabId =
   | 'market'
@@ -206,7 +207,7 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
             )}
             <div className="hidden md:flex items-center gap-3 font-mono-num text-[11px] bg-slate-950 border border-slate-800 rounded px-3 py-1">
               <span>
-                Bütçe: <b className="text-emerald-400">{playerC.economy.treasury.toLocaleString('tr-TR')}</b>
+                Bütçe: <b className="text-emerald-400">{formatCurrencyAmount(playerC.economy.treasury, playerC, { compact: true })}</b>
               </span>
               <span>
                 Döviz: <b className="text-sky-300">${(tp?.fxReservesUsd ?? 0).toLocaleString('tr-TR')}</b>
@@ -340,6 +341,14 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                 >
                   Spot Mal Sat
                 </button>
+                <div className="md:col-span-5 text-[10px] font-mono-num text-amber-300/90 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                  <span>
+                    Tahmini İşlem Tutarı: {formatDualCurrencyPreview((worldPrices?.[spotCommodity] ?? 50) * spotQty, playerC)}
+                  </span>
+                  <span className="text-slate-400">
+                    Karşı Taraf: {state.countries[partnerId] ? formatCurrencyAmount((worldPrices?.[spotCommodity] ?? 50) * spotQty, state.countries[partnerId]) : ''}
+                  </span>
+                </div>
               </div>
 
               {/* Personal Vault & Occupied Rationing Info Strip */}
@@ -544,6 +553,13 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                       ))}
                     </select>
                   )}
+                </div>
+
+                <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono-num text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+                  <span>Aylık Kur Önizleme: {formatDualCurrencyPreview(ctQty * ctCustomPrice, playerC)}</span>
+                  <span className="text-slate-400">
+                    {state.countries[partnerId]?.nameTR}: {state.countries[partnerId] ? formatCurrencyAmount(ctQty * ctCustomPrice, state.countries[partnerId]) : ''}
+                  </span>
                 </div>
 
                 {bargainMsg && (

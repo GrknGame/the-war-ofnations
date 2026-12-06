@@ -98,6 +98,10 @@ export default function App() {
   const [showChronicle, setShowChronicle] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
+  const [showCurrencyTable, setShowCurrencyTable] = useState(false);
+  const [showPortraitGallery, setShowPortraitGallery] = useState(false);
+  const [showMissingTranslations, setShowMissingTranslations] = useState(false);
+  const [showDecisionHistory, setShowDecisionHistory] = useState(false);
 
   // Map Label Editor state
   const [labelEditorOpen, setLabelEditorOpen] = useState(false);
@@ -121,6 +125,7 @@ export default function App() {
     gameAudio.muted = settings.muted;
     const clamped = Math.max(0.85, Math.min(1.25, settings.fontScale ?? 1.0));
     document.documentElement.style.setProperty('--twon-font-scale', String(clamped));
+    document.documentElement.lang = settings.language || 'tr';
   }, [settings]);
 
   useEffect(() => {
@@ -216,7 +221,10 @@ export default function App() {
     const timer = window.setInterval(() => {
       setGameState((prev) => {
         if (!prev || prev.speed === 0) return prev;
-        const next = advanceGameDay(prev, { armedGroupActivity: settings.armedGroupActivity });
+        const next = advanceGameDay(prev, {
+          armedGroupActivity: settings.armedGroupActivity,
+          eventFrequency: settings.eventFrequency,
+        });
         if (next.isMultiplayer) {
           mpClient.broadcastStateSync(next);
         }
@@ -244,7 +252,7 @@ export default function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, settings.armedGroupActivity, profile.playerId]);
+  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, settings.armedGroupActivity, settings.eventFrequency, profile.playerId]);
 
   // Auto-surface Clash Mode when a battle involving the player first starts
   useEffect(() => {
@@ -509,6 +517,10 @@ export default function App() {
         setShowChronicle(false);
         setShowFamilyTree(false);
         setShowEditor(false);
+        setShowCurrencyTable(false);
+        setShowPortraitGallery(false);
+        setShowMissingTranslations(false);
+        setShowDecisionHistory(false);
         setNewspaperOpen(false);
       }
     };
@@ -669,6 +681,9 @@ export default function App() {
           armyInspectorOpen={armyInspectorOpen}
           sensitivity={settings.sensitivity}
           fontScale={settings.fontScale ?? 1.0}
+          lang={settings.language}
+          armyDisplayMode={settings.armyDisplayMode}
+          armySymbolStyle={settings.armySymbolStyle}
           lowSpecMode={settings.lowSpecMode}
           waveAnimationEnabled={settings.waveAnimationEnabled}
           showAgreementsOnMap={showAgreementsOnMap}
@@ -853,6 +868,10 @@ export default function App() {
           }}
           onOpenGuide={() => setShowGuide(true)}
           onOpenEditor={() => setShowEditor(true)}
+          onOpenCurrencyTable={() => setShowCurrencyTable(true)}
+          onOpenPortraitGallery={() => setShowPortraitGallery(true)}
+          onOpenMissingTranslations={() => setShowMissingTranslations(true)}
+          onOpenDecisionHistory={() => setShowDecisionHistory(true)}
           onSendChat={(text) => mpClient.sendChat(text)}
           onExitToMenu={() => {
             mpClient.disconnect();
@@ -993,6 +1012,14 @@ export default function App() {
           onCloseChronicle={() => setShowChronicle(false)}
           showGuide={showGuide}
           onCloseGuide={() => setShowGuide(false)}
+          showCurrencyTable={showCurrencyTable}
+          onCloseCurrencyTable={() => setShowCurrencyTable(false)}
+          showPortraitGallery={showPortraitGallery}
+          onClosePortraitGallery={() => setShowPortraitGallery(false)}
+          showMissingTranslations={showMissingTranslations}
+          onCloseMissingTranslations={() => setShowMissingTranslations(false)}
+          showDecisionHistory={showDecisionHistory}
+          onCloseDecisionHistory={() => setShowDecisionHistory(false)}
         />
 
         {showEditor && (

@@ -21,6 +21,7 @@ import {
 import { getFamilyRelationLabelTR, getLivingFamilyCandidates } from '../engine/state';
 import { PeaceNegotiationModal, WarDeclarationModal, WarScreenModal } from './WarAndPeaceModals';
 import { CoupMiniGameModal } from './CoupMiniGameModal';
+import { Wave2Modals } from './Wave2Modals';
 
 interface ModalProps {
   state: GameState;
@@ -67,6 +68,14 @@ interface ModalProps {
   onCloseChronicle: () => void;
   showGuide: boolean;
   onCloseGuide: () => void;
+  showCurrencyTable?: boolean;
+  onCloseCurrencyTable?: () => void;
+  showPortraitGallery?: boolean;
+  onClosePortraitGallery?: () => void;
+  showMissingTranslations?: boolean;
+  onCloseMissingTranslations?: () => void;
+  showDecisionHistory?: boolean;
+  onCloseDecisionHistory?: () => void;
 }
 
 export const GameModals: React.FC<ModalProps> = ({
@@ -100,6 +109,14 @@ export const GameModals: React.FC<ModalProps> = ({
   onCloseChronicle,
   showGuide,
   onCloseGuide,
+  showCurrencyTable = false,
+  onCloseCurrencyTable = () => {},
+  showPortraitGallery = false,
+  onClosePortraitGallery = () => {},
+  showMissingTranslations = false,
+  onCloseMissingTranslations = () => {},
+  showDecisionHistory = false,
+  onCloseDecisionHistory = () => {},
 }) => {
   const playerC = state.countries[state.playerCountryId];
   const incomingUlt = state.ultimatums.find((u) => u.toCountryId === state.playerCountryId);
@@ -1027,7 +1044,7 @@ export const GameModals: React.FC<ModalProps> = ({
 
             <div className="space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">Terimler Sözlüğü</div>
-              {GLOSSARY_ITEMS[lang].map((item) => (
+              {(GLOSSARY_ITEMS[lang] || GLOSSARY_ITEMS.tr).map((item) => (
                 <div key={item.term} className="p-3 rounded bg-slate-950 border border-slate-800 text-xs">
                   <div className="font-semibold text-slate-100">{item.term}</div>
                   <div className="text-slate-400 mt-0.5">{item.desc}</div>
@@ -1097,6 +1114,20 @@ export const GameModals: React.FC<ModalProps> = ({
           </div>
         );
       })()}
+
+      <Wave2Modals
+        state={state}
+        lang={lang}
+        onUpdateState={onUpdateState}
+        showCurrencyTable={showCurrencyTable}
+        onCloseCurrencyTable={onCloseCurrencyTable}
+        showPortraitGallery={showPortraitGallery}
+        onClosePortraitGallery={onClosePortraitGallery}
+        showMissingTranslations={showMissingTranslations}
+        onCloseMissingTranslations={onCloseMissingTranslations}
+        showDecisionHistory={showDecisionHistory}
+        onCloseDecisionHistory={onCloseDecisionHistory}
+      />
     </>
   );
 };

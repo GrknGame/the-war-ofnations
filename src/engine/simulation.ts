@@ -1,6 +1,9 @@
-import { ArmedGroupActivityLevel, GameState, NewsItem, UnitType, WarJustificationId } from '../types/game';
+import { ArmedGroupActivityLevel, EventFrequency, GameState, NewsItem, UnitType, WarJustificationId } from '../types/game';
 import { formatGameDate, processDynastyYearly } from './dynasty';
 import { constructBuilding, processEconomyMonthly } from './economy';
+import { processConstructionDaily } from './construction';
+import { processDecisionEventsDaily } from './decisionEvents';
+import { processIntelFogPeriodic } from './intelFog';
 import {
   createPlayerFaction,
   fundForeignFaction,
@@ -63,7 +66,7 @@ import { measureSync, recordPerfSample } from '../utils/perfMonitor';
 
 export function advanceGameDay(
   prevState: GameState,
-  opts?: { armedGroupActivity?: ArmedGroupActivityLevel }
+  opts?: { armedGroupActivity?: ArmedGroupActivityLevel; eventFrequency?: EventFrequency }
 ): GameState {
   const tickStart = performance.now();
   // Shallow-copy top-level + clone mutable collections cleanly
@@ -172,6 +175,14 @@ export function advanceGameDay(
       : undefined,
     historyLog: [...prevState.historyLog],
     customEvents: prevState.customEvents.map((e) => ({ ...e })),
+    constructionQueue: (prevState.constructionQueue || []).map((q) => ({ ...q })),
+    aidShipments: (prevState.aidShipments || []).map((s) => ({ ...s })),
+    humanitarianPoints: prevState.humanitarianPoints ? { ...prevState.humanitarianPoints } : {},
+    intelFog: prevState.intelFog ? { ...prevState.intelFog } : {},
+    delayedEventEffects: (prevState.delayedEventEffects || []).map((d) => ({ ...d })),
+    decisionHistory: (prevState.decisionHistory || []).map((dh) => ({ ...dh })),
+    queuedDecisionEventIds: prevState.queuedDecisionEventIds ? [...prevState.queuedDecisionEventIds] : [],
+    goldPriceHistory: prevState.goldPriceHistory ? [...prevState.goldPriceHistory] : undefined,
     pendingModals: {
       ...prevState.pendingModals,
       policyDecision: prevState.pendingModals.policyDecision
@@ -231,6 +242,15 @@ export function advanceGameDay(
     );
   }
   dailyNews.push(...measureSync('tick', 'processDisastersDaily', () => processDisastersDaily(state)));
+  dailyNews.push(...measureSync('tick', 'processConstructionDaily', () => processConstructionDaily(state)));
+  dailyNews.push(
+    ...measureSync('tick', 'processDecisionEventsDaily', () =>
+      processDecisionEventsDaily(state, opts?.eventFrequency || 'normal')
+    )
+  );
+  if (state.day % 10 === 0) {
+    measureSync('tick', 'processIntelFogPeriodic', () => processIntelFogPeriodic(state));
+  }
   measureSync('tick', 'processHydrologyDaily', () => processHydrologyDaily(state));
   dailyNews.push(
     ...measureSync('tick', 'runOrgTick', () =>
@@ -546,8 +566,9 @@ function runAiMonthlyDecisions(state: GameState) {
       }
     }
 
-    // 2b. Realistic Infrastructure Construction (rebalanced for 10,000 start treasury)
-    if (capProv && c.economy.treasury > 2800 && (c.globalRank <= 60 || Math.random() < 0.45)) {
+    // 2b. Realistic Infrastructure Construction (rebalanced for 10,000 start treasury & timed queue)
+    const hasActiveQueue = (state.constructionQueue || []).some((q) => q.countryId === c.id);
+    if (!hasActiveQueue && capProv && c.economy.treasury > 2800 && (c.globalRank <= 60 || Math.random() < 0.45)) {
       if (c.economy.resources.food < 75 && c.economy.treasury > 2200) {
         constructBuilding(state, c.id, capProv.id, 'farm');
       } else if (c.globalRank <= 35 && !capProv.buildings.airbase && c.economy.treasury > 4500) {

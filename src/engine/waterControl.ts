@@ -843,7 +843,7 @@ export function processWaterAndStraitsMonthly(state: GameState): void {
         const c = state.countries[cid];
         if (!c) continue;
         const tollUsd = Math.round(420 * (st.tollMultiplier - 1));
-        c.economy.treasury += Math.round(tollUsd * Math.max(1, c.usdRate * 0.08));
+        c.economy.treasury += tollUsd;
         if (c.economy.tradeProfile) c.economy.tradeProfile.canalRevenueMonthly += tollUsd;
       }
     }

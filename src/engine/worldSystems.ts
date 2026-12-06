@@ -17,6 +17,7 @@ import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
 import { convertUsdToCountryTreasury } from './internationalTrade';
 import { STRATEGIC_STRAITS } from './waterControl';
 import { syncCountryPopulationFromProvinces } from '../data/provincePopulation';
+import { createNaturalDisasterInProvince, processAidShipmentsDaily } from './disastersAndAid';
 
 function makeNews(
   state: GameState,
@@ -864,64 +865,30 @@ export function processDisastersDaily(state: GameState): NewsItem[] {
     }
   }
 
-  // Trigger occasional global disaster (~every 45 days on average, guaranteed visible cadence)
-  if (state.day > 10 && Math.random() < 0.022 && state.activeDisasters.length < 4) {
+  // Trigger occasional global disaster (~every 40 days on average, guaranteed visible cadence)
+  if (state.day > 10 && Math.random() < 0.025 && state.activeDisasters.length < 5) {
     const provs = Object.values(state.provinces);
     const prov = provs[Math.floor(Math.random() * provs.length)];
     const country = prov ? state.countries[prov.owner] : undefined;
     if (prov && country) {
-      const eligible = DISASTER_DEFS.filter((d) => !d.terrainMatch || d.terrainMatch.includes(prov.terrain));
-      const picked = eligible[Math.floor(Math.random() * eligible.length)] || DISASTER_DEFS[0];
-      const severity = Math.round(35 + Math.random() * 55);
-      const duration = Math.round(25 + severity * 0.45);
-      const dis: NaturalDisaster = {
-        id: `DIS_${state.day}_${prov.id}`,
-        type: picked.type,
-        nameTR: picked.nameTR,
-        countryId: country.id,
-        provinceId: prov.id,
-        provinceName: prov.name,
-        severity,
-        startedDay: state.day,
-        expiresDay: state.day + duration,
-        reliefFunded: false,
-      };
-      state.activeDisasters.unshift(dis);
-      prov.disasterType = picked.type;
-      prov.disasterUntilDay = dis.expiresDay;
-
-      // Apply immediate damage & realistic civilian casualties unless mitigated by automatic disaster fund
-      const fund = country.economy.disasterFund || 0;
-      const autoRelief = fund >= 1500;
-      const disasterCasualties = Math.min(
-        Math.round(prov.population * 0.008),
-        Math.round(severity * 45 * (autoRelief ? 0.25 : 1))
-      );
-      prov.population = Math.max(5000, prov.population - disasterCasualties);
-      syncCountryPopulationFromProvinces(state, country.id);
-
-      if (autoRelief) {
-        country.economy.disasterFund = Math.max(0, fund - 1500);
-        dis.reliefFunded = true;
-      } else {
-        prov.loyalty = Math.max(10, prov.loyalty - Math.round(severity * 0.14));
-        country.economy.resources.food = Math.max(0, country.economy.resources.food - Math.round(severity * 0.3));
-      }
-
-      if (country.isPlayer || country.globalRank <= 18) {
+      const dis = createNaturalDisasterInProvince(state, prov);
+      if (dis && (country.isPlayer || country.globalRank <= 22 || dis.severity >= 60)) {
         news.push(
           makeNews(
             state,
             country.id,
             'crisis',
-            `DOĞAL AFET: ${prov.name} (${country.nameTR}) — ${picked.nameTR}!`,
-            `${prov.name} bölgesinde ${picked.nameTR} meydana geldi (Şiddet: ${severity}/100). ${autoRelief ? 'Acil Afet Fonu otomatik devreye girdi.' : 'Acil yardım ve altyapı onarımı gerekiyor!'}`,
-            severity >= 70 || country.isPlayer
+            `DOĞAL AFET: ${prov.name} (${country.nameTR}) — ${dis.nameTR}!`,
+            `${prov.name} bölgesinde ${dis.nameTR} meydana geldi (Şiddet: ${dis.severity}/100). ${dis.reliefFunded ? 'Acil Afet Fonu otomatik devreye girdi.' : 'Uluslararası insani yardım ve acil müdahale bekleniyor!'}`,
+            dis.severity >= 68 || country.isPlayer
           )
         );
       }
     }
   }
+
+  // Advance humanitarian aid shipments
+  news.push(...processAidShipmentsDaily(state));
 
   return news;
 }

@@ -336,9 +336,9 @@ export function produceWeaponStock(
   const weapon = c ? getUnlockedWeaponSystemsForCountry(c).find((w) => w.id === weaponId) : undefined;
   if (!c || !weapon) return { ok: false, msg: 'Silah modeli bulunamadı.' };
   const unitUsd = weapon.category === 'warship' || weapon.category === 'fighter' ? 140 : weapon.category === 'tank' ? 85 : 32;
-  const cost = Math.round(batchUnits * unitUsd * Math.max(0.4, c.usdRate * 0.25));
+  const cost = Math.round(batchUnits * unitUsd);
   if (c.economy.treasury < cost) {
-    return { ok: false, msg: `Üretim için ${cost.toLocaleString('tr-TR')} ${c.currencyCode} gerekiyor.` };
+    return { ok: false, msg: `Üretim için ${Math.round(cost * c.usdRate).toLocaleString('tr-TR')} ${c.currencyCode} ($${cost.toLocaleString('tr-TR')}) gerekiyor.` };
   }
   c.economy.treasury -= cost;
   if (!c.weaponInventory) c.weaponInventory = {};
@@ -398,8 +398,8 @@ function buildArmsOfferForBuyer(
   const unitPriceUsd = getWeaponUnitPriceUsd(weapon.category, weapon.quality);
   const wantsLicense = weapon.category !== 'warship' && Math.random() < 0.25;
   const totalPriceUsd = Math.round(qty * unitPriceUsd * (wantsLicense ? 1.45 : 1.0));
-  const buyerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.25, buyer.usdRate) * 0.25);
-  const sellerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.25, seller.usdRate) * 0.25);
+  const buyerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.01, buyer.usdRate));
+  const sellerCurrencyAmount = Math.round(totalPriceUsd * Math.max(0.01, seller.usdRate));
 
   return {
     id: `AOFF_${buyerId}_${sellerId}_${state.day}_${Math.floor(Math.random() * 9999)}`,
@@ -586,8 +586,8 @@ export function respondArmsOffer(
     offer.quantity = newQty;
     offer.totalPriceUsd = newUsd;
     offer.unitPriceUsd = Math.round(newUsd / newQty);
-    offer.buyerCurrencyAmount = Math.round(newUsd * Math.max(0.25, buyer.usdRate) * 0.25);
-    offer.sellerCurrencyAmount = Math.round(newUsd * Math.max(0.25, seller.usdRate) * 0.25);
+    offer.buyerCurrencyAmount = Math.round(newUsd * Math.max(0.01, buyer.usdRate));
+    offer.sellerCurrencyAmount = Math.round(newUsd * Math.max(0.01, seller.usdRate));
     offer.isCountered = true;
     // Counter accepted -> fall through to finalize sale immediately!
   }
@@ -607,9 +607,9 @@ export function respondArmsOffer(
   if (!seller.weaponInventory) seller.weaponInventory = {};
   seller.weaponInventory[offer.weaponId] = avail - offer.quantity;
 
-  // Currency conversion into seller treasury & buyer treasury deduction
-  const buyerCost = Math.round(offer.totalPriceUsd * Math.max(0.25, buyer.usdRate) * 0.25);
-  const sellerGain = Math.round(offer.totalPriceUsd * Math.max(0.25, seller.usdRate) * 0.25);
+  // Base-USD treasury deduction & seller credit
+  const buyerCost = Math.round(offer.totalPriceUsd);
+  const sellerGain = Math.round(offer.totalPriceUsd);
   buyer.economy.treasury = Math.max(0, buyer.economy.treasury - buyerCost);
   seller.economy.treasury += sellerGain;
 

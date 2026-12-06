@@ -122,18 +122,31 @@ export const MainMenu: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() =>
-              onUpdateSettings({ ...settings, language: settings.language === 'tr' ? 'en' : 'tr' })
-            }
-            className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:border-amber-500/60"
-          >
-            {settings.language === 'tr' ? 'TR / Türkçe' : 'EN / English'}
-          </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center rounded bg-slate-900 border border-slate-700 p-0.5 text-[11px] font-semibold">
+            {([
+              ['tr', 'TR'],
+              ['en', 'EN'],
+              ['fr', 'FR'],
+              ['ja', 'JP'],
+            ] as const).map(([code, lbl]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, language: code })}
+                className={`px-2 py-1 rounded transition ${
+                  settings.language === code
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
           <button
             onClick={() => setPanel(panel === 'settings' ? 'home' : 'settings')}
-            className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:border-amber-500/60 flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:border-amber-500/60 flex items-center gap-1.5 whitespace-nowrap"
           >
             <Sliders className="w-3.5 h-3.5" />
             {t.settings}
@@ -533,11 +546,13 @@ export const MainMenu: React.FC<Props> = ({
                   <label className="text-xs text-slate-400 block mb-1">{t.language}</label>
                   <select
                     value={settings.language}
-                    onChange={(e) => onUpdateSettings({ ...settings, language: e.target.value as 'tr' | 'en' })}
+                    onChange={(e) => onUpdateSettings({ ...settings, language: e.target.value as GameSettings['language'] })}
                     className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm"
                   >
-                    <option value="tr">Türkçe</option>
-                    <option value="en">English</option>
+                    <option value="tr">Türkçe (TR)</option>
+                    <option value="en">English (EN)</option>
+                    <option value="fr">Français (FR)</option>
+                    <option value="ja">日本語 (JA)</option>
                   </select>
                 </div>
                 <div>
@@ -679,6 +694,83 @@ export const MainMenu: React.FC<Props> = ({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Wave 2 Controls: Map Units, Portrait Quality, Event Frequency */}
+                <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
+                  <div>
+                    <div className="text-slate-300 font-medium mb-1">{t.armyDisplayMode} & {t.armySymbolStyle}</div>
+                    <div className="grid grid-cols-3 gap-1.5 mb-1.5">
+                      {([
+                        ['detailed', t.armyDetailed],
+                        ['simple', t.armySimple],
+                        ['off', t.armyOff],
+                      ] as const).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, armyDisplayMode: val })}
+                          className={`py-1 rounded font-semibold border transition ${
+                            (settings.armyDisplayMode || 'detailed') === val
+                              ? 'bg-amber-500 text-slate-950 border-amber-400'
+                              : 'bg-slate-900 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        ['nato', t.natoSymbols],
+                        ['badge', t.badgeSymbols],
+                      ] as const).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, armySymbolStyle: val })}
+                          className={`py-1 rounded font-semibold border transition ${
+                            (settings.armySymbolStyle || 'nato') === val
+                              ? 'bg-sky-500 text-slate-950 border-sky-400'
+                              : 'bg-slate-900 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                    <div>
+                      <div className="text-slate-400 mb-1">{t.portraitStyleLabel}</div>
+                      <select
+                        value={settings.portraitStyle || 'realistic'}
+                        onChange={(e) =>
+                          onUpdateSettings({ ...settings, portraitStyle: e.target.value as GameSettings['portraitStyle'] })
+                        }
+                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                      >
+                        <option value="realistic">{t.portraitRealistic}</option>
+                        <option value="illustration">{t.portraitIllustration}</option>
+                        <option value="simple">{t.portraitSimple}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 mb-1">{t.eventFrequencyLabel}</div>
+                      <select
+                        value={settings.eventFrequency || 'normal'}
+                        onChange={(e) =>
+                          onUpdateSettings({ ...settings, eventFrequency: e.target.value as GameSettings['eventFrequency'] })
+                        }
+                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                      >
+                        <option value="off">{t.freqOff}</option>
+                        <option value="rare">{t.freqRare}</option>
+                        <option value="normal">{t.freqNormal}</option>
+                        <option value="frequent">{t.freqFrequent}</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>

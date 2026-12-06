@@ -17,9 +17,9 @@ import {
 } from '../data/peoplesCatalog';
 import { CustomExtendedRelative, GameSetupOptions, WorldMapRaw } from '../engine/state';
 import { GovernmentType, Language, PortraitDNA, ScenarioId } from '../types/game';
-import { TRANSLATIONS } from '../i18n/translations';
+import { TRANSLATIONS, getCountryNameIntl } from '../i18n/translations';
 import { PortraitAvatar } from './PortraitAvatar';
-import { generateRandomDNA } from '../visuals/portrait';
+import { generateRandomDNA, generateSeededPeopleDNA } from '../visuals/portrait';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -36,7 +36,7 @@ interface Props {
 }
 
 export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }) => {
-  const t = TRANSLATIONS[lang];
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.tr;
   const [scenarioId, setScenarioId] = useState<ScenarioId>('2026');
   const [countryId, setCountryId] = useState<string>('TUR');
   const [search, setSearch] = useState('');
@@ -65,7 +65,14 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [religionId, setReligionId] = useState(selectedMeta?.rel || 'islam');
   const [government, setGovernment] = useState<GovernmentType>(selectedMeta?.gov || 'republic');
   const [traits, setTraits] = useState<string[]>(['charismatic_orator', 'econ_professor']);
-  const [dna, setDna] = useState<PortraitDNA>(generateRandomDNA('male', 'suit'));
+  const [dna, setDna] = useState<PortraitDNA>(() =>
+    generateSeededPeopleDNA(
+      getDefaultPeopleForCountry(selectedMeta?.iso3 || 'TUR', selectedMeta?.region, selectedMeta?.civ).id,
+      'male',
+      'suit',
+      selectedMeta?.iso3 || 'TUR'
+    )
+  );
 
   // Custom ancestry builder (available only when creating a custom leader)
   const [ancestryEnabled, setAncestryEnabled] = useState(false);
@@ -130,6 +137,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
     if (meta) {
       const defPeople = getDefaultPeopleForCountry(iso3, meta.region, meta.civ);
       setPeopleId(defPeople.id);
+      setDna(generateSeededPeopleDNA(defPeople.id, gender, dna.outfit, iso3));
       setReligionId(meta.rel);
       setGovernment(meta.gov);
       setCustomCountryName('');
@@ -226,7 +234,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           {t.back}
         </button>
         <h2 className="font-display text-lg text-amber-400 tracking-wide truncate px-3">
-          {t.newGame} — {selectedMeta?.nameTR}
+          {t.newGame} — {selectedMeta ? getCountryNameIntl({ id: selectedMeta.iso3, iso2: selectedMeta.iso2, iso3: selectedMeta.iso3, nameTR: selectedMeta.nameTR, nameEN: selectedMeta.nameEN }, lang) : ''}
         </h2>
         <button
           onClick={() =>
@@ -336,15 +344,15 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <button
                   key={c.iso3}
                   onClick={() => handleSelectCountry(c.iso3)}
-                  className={`w-full text-left px-2.5 py-2 rounded border text-xs flex items-center justify-between ${
+                  className={`w-full text-left px-2.5 py-2 rounded border text-xs flex items-center justify-between gap-2 ${
                     countryId === c.iso3
                       ? 'bg-blue-600/20 border-blue-500 text-white'
                       : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700'
                   }`}
                 >
-                  <span className="truncate">
+                  <span className="min-w-0 truncate">
                     <span className="text-slate-500 font-mono-num mr-1.5">#{c.rank}</span>
-                    {lang === 'tr' ? c.nameTR : c.nameEN}
+                    {getCountryNameIntl({ id: c.iso3, iso2: c.iso2, iso3: c.iso3, nameTR: c.nameTR, nameEN: c.nameEN }, lang)}
                   </span>
                   <span className="text-[11px] font-mono-num text-amber-400 shrink-0">{c.currencyCode}</span>
                 </button>
@@ -879,7 +887,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setPeopleId(p.id)}
+                      onClick={() => {
+                        setPeopleId(p.id);
+                        setDna(generateSeededPeopleDNA(p.id, gender, dna.outfit, countryId));
+                      }}
                       className={`w-full text-left p-2 rounded border text-xs transition ${
                         selected
                           ? 'bg-amber-500/15 border-amber-500 text-amber-100'

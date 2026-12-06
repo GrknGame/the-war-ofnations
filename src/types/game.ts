@@ -1,4 +1,4 @@
-export type Language = 'tr' | 'en';
+export type Language = 'tr' | 'en' | 'fr' | 'ja';
 export type ScenarioId = '1914' | '1920' | '1939' | '2026';
 export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolute_monarchy' | 'one_party';
 export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions' | 'water';
@@ -24,7 +24,22 @@ export type UnitType =
   | 'naval_transport_light'
   | 'naval_transport_medium'
   | 'naval_transport_heavy';
+
+export type BuildingCategory =
+  | 'social'
+  | 'food'
+  | 'mining_energy'
+  | 'industry'
+  | 'military'
+  | 'infrastructure'
+  | 'finance'
+  | 'science'
+  | 'intel_security';
+
+export type BuildingSizeClass = 'small' | 'medium' | 'large' | 'mega';
+
 export type BuildingType =
+  // Existing 22
   | 'oil_refinery'
   | 'gold_mine'
   | 'silver_mine'
@@ -46,7 +61,67 @@ export type BuildingType =
   | 'highway'
   | 'airport'
   | 'trade_port'
-  | 'pipeline';
+  | 'pipeline'
+  // Halk & Sosyal (+5)
+  | 'hospital'
+  | 'housing_complex'
+  | 'police_station'
+  | 'courthouse'
+  | 'park_plaza'
+  // Gıda & Tarım (+3)
+  | 'grain_silo'
+  | 'irrigation_canal'
+  | 'fishery'
+  // Maden & Enerji (+5)
+  | 'coal_mine'
+  | 'iron_mine'
+  | 'lithium_mine'
+  | 'thermal_plant'
+  | 'nuclear_plant'
+  // Sanayi (+4)
+  | 'textile_factory'
+  | 'chemical_plant'
+  | 'cement_plant'
+  | 'arms_factory'
+  // Askeri (+4)
+  | 'barracks'
+  | 'radar_station'
+  | 'missile_battery'
+  | 'ammo_depot'
+  // Altyapı & Ulaşım (+3)
+  | 'logistics_hub'
+  | 'bridge_tunnel'
+  | 'telecom_tower'
+  // Ekonomi & Finans (+3)
+  | 'customs_gate'
+  | 'stock_exchange'
+  | 'free_trade_zone'
+  // Bilim & Teknoloji (+4)
+  | 'university'
+  | 'research_lab'
+  | 'space_center'
+  | 'supercomputer'
+  // İstihbarat & Güvenlik (+4)
+  | 'intel_agency'
+  | 'cyber_command'
+  | 'border_watch'
+  | 'rehab_prison';
+
+export interface ConstructionProject {
+  id: string;
+  countryId: string;
+  provinceId: number;
+  buildingType: BuildingType;
+  targetLevel: number;
+  sizeClass: BuildingSizeClass;
+  totalDays: number;
+  daysRemaining: number;
+  costPaidBase: number;
+  isPaused: boolean;
+  pauseReason?: 'siege' | 'queue' | 'no_power';
+  rushed?: boolean;
+  startedDay: number;
+}
 
 export type SocialClassId =
   | 'workers'
@@ -402,23 +477,7 @@ export type BarterAssetId =
   | 'economic_aid'
   | 'trade_privilege';
 
-export type SettlementCurrency = 'USD' | 'EUR' | 'GOLD' | 'LOCAL' | 'CLEARING';
-
-export interface MarketEventShock {
-  id: string;
-  title: string;
-  commodity: MarketCommodityId | 'all';
-  pctDelta: number;
-  expiresDay: number;
-}
-
-export interface WorldMarketState {
-  prices: Record<MarketCommodityId, number>;
-  prevPrices: Record<MarketCommodityId, number>;
-  demandIndex: Record<MarketCommodityId, number>;
-  supplyIndex: Record<MarketCommodityId, number>;
-  activeShocks: MarketEventShock[];
-}
+export type SettlementCurrency = 'USD' | 'EUR' | 'GOLD' | 'LOCAL' | 'SELLER' | 'BUYER' | 'CLEARING';
 
 export type AgreementType =
   | 'trade_import'
@@ -430,14 +489,17 @@ export type AgreementType =
   | 'transit_rights'
   | 'military_base';
 
-export type AgreementStatus =
-  | 'active'
-  | 'suspended'
-  | 'breached'
-  | 'expired'
-  | 'terminated'
-  | 'rejected'
-  | 'cancelled_war';
+export type AgreementStatus = 'active' | 'expired' | 'breached' | 'cancelled' | 'rejected' | 'suspended' | 'terminated' | 'cancelled_war';
+
+export type RiverBasinId =
+  | 'firat'
+  | 'dicle'
+  | 'nil'
+  | 'yangtze'
+  | 'indus'
+  | 'tuna'
+  | 'parana'
+  | 'colorado';
 
 export type StrategicStraitId =
   | 'istanbul_canakkale'
@@ -449,18 +511,6 @@ export type StrategicStraitId =
   | 'danish_straits'
   | 'panama';
 
-export type RiverBasinId = 'firat' | 'dicle' | 'nil' | 'yangtze' | 'indus' | 'tuna' | 'parana' | 'colorado';
-
-export type WaterControlLevel = 'full' | 'flow' | 'treaty' | 'none';
-
-export interface WaterControlResult {
-  izinVar: boolean;
-  seviye: WaterControlLevel;
-  sebep: string;
-  mümkünEylemler: string[];
-  ownerCountryId?: string;
-}
-
 export interface DamState {
   damId: string;
   damName: string;
@@ -468,7 +518,7 @@ export interface DamState {
   riverBasinId: RiverBasinId;
   upstreamRole: 'up' | 'mid' | 'down';
   flowMode: 'open' | 'restricted' | 'closed';
-  integrity: number; // 0-100
+  integrity: number;
   sabotagedUntilDay: number;
   lastActionDay: number;
 }
@@ -477,10 +527,32 @@ export interface StraitState {
   id: StrategicStraitId;
   nameTR: string;
   controllerIds: string[];
-  policy: 'open' | 'closed' | 'toll';
+  policy: 'open' | 'toll' | 'restricted' | 'closed';
   tollMultiplier: number;
   blockadedByCountryId: string | null;
   blockadedUntilDay: number;
+}
+
+export interface WaterControlResult {
+  izinVar: boolean;
+  seviye: 'full' | 'flow' | 'treaty' | 'none';
+  sebep: string;
+  mümkünEylemler: string[];
+  ownerCountryId?: string;
+}
+
+export interface WorldMarketState {
+  prices: Record<MarketCommodityId, number>;
+  prevPrices: Record<MarketCommodityId, number>;
+  demandIndex: Record<MarketCommodityId, number>;
+  supplyIndex: Record<MarketCommodityId, number>;
+  activeShocks: Array<{
+    id: string;
+    title: string;
+    commodity: MarketCommodityId | 'all';
+    pctDelta: number;
+    expiresDay: number;
+  }>;
 }
 
 export interface TreatyAgreement {
@@ -495,6 +567,8 @@ export interface TreatyAgreement {
   barterTakeResource?: Exclude<ResourceType, 'industry'>;
   barterTakeAmount?: number;
   pricePerUnitUsd?: number;
+  settlementCurrency?: 'USD' | 'EUR' | 'SELLER' | 'BUYER';
+  settlementCode?: string;
   pricingMode?: 'fixed' | 'floating';
   durationYears: number;
   durationMonths: number;
@@ -632,8 +706,52 @@ export interface CountryTradeProfile {
   revealedSecretsOf: string[];
 }
 
+export type BondKind = 'bill_3m' | 'bill_6m' | 'bill_12m' | 'bond_2y' | 'bond_5y' | 'bond_10y';
+
+export interface BondInstrument {
+  id: string;
+  kind: BondKind;
+  currency: 'LOCAL' | 'USD' | 'EUR';
+  principalBase: number;
+  principalOriginalFx: number;
+  issuedFxRate: number;
+  annualYieldPct: number;
+  monthlyCouponBase: number;
+  issuedDay: number;
+  maturityDay: number;
+  rolloverEnabled?: boolean;
+  status: 'active' | 'matured' | 'defaulted' | 'repaid';
+}
+
+export interface CreditRatingSnapshot {
+  day: number;
+  dateStr: string;
+  grade: 'AAA' | 'AA' | 'A' | 'BBB' | 'BB' | 'B' | 'CCC' | 'D';
+  score: number;
+  outlookTR: 'Pozitif' | 'Durağan' | 'Negatif';
+  reasons: string[];
+}
+
+export interface CentralBankState {
+  policyRatePct: number;
+  bonds: BondInstrument[];
+  ratingHistory: CreditRatingSnapshot[];
+  lastRatingDay: number;
+  inDefault: boolean;
+  defaultUntilDay: number;
+  minBudgetBufferBase: number;
+  autoGoldSaleEnabled: boolean;
+  autoGoldSaleUnits: number;
+  autoBorrowMode: 'off' | 'ask' | 'auto';
+  financingOrder: Array<'bond' | 'gold' | 'print'>;
+  fxDefenseSpentUsd: number;
+  fxReservesUsd?: number;
+  goldTonnes?: number;
+  isGoldEstimated?: boolean;
+}
+
 export interface CountryEconomy {
-  treasury: number;
+  treasury: number; // Base USD-equivalent internal units (10,000 start across all countries)
   secretTreasury: number;
   annualDiverted: number; // %20 güvenli yıllık aktarım sınırı
   secretOil?: number;
@@ -668,6 +786,8 @@ export interface CountryEconomy {
   exportSpecialty?: 'chips' | 'oil' | 'food' | 'steel' | 'machinery';
   disasterFund?: number;
   tradeProfile?: CountryTradeProfile;
+  centralBank?: CentralBankState;
+  fxHistory?: number[];
 }
 
 export interface TradeContract {
@@ -737,6 +857,7 @@ export interface CountryWarStats {
 export interface Country {
   id: string; // ISO3 or custom e.g. REB_TUR
   iso2: string;
+  iso3?: string;
   rank: number;
   nameTR: string;
   nameEN: string;
@@ -1006,6 +1127,7 @@ export interface ArmyUnit {
   outOfFuel?: boolean; // immobilized / grounded when fuel reaches 0
   homePortProvinceId?: number;
   mapOffset?: { dx: number; dy: number };
+  moveDaysRemaining?: number;
 }
 
 export interface ActiveBattle {
@@ -1281,6 +1403,23 @@ export interface ArmedGroupAttackMarker {
 
 export type NaturalDisasterType = 'earthquake' | 'tsunami' | 'wildfire' | 'flood' | 'drought' | 'volcano';
 
+export type DisasterAidKind = 'food' | 'shelter' | 'medical' | 'sar' | 'fuel' | 'financial';
+
+export interface AidShipment {
+  id: string;
+  senderCountryId: string;
+  targetCountryId: string;
+  disasterId: string;
+  kind: DisasterAidKind;
+  amount: number;
+  costUsd: number;
+  mode: 'air' | 'sea' | 'land';
+  startedDay: number;
+  arrivalDay: number;
+  totalDays: number;
+  interceptedPct?: number;
+}
+
 export interface NaturalDisaster {
   id: string;
   type: NaturalDisasterType;
@@ -1292,6 +1431,10 @@ export interface NaturalDisaster {
   startedDay: number;
   expiresDay: number;
   reliefFunded: boolean;
+  aidRequested?: boolean;
+  needs?: Record<DisasterAidKind, number>;
+  fulfilled?: Record<DisasterAidKind, number>;
+  contributors?: Record<string, number>;
 }
 
 export interface MigrationWave {
@@ -1301,6 +1444,124 @@ export interface MigrationWave {
   reason: 'war' | 'famine' | 'collapse' | 'disaster';
   peopleCount: number;
   day: number;
+}
+
+export type IntelFogLevel = 0 | 1 | 2 | 3;
+
+export interface IntelFogEntry {
+  level: IntelFogLevel;
+  updatedDay: number;
+  seedMonth: number;
+  source: string;
+  spyBoostUntilDay?: number;
+}
+
+export type DecisionEventCategory =
+  | 'economy_finance'
+  | 'labor_union'
+  | 'politics_opposition'
+  | 'society_health'
+  | 'education_science'
+  | 'military_security'
+  | 'foreign_affairs'
+  | 'energy_infra'
+  | 'religion_culture'
+  | 'media_justice'
+  | 'nature_environment'
+  | 'intelligence';
+
+export type EventFrequency = 'off' | 'rare' | 'normal' | 'frequent';
+
+export interface DecisionEventEffectSpec {
+  treasuryPctOfIncome?: number; // e.g. -0.35 means -35% of monthly income
+  treasuryFlatBase?: number;
+  inflationDelta?: number;
+  stabilityDelta?: number;
+  legitimacyDelta?: number;
+  unrestDelta?: number;
+  researchPointsDelta?: number;
+  intelDelta?: number;
+  oilDelta?: number;
+  foodDelta?: number;
+  manpowerDelta?: number;
+  relationAlliesDelta?: number;
+  relationNeighborsDelta?: number;
+  interestDelta?: number;
+  mediaControlDelta?: number;
+}
+
+export interface DecisionEventOptionSpec {
+  id: string;
+  labelTR: string;
+  labelEN?: string;
+  descTR: string;
+  descEN?: string;
+  minRegime?: 'democratic' | 'authoritarian';
+  proSummaryTR: string;
+  conSummaryTR: string;
+  effects: DecisionEventEffectSpec;
+  successChancePct?: number;
+  failEffects?: DecisionEventEffectSpec;
+  failSummaryTR?: string;
+  delayedMonths?: number;
+  delayedEffects?: DecisionEventEffectSpec;
+  delayedNewsTR?: string;
+  chainEventId?: string;
+}
+
+export interface DecisionEventDef {
+  id: string;
+  category: DecisionEventCategory;
+  titleTR: string;
+  titleEN?: string;
+  bodyTR: string;
+  bodyEN?: string;
+  ministerRole: MinisterRole;
+  recommendedOptionIdx: number;
+  minScenarioYear?: number;
+  requiresWar?: boolean;
+  requiresAtPeace?: boolean;
+  options: DecisionEventOptionSpec[];
+}
+
+export interface ActiveDecisionModal {
+  eventId: string;
+  category: DecisionEventCategory;
+  title: string;
+  body: string;
+  ministerRole: MinisterRole;
+  ministerTip: string;
+  recommendedOptionId: string;
+  options: Array<{
+    id: string;
+    label: string;
+    desc: string;
+    proSummary: string;
+    conSummary: string;
+    lockedReason?: string;
+    effectsSummary: string;
+    budgetCostBase?: number;
+  }>;
+}
+
+export interface DelayedDecisionEffect {
+  id: string;
+  countryId: string;
+  eventId: string;
+  triggerDay: number;
+  newsTR: string;
+  effects: DecisionEventEffectSpec;
+}
+
+export interface DecisionHistoryItem {
+  id: string;
+  eventId: string;
+  category: DecisionEventCategory;
+  title: string;
+  chosenLabel: string;
+  outcomeSummary: string;
+  day: number;
+  dateStr: string;
 }
 
 export interface NewsItem {
@@ -1315,6 +1576,8 @@ export interface NewsItem {
   newspaperMasthead?: string;
   editorialTone?: string;
   actionTab?: string;
+  i18nKey?: string;
+  i18nParams?: Record<string, string | number>;
 }
 
 export interface HistorySnapshot {
@@ -1344,6 +1607,10 @@ export interface GameSettings {
   waveAnimationEnabled?: boolean;
   armedGroupActivity?: ArmedGroupActivityLevel;
   fontScale?: number; // 0.85 (En Küçük) - 1.25 (En Büyük), default 1.0
+  armyDisplayMode?: 'detailed' | 'simple' | 'off';
+  armySymbolStyle?: 'nato' | 'badge';
+  portraitStyle?: 'realistic' | 'illustration' | 'simple';
+  eventFrequency?: EventFrequency;
 }
 
 export interface CustomEventRule {
@@ -1404,7 +1671,17 @@ export interface GameState {
   armedGroupAttackMarkers?: ArmedGroupAttackMarker[];
   countryIntelOnGroups?: Record<string, Record<string, number>>;
   activeDisasters?: NaturalDisaster[];
+  aidShipments?: AidShipment[];
+  humanitarianPoints?: Record<string, number>;
   migrationWaves?: MigrationWave[];
+  constructionQueue?: ConstructionProject[];
+  globalGoldPriceUsd?: number;
+  goldPriceHistory?: number[];
+  intelFog?: Record<string, Record<string, IntelFogEntry>>;
+  delayedEventEffects?: DelayedDecisionEffect[];
+  decisionHistory?: DecisionHistoryItem[];
+  lastDecisionEventDay?: number;
+  queuedDecisionEventIds?: string[];
   canalStates?: Record<string, { isClosed: boolean; expanded: boolean; level: number; tollMult: number; controllerId: string }>;
   lakeHealth?: Record<string, { waterLevel: number; pollution: number; droughtUntilDay: number }>;
   historyLog: HistorySnapshot[];
@@ -1455,6 +1732,11 @@ export interface GameState {
       loyalFactionIds: string[];
     };
     policyDecision?: PolicyDecisionModal;
+    decisionEvent?: ActiveDecisionModal;
+    autoBorrowPrompt?: {
+      deficitBase: number;
+      suggestedKind: 'bond' | 'gold' | 'print';
+    };
   };
   tutorialStep: number; // 0..18, -1 = completed/skipped
 }

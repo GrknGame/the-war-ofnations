@@ -48,6 +48,9 @@ import { initializeGovernanceForCountry } from './governance';
 import { SCENARIO_COUNTRY_RD_PROFILES } from '../data/techCatalog';
 import { ensureCountryResearchSystem } from './researchAdvanced';
 import { ensurePortAnchorsOnState } from './navalAnchors';
+import { getCurrencySpecForMeta } from '../data/currencyData';
+import { getCentralBankSeed } from '../data/centralBankData';
+import { ensureCentralBankState } from './centralBank';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -545,6 +548,9 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           : mc.nameEN
         : mc.nameEN;
 
+    const currSpec = getCurrencySpecForMeta(mc.iso3, mc.currencyCode, mc.currencyName, mc.usdRate);
+    const cbSeed = getCentralBankSeed(mc.iso3, effectiveTierRank);
+
     countries[mc.iso3] = {
       id: mc.iso3,
       iso2: mc.iso2,
@@ -555,10 +561,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       capital: mc.capital,
       population: mc.population,
       areaKm2: mc.areaKm2,
-      currencyCode: mc.currencyCode,
-      currencyName: mc.currencyName,
-      usdRate: mc.usdRate,
-      baseUsdRate: mc.usdRate,
+      currencyCode: currSpec.code,
+      currencyName: currSpec.nameTR,
+      usdRate: currSpec.usdRate,
+      baseUsdRate: currSpec.usdRate,
       color: mc.color,
       region: mc.region,
       civilizationId: chosenCiv,
@@ -604,7 +610,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         annualDivertedFood: 0,
         diversionScandals: 0,
         debt: 0,
-        interestRate: effectiveTierRank <= 15 ? 6.5 : 11.5,
+        interestRate: cbSeed.policyRatePct,
         inflation: effectiveTierRank <= 15 ? 4.2 : 9.5,
         taxRate: 22,
         spending: {
@@ -616,7 +622,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         },
         resources: {
           oil: effectiveTierRank <= 20 ? 220 : 95,
-          gold: effectiveTierRank <= 20 ? 90 : 30,
+          gold: cbSeed.goldUnits,
           silver: 80,
           food: 160 + ownedIds.length * 8,
           iron: 120,
@@ -630,6 +636,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         monthlyIncome: 1100,
         monthlyExpense: 920,
         printedMoneyThisYear: 0,
+        fxHistory: [currSpec.usdRate],
       },
       cabinet: {
         clericId: null,
@@ -730,6 +737,14 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     activeCrisis: null,
     globalOilPrice: 78,
     globalFoodPrice: 28,
+    globalGoldPriceUsd: 980,
+    goldPriceHistory: [920, 932, 945, 938, 950, 962, 958, 970, 965, 974, 977, 980],
+    constructionQueue: [],
+    aidShipments: [],
+    humanitarianPoints: {},
+    intelFog: {},
+    delayedEventEffects: [],
+    decisionHistory: [],
     historyLog: [],
     customEvents: [],
     pendingModals: {},
@@ -758,6 +773,13 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     }
   }
   initializeInternationalTrade(state);
+  for (const country of Object.values(state.countries)) {
+    const cbSeed = getCentralBankSeed(country.id, country.globalRank);
+    if (country.economy.tradeProfile) {
+      country.economy.tradeProfile.fxReservesUsd = cbSeed.fxReservesUsd;
+    }
+    ensureCentralBankState(state, country);
+  }
   initializeWaterAndStraits(state);
   initializeWeaponInventories(state);
   initializeAIPersonalitiesAndMemory(state);

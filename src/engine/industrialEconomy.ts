@@ -65,13 +65,29 @@ export function computeCountryLogisticsMetrics(state: GameState, countryId: stri
     const air = b.airport || 0;
     const tport = b.trade_port || 0;
     const pipe = b.pipeline || 0;
+    const logHub = b.logistics_hub || 0;
+    const bridge = b.bridge_tunnel || 0;
+    const cement = b.cement_plant || 0;
+    const depot = b.ammo_depot || 0;
+    const telecom = b.telecom_tower || 0;
     railCount += rail;
     highwayCount += hwy;
     airportCount += air;
     tradePortCount += tport;
     pipelineCount += pipe;
 
-    let provLog = 32 + rail * 14 + hwy * 11 + air * 12 + tport * 13 + pipe * 9;
+    let provLog =
+      32 +
+      rail * 14 +
+      hwy * 11 +
+      air * 12 +
+      tport * 13 +
+      pipe * 9 +
+      logHub * 16 +
+      bridge * 12 +
+      cement * 6 +
+      depot * 7 +
+      telecom * 8;
     if (p.occupiedBy && p.occupiedBy !== p.owner) {
       provLog *= 0.45;
       disruptedProvinces += 1;
@@ -105,10 +121,21 @@ export function computeCountryLogisticsMetrics(state: GameState, countryId: stri
 
 export function getProvinceLogisticsBonus(state: GameState, prov: Province): number {
   const b = prov.buildings || {};
-  let score = 1.0 + (b.railway || 0) * 0.14 + (b.highway || 0) * 0.1 + (b.airport || 0) * 0.11 + (b.trade_port || 0) * 0.12 + (b.pipeline || 0) * 0.08;
+  let score =
+    1.0 +
+    (b.railway || 0) * 0.14 +
+    (b.highway || 0) * 0.1 +
+    (b.airport || 0) * 0.11 +
+    (b.trade_port || 0) * 0.12 +
+    (b.pipeline || 0) * 0.08 +
+    (b.logistics_hub || 0) * 0.18 +
+    (b.bridge_tunnel || 0) * 0.12 +
+    (b.cement_plant || 0) * 0.05 +
+    (b.ammo_depot || 0) * 0.06 +
+    (b.telecom_tower || 0) * 0.07;
   if (prov.occupiedBy && prov.occupiedBy !== prov.owner) score *= 0.48;
   if (prov.disasterUntilDay && prov.disasterUntilDay > state.day) score *= 0.68;
-  return Math.min(2.1, score);
+  return Math.min(2.35, score);
 }
 
 const SECTOR_TEMPLATES: { sector: CompanySector; suffix: string; basePrice: number; defaultOwn: CompanyOwnership; tradeFocus: Company['tradeFocus'] }[] = [
@@ -208,6 +235,8 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   let refineries = 0;
   let farms = 0;
   let dams = 0;
+  let thermalPlants = 0;
+  let nuclearPlants = 0;
 
   for (const p of ownedProvs) {
     const b = p.buildings || {};
@@ -218,10 +247,20 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     refineries += b.oil_refinery || 0;
     farms += b.farm || 0;
     dams += b.dam || 0;
+    thermalPlants += b.thermal_plant || 0;
+    nuclearPlants += b.nuclear_plant || 0;
   }
 
   const logisticsFactor = 0.45 + (metrics.logisticsScore / 100) * 0.85;
-  const electricitySupply = Math.round(80 + dams * 42 + refineries * 24 + (country.economy.resources.coal || 0) * 0.8 + ownedProvs.length * 10);
+  const electricitySupply = Math.round(
+    80 +
+      dams * 85 +
+      thermalPlants * 95 +
+      nuclearPlants * 280 +
+      refineries * 24 +
+      (country.economy.resources.coal || 0) * 0.8 +
+      ownedProvs.length * 10
+  );
   const electricityDemand = Math.round(45 + steelMills * 22 + machineryPlants * 26 + tankPlants * 30 + chipFabs * 34 + refineries * 15);
   country.economy.electricitySupply = electricitySupply;
   country.economy.electricityDemand = electricityDemand;
