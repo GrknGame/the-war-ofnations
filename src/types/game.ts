@@ -2,7 +2,7 @@ export type Language = 'tr' | 'en' | 'fr' | 'ja';
 export type ScenarioId = '1914' | '1920' | '1939' | '2026';
 export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolute_monarchy' | 'one_party';
 export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions' | 'water';
-export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=10s/day, 2=5s/day, 3=1s/day
+export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=4s/day, 2=2s/day, 3=0.5s/day
 export type ResourceType = 'oil' | 'gold' | 'silver' | 'food' | 'iron' | 'coal' | 'timber' | 'uranium' | 'lithium' | 'industry';
 export type UnitType =
   | 'infantry'

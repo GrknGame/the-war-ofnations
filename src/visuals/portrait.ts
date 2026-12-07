@@ -51,14 +51,14 @@ export function generateSeededPeopleDNA(
 
   return {
     gender: g,
-    skinTone: skinPool[h % skinPool.length],
-    faceShape: faceShapes[(h >> 3) % faceShapes.length],
-    eyeStyle: eyeStyles[(h >> 6) % eyeStyles.length],
-    hairStyle: g === 'male' ? HAIR_STYLES_MALE[(h >> 9) % HAIR_STYLES_MALE.length] : HAIR_STYLES_FEMALE[(h >> 9) % HAIR_STYLES_FEMALE.length],
-    hairColor: hairPool[(h >> 12) % hairPool.length],
-    facialHair: g === 'male' ? facialHairs[(h >> 15) % facialHairs.length] : 'none',
+    skinTone: skinPool[h % skinPool.length] || SKIN_TONES[0],
+    faceShape: faceShapes[(h >>> 3) % faceShapes.length],
+    eyeStyle: eyeStyles[(h >>> 6) % eyeStyles.length],
+    hairStyle: g === 'male' ? HAIR_STYLES_MALE[(h >>> 9) % HAIR_STYLES_MALE.length] : HAIR_STYLES_FEMALE[(h >>> 9) % HAIR_STYLES_FEMALE.length],
+    hairColor: hairPool[(h >>> 12) % hairPool.length] || HAIR_COLORS[0],
+    facialHair: g === 'male' ? facialHairs[(h >>> 15) % facialHairs.length] : 'none',
     outfit: outfit || 'suit',
-    accessory: accs[(h >> 18) % accs.length],
+    accessory: accs[(h >>> 18) % accs.length],
   };
 }
 
@@ -93,7 +93,9 @@ export function generateChildDNA(parentA: PortraitDNA, parentB: PortraitDNA, gen
 }
 
 function shadeHex(hex: string, percent: number): string {
-  const num = parseInt(hex.replace('#', ''), 16);
+  const safeHex = typeof hex === 'string' && hex.trim() ? hex : '#808080';
+  const num = parseInt(safeHex.replace('#', ''), 16);
+  if (Number.isNaN(num)) return '#808080';
   const amt = Math.round(2.55 * percent);
   const R = Math.max(0, Math.min(255, (num >> 16) + amt));
   const G = Math.max(0, Math.min(255, ((num >> 8) & 0x00ff) + amt));
@@ -139,13 +141,13 @@ export function renderPortraitSVG(
   const cached = PORTRAIT_SVG_CACHE.get(cacheKey);
   if (cached) return cached;
 
-  const skin = dna.skinTone;
+  const skin = dna.skinTone || '#eeb99f';
   const skinShadow = shadeHex(skin, -16);
   const skinDeepShadow = shadeHex(skin, -26);
   const skinLight = shadeHex(skin, 9);
 
   // Smooth 5-year aging hair stages
-  let hairColor = dna.hairColor;
+  let hairColor = dna.hairColor || '#1c1917';
   let templeGray = false;
   if (ageBracket >= 70) hairColor = '#e2e8f0';
   else if (ageBracket >= 60) hairColor = '#cbd5e1';

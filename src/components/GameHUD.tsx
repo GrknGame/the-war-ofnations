@@ -413,7 +413,7 @@ interface Props {
 
 const TUTORIAL_STEPS = [
   '1/18 Hoş Geldiniz! Yukarıda Bütçenizi, Gizli Kasanızı ve Küresel Sıralamanızı (#) görebilirsiniz.',
-  '2/18 Sağ üstten oyun hızını (10sn / 5sn / 1sn) yönetebilir veya Space ile duraklatabilirsiniz.',
+  '2/18 Sağ üstten oyun hızını (4sn / 2sn / 0.5sn) yönetebilir veya Space ile duraklatabilirsiniz.',
   '3/18 Haritada istediğiniz bir ile tıklayarak nüfus, kaynak, sadakat ve bina detaylarını inceleyin.',
   '4/18 Ekonomi (E): Vergi oranını ve 5 bütçe harcama kalemini buradan yönetin.',
   '5/18 Kişisel Servet: Kişi sekmesinden yıllık %20 sınırıyla para, petrol ve gıda aktarabilir; sınırı aşarsanız skandal çıkar.',
@@ -956,13 +956,13 @@ export const GameHUD: React.FC<Props> = ({
             <button onClick={() => onSetSpeed(0)} title="Duraklat (Space)" className={`p-1.5 ${state.speed === 0 ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>
               <Pause className="w-3.5 h-3.5" />
             </button>
-            <button onClick={() => onSetSpeed(1)} title="1x (10sn/gün)" className={`px-2 py-1 text-[11px] font-mono-num ${state.speed === 1 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
+            <button onClick={() => onSetSpeed(1)} title={t(lang, 'speed1')} className={`px-2 py-1 text-[11px] font-mono-num ${state.speed === 1 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
               1x
             </button>
-            <button onClick={() => onSetSpeed(2)} title="2x (5sn/gün)" className={`px-2 py-1 text-[11px] font-mono-num ${state.speed === 2 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
+            <button onClick={() => onSetSpeed(2)} title={t(lang, 'speed2')} className={`px-2 py-1 text-[11px] font-mono-num ${state.speed === 2 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
               2x
             </button>
-            <button onClick={() => onSetSpeed(3)} title="3x (1sn/gün)" className={`px-1.5 py-1 text-[11px] font-mono-num flex items-center ${state.speed === 3 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
+            <button onClick={() => onSetSpeed(3)} title={t(lang, 'speed3')} className={`px-1.5 py-1 text-[11px] font-mono-num flex items-center ${state.speed === 3 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
               <FastForward className="w-3 h-3 mr-0.5" />3x
             </button>
           </div>
@@ -6634,7 +6634,7 @@ export const GameHUD: React.FC<Props> = ({
 
                       <div className="p-2 rounded bg-slate-900 border border-slate-800/80">
                         <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                          <Coins className="w-3 h-3 text-emerald-400" /> Para & Hazine
+                          <Coins className="w-3 h-3 text-emerald-400" /> Para & Bütçe
                         </div>
                         <div className="text-emerald-400 font-semibold mt-0.5 truncate">
                           {visTreasury.hidden ? (

@@ -250,7 +250,7 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
               <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
                 <div className="flex items-center gap-2 text-rose-400">
                   <AlertTriangle className="w-5 h-5 shrink-0" />
-                  <h3 className="font-display text-base font-bold">Hazine Açığı & Acil Finansman</h3>
+                  <h3 className="font-display text-base font-bold">Bütçe Açığı & Acil Finansman</h3>
                 </div>
                 <button
                   type="button"
@@ -265,7 +265,7 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                 </button>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Aylık hazine açığınız <strong className="text-rose-300 font-mono-num">{formattedDeficit}</strong> seviyesine ulaştı. Açığı kapatmak için Merkez Bankası aracı seçebilirsiniz:
+                Aylık bütçe açığınız <strong className="text-rose-300 font-mono-num">{formattedDeficit}</strong> seviyesine ulaştı. Açığı kapatmak için Merkez Bankası aracı seçebilirsiniz:
               </p>
               <div className="space-y-2 text-xs">
                 <button

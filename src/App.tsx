@@ -40,9 +40,9 @@ import { measureClick, recordPerfSample } from './utils/perfMonitor';
 const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions', 'water'];
 const SPEED_MS: Record<GameSpeed, number> = {
   0: 0,
-  1: 10000, // 10s/day
-  2: 5000,  // 5s/day
-  3: 1000,  // 1s/day
+  1: 4000, // 4s/day
+  2: 2000, // 2s/day
+  3: 500,  // 0.5s/day
 };
 
 export default function App() {
