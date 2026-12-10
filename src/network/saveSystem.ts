@@ -11,6 +11,7 @@ import { ensurePortAnchorsOnState, relocateStrandedNavalUnits } from '../engine/
 import { auditInvalidAgreementsOnSaveLoad } from '../engine/internationalTrade';
 import { getCurrencySpecForMeta } from '../data/currencyData';
 import { ensureCentralBankState } from '../engine/centralBank';
+import { ensureSocialClassesInitialized } from '../engine/socialClasses';
 import { Language } from '../types/game';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
@@ -80,6 +81,8 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
   if (!Array.isArray(rawState.delayedEventEffects)) rawState.delayedEventEffects = [];
   if (!Array.isArray(rawState.decisionHistory)) rawState.decisionHistory = [];
   if (!Array.isArray(rawState.queuedDecisionEventIds)) rawState.queuedDecisionEventIds = [];
+  if (!Array.isArray(rawState.diplomaticHistory)) rawState.diplomaticHistory = [];
+  if (typeof rawState.visibilityRevision !== 'number') rawState.visibilityRevision = 1;
   if (typeof rawState.globalGoldPriceUsd !== 'number') rawState.globalGoldPriceUsd = 2650;
   if (!Array.isArray(rawState.goldPriceHistory) || rawState.goldPriceHistory.length === 0) {
     rawState.goldPriceHistory = [rawState.globalGoldPriceUsd];
@@ -116,6 +119,13 @@ export function normalizeLoadedGameState(rawState: GameState): GameState {
       c.economy.industrialChains.fuel = unifiedOil;
     }
     ensureCentralBankState(rawState, c);
+    ensureSocialClassesInitialized(c);
+    for (const rel of Object.values(c.relations || {})) {
+      if (rel.militaryAccess) {
+        if (rel.militaryAccessGiven === undefined) rel.militaryAccessGiven = true;
+        if (rel.militaryAccessReceived === undefined) rel.militaryAccessReceived = true;
+      }
+    }
   }
   for (const a of Object.values(rawState.armies || {})) {
     if (a.fuelLevel === undefined) a.fuelLevel = 100;
@@ -199,6 +209,14 @@ export function loadGameSettings(): GameSettings {
         armySymbolStyle: parsed.armySymbolStyle || 'nato',
         portraitStyle: parsed.portraitStyle || defaultPortrait,
         eventFrequency: parsed.eventFrequency || 'normal',
+        zoomSensitivity: typeof parsed.zoomSensitivity === 'number' ? Math.max(0.5, Math.min(2.0, parsed.zoomSensitivity)) : 1.0,
+        unitBadgeScale: typeof parsed.unitBadgeScale === 'number' ? Math.max(0.9, Math.min(1.4, parsed.unitBadgeScale)) : 1.18,
+        foreignUnitVisibility:
+          parsed.foreignUnitVisibility === 'war_only' ||
+          parsed.foreignUnitVisibility === 'war_and_border' ||
+          parsed.foreignUnitVisibility === 'all'
+            ? parsed.foreignUnitVisibility
+            : 'war_only',
       };
     }
   } catch {}
@@ -216,6 +234,9 @@ export function loadGameSettings(): GameSettings {
     armySymbolStyle: 'nato',
     portraitStyle: defaultPortrait,
     eventFrequency: 'normal',
+    zoomSensitivity: 1.0,
+    unitBadgeScale: 1.18,
+    foreignUnitVisibility: 'war_only',
   };
 }
 

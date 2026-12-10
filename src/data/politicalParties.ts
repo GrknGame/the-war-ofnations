@@ -1415,7 +1415,7 @@ export const REAL_PARTY_LEADERS: Record<string, string[]> = {
 const HISTORICAL_PARTIES_BY_SCENARIO: Partial<Record<ScenarioId, Record<string, PartyTemplate[]>>> = {
   '1914': {
     TUR: [
-      { name: 'İttihat ve Terakki Fırkası', ideology: 'nationalist', popularity: 52, leaderName: 'Enver Paşa' },
+      { name: 'İttihat ve Terakki Fırkası', ideology: 'nationalist', popularity: 52, leaderName: 'Said Halim Paşa / Enver Paşa' },
       { name: 'Hürriyet ve İtilaf Fırkası', ideology: 'liberal', popularity: 24, leaderName: 'Prens Sabahaddin' },
       { name: 'Osmanlı Ahrar Fırkası', ideology: 'center', popularity: 14, leaderName: 'Damat Ferit Paşa' },
       { name: 'Osmanlı Sosyalist Fırkası', ideology: 'socialist', popularity: 10, leaderName: 'Hüseyin Hilmi' },
@@ -1621,6 +1621,11 @@ const HISTORICAL_PARTIES_BY_SCENARIO: Partial<Record<ScenarioId, Record<string, 
 
 const HISTORICAL_COUNTRY_LEADERS: Partial<Record<ScenarioId, Record<string, string>>> = {
   '1914': {
+    TUR: 'Sultan V. Mehmed',
+    AUT: 'İmparator I. Franz Joseph',
+    ITA: 'III. Vittorio Emanuele',
+    JPN: 'İmparator Taishō',
+    CHN: 'Yuan Shikai',
     BEL: 'I. Albert',
     NLD: 'Pieter Cort van der Linden',
     SWE: 'Hjalmar Hammarskjöld',
@@ -1670,6 +1675,7 @@ const HISTORICAL_COUNTRY_LEADERS: Partial<Record<ScenarioId, Record<string, stri
     ETH: 'Zewditu',
   },
   '1939': {
+    JPN: 'İmparator Hirohito',
     BEL: 'Hubert Pierlot',
     NLD: 'Dirk Jan de Geer',
     SWE: 'Per Albin Hansson',
@@ -1704,10 +1710,10 @@ export function getScenarioRealLeaderName(
   region?: string,
   civilizationId?: string
 ): string {
-  const histParties = HISTORICAL_PARTIES_BY_SCENARIO[scenarioId]?.[iso3];
-  if (histParties?.[0]?.leaderName) return histParties[0].leaderName;
   const histLead = HISTORICAL_COUNTRY_LEADERS[scenarioId]?.[iso3];
   if (histLead) return histLead;
+  const histParties = HISTORICAL_PARTIES_BY_SCENARIO[scenarioId]?.[iso3];
+  if (histParties?.[0]?.leaderName) return histParties[0].leaderName;
   if (scenarioId === '2026' && REAL_PARTY_LEADERS[iso3]?.[0]) {
     return REAL_PARTY_LEADERS[iso3][0];
   }

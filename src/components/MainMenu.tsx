@@ -773,6 +773,71 @@ export const MainMenu: React.FC<Props> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Wave 3 Controls: Zoom Sensitivity, Unit Badge Size, Foreign Unit Visibility */}
+                <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-slate-300">
+                      <span>{t.zoomSensitivity}</span>
+                      <span className="font-mono-num text-amber-300">
+                        {(settings.zoomSensitivity ?? 1.0).toFixed(1)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.0}
+                      step={0.1}
+                      value={settings.zoomSensitivity ?? 1.0}
+                      onChange={(e) =>
+                        onUpdateSettings({ ...settings, zoomSensitivity: Number(e.target.value) })
+                      }
+                      className="w-full accent-amber-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-slate-300">
+                      <span>{t.unitBadgeScale}</span>
+                      <span className="font-mono-num text-sky-300">
+                        {Math.round((settings.unitBadgeScale ?? 1.18) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.9}
+                      max={1.4}
+                      step={0.02}
+                      value={settings.unitBadgeScale ?? 1.18}
+                      onChange={(e) =>
+                        onUpdateSettings({ ...settings, unitBadgeScale: Number(e.target.value) })
+                      }
+                      className="w-full accent-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="text-slate-300 font-medium mb-1">{t.foreignUnitVisibility}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        ['war_only', t.visWarOnly],
+                        ['war_and_border', t.visWarAndBorder],
+                        ['all', t.visAll],
+                      ] as const).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, foreignUnitVisibility: val })}
+                          className={`py-1 px-1.5 rounded font-semibold border transition truncate ${
+                            (settings.foreignUnitVisibility || 'war_only') === val
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}

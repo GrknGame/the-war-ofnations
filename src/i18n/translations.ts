@@ -3,6 +3,7 @@ export {
   GLOSSARY_ITEMS,
   BUILDING_CATEGORY_LABELS,
   t,
+  useTranslation,
   getMissingTranslationKeys,
   formatNumberIntl,
   formatDateIntl,

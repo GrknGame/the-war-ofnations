@@ -13,6 +13,7 @@ import {
 import { formatGameDate } from './dynasty';
 import { addMoney, formatCurrencyAmount } from './currency';
 import { getScenarioYearFromState } from './construction';
+import { ensureSocialClassesInitialized } from './socialClasses';
 
 export function getDecisionEventCadenceDays(freq: EventFrequency = 'normal'): number {
   switch (freq) {
@@ -143,6 +144,35 @@ function applyDecisionEffectsToCountry(state: GameState, country: Country, fx: D
         other.relations[country.id].score = Math.max(-100, Math.min(100, other.relations[country.id].score + fx.relationNeighborsDelta));
       }
     }
+  }
+
+  // Ripple decision event effects gently into relevant social classes
+  const classes = ensureSocialClassesInitialized(country);
+  const bump = (id: keyof typeof classes, d: number) => {
+    classes[id].happiness = Math.max(4, Math.min(98, Math.round(classes[id].happiness + d)));
+  };
+  if (fx.inflationDelta) {
+    const infImpact = Math.max(-5, Math.min(4, Math.round(-fx.inflationDelta * 1.4)));
+    bump('workers', infImpact);
+    bump('retirees', infImpact);
+    bump('civil_servants', Math.round(infImpact * 0.8));
+  }
+  if (fx.interestDelta) {
+    bump('business', Math.max(-4, Math.min(4, Math.round(-fx.interestDelta * 1.2))));
+  }
+  if (fx.foodDelta) {
+    bump('farmers', fx.foodDelta > 0 ? 2 : -2);
+    bump('workers', fx.foodDelta > 0 ? 1 : -2);
+  }
+  if (fx.researchPointsDelta) {
+    bump('students', fx.researchPointsDelta > 0 ? 3 : -2);
+  }
+  if (fx.mediaControlDelta) {
+    bump('students', fx.mediaControlDelta > 0 ? -2 : 2);
+  }
+  if (fx.stabilityDelta) {
+    bump('business', Math.max(-3, Math.min(3, Math.round(fx.stabilityDelta * 0.4))));
+    bump('retirees', Math.max(-3, Math.min(3, Math.round(fx.stabilityDelta * 0.35))));
   }
 }
 
@@ -316,6 +346,22 @@ export function resolvePlayerDecisionEvent(
   const succeeded = opt.successChancePct ? Math.random() * 100 <= opt.successChancePct : true;
   const appliedEffects = succeeded ? opt.effects : (opt.failEffects || opt.effects);
   applyDecisionEffectsToCountry(state, player, appliedEffects);
+
+  // Category-level social class alignment ripple
+  const classes = ensureSocialClassesInitialized(player);
+  const sign = (appliedEffects.stabilityDelta || 0) >= 0 && (appliedEffects.unrestDelta || 0) <= 0 ? 2 : -2;
+  if (ev.category === 'labor_union') {
+    classes.workers.happiness = Math.max(4, Math.min(98, classes.workers.happiness + sign * 2));
+  } else if (ev.category === 'economy_finance') {
+    classes.business.happiness = Math.max(4, Math.min(98, classes.business.happiness + sign));
+  } else if (ev.category === 'military_security') {
+    classes.soldiers.happiness = Math.max(4, Math.min(98, classes.soldiers.happiness + sign * 2));
+  } else if (ev.category === 'education_science') {
+    classes.students.happiness = Math.max(4, Math.min(98, classes.students.happiness + sign * 2));
+  } else if (ev.category === 'society_health') {
+    classes.retirees.happiness = Math.max(4, Math.min(98, classes.retirees.happiness + sign));
+    classes.civil_servants.happiness = Math.max(4, Math.min(98, classes.civil_servants.happiness + sign));
+  }
 
   if (opt.delayedEffects && opt.delayedMonths && opt.delayedMonths > 0) {
     if (!state.delayedEventEffects) state.delayedEventEffects = [];

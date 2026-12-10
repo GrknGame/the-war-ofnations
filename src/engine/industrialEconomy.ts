@@ -70,6 +70,7 @@ export function computeCountryLogisticsMetrics(state: GameState, countryId: stri
     const cement = b.cement_plant || 0;
     const depot = b.ammo_depot || 0;
     const telecom = b.telecom_tower || 0;
+    const timber = b.timber_mill || 0;
     railCount += rail;
     highwayCount += hwy;
     airportCount += air;
@@ -87,7 +88,8 @@ export function computeCountryLogisticsMetrics(state: GameState, countryId: stri
       bridge * 12 +
       cement * 6 +
       depot * 7 +
-      telecom * 8;
+      telecom * 8 +
+      timber * 4;
     if (p.occupiedBy && p.occupiedBy !== p.owner) {
       provLog *= 0.45;
       disruptedProvinces += 1;
@@ -132,7 +134,8 @@ export function getProvinceLogisticsBonus(state: GameState, prov: Province): num
     (b.bridge_tunnel || 0) * 0.12 +
     (b.cement_plant || 0) * 0.05 +
     (b.ammo_depot || 0) * 0.06 +
-    (b.telecom_tower || 0) * 0.07;
+    (b.telecom_tower || 0) * 0.07 +
+    (b.timber_mill || 0) * 0.04;
   if (prov.occupiedBy && prov.occupiedBy !== prov.owner) score *= 0.48;
   if (prov.disasterUntilDay && prov.disasterUntilDay > state.day) score *= 0.68;
   return Math.min(2.35, score);
@@ -270,7 +273,11 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   const laborFactor = 0.72 + (workersMood / 100) * 0.4;
   const globalHealth = state.globalSupplyHealth || { chips: 88, oil: 85, food: 90, steel: 88, machinery: 86 };
   const chipSupplyFactor = Math.max(0.55, globalHealth.chips / 100);
-  const eff = logisticsFactor * powerRatio * laborFactor;
+  const taxActivityDrag =
+    country.economy.taxRate > 26
+      ? Math.max(0.55, 1 - Math.pow((country.economy.taxRate - 26) / 29, 1.25) * 0.42)
+      : 1.0;
+  const eff = logisticsFactor * powerRatio * laborFactor * taxActivityDrag;
 
   let chainRevenue = 0;
 

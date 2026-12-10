@@ -2,6 +2,7 @@ import { Character, Country, Faction, GameState, NewsItem } from '../types/game'
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
 import { recomputeGlobalRanks } from './state';
+import { bumpVisibilityRevision } from './unitVisibility';
 import { computeClassElectionBonus } from './governance';
 import { applyElectionAllyPacts } from './relations';
 import {
@@ -231,12 +232,18 @@ export function computeInstabilityCoupRisk(
 
   const lowLoyaltyFactions = c.factions.filter((f) => !f.isPurged && f.loyalty < 45).length;
   const ohalPenalty = c.ohalUntilDay > state.day ? 6 : 0;
+  const soldiers = c.socialClasses?.soldiers;
+  const soldierCoupDelta =
+    soldiers && soldiers.happiness < 42
+      ? Math.min(15, Math.round((42 - soldiers.happiness) * 0.35 + ((soldiers.anger || 0) > 50 ? 4 : 0)))
+      : 0;
   const rawScore =
     (c.unrest || 0) * 0.55 +
     Math.max(0, 58 - c.stability) * 0.65 +
     Math.max(0, 52 - c.legitimacy) * 0.45 +
     lowLoyaltyFactions * 4 +
-    ohalPenalty;
+    ohalPenalty +
+    soldierCoupDelta;
 
   const instabilityScore = Math.max(0, Math.min(100, Math.round(rawScore)));
   const dailyChance =
@@ -862,6 +869,7 @@ export function oppositionStartCivilWar(
     targetCountryId: countryId,
   };
 
+  bumpVisibilityRevision(state);
   return {
     ok: true,
     msg: `İÇ SAVAŞ BAŞLADI! ${rebelProvs.length} il ve ${unitCount} tugayla başkent üzerine yürüyün!`,
@@ -1462,6 +1470,7 @@ export function launchForeignFactionCivilWar(
     countryId: civId,
   });
 
+  bumpVisibilityRevision(state);
   return {
     ok: true,
     warId,
@@ -1618,6 +1627,7 @@ export function settleSponsoredCivilWarPartition(
     sponsorC.relations[civId] = { ...civC.relations[sponsorId] };
   }
   recomputeGlobalRanks(state);
+  bumpVisibilityRevision(state);
 
   const leaderName = state.characters[civC.leaderId]?.name || civC.parties[0]?.leaderName || 'Devlet Başkanı';
   state.news.unshift({

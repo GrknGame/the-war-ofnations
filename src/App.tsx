@@ -40,9 +40,9 @@ import { measureClick, recordPerfSample } from './utils/perfMonitor';
 const MAP_MODES: MapMode[] = ['political', 'war', 'resources', 'loyalty', 'alliances', 'terrain', 'religion', 'factions', 'water'];
 const SPEED_MS: Record<GameSpeed, number> = {
   0: 0,
-  1: 4000, // 4s/day
-  2: 2000, // 2s/day
-  3: 500,  // 0.5s/day
+  1: 3000, // 3s/day
+  2: 1000, // 1s/day
+  3: 200,  // 0.2s/day
 };
 
 export default function App() {
@@ -212,7 +212,7 @@ export default function App() {
 
   const isMpHost = !gameState?.isMultiplayer || lobby?.hostId === profile.playerId;
 
-  // Simulation Day Tick Timer (3 speeds: 10s / 5s / 1s)
+  // Simulation Day Tick Timer (3 speeds: 3s / 1s / 0.2s)
   useEffect(() => {
     if (view !== 'game' || !gameState || gameState.speed === 0) return;
     if (gameState.isMultiplayer && !isMpHost) return; // Host runs authoritative simulation
@@ -680,6 +680,9 @@ export default function App() {
           peaceSelectedProvinceIds={peaceAnnexIds}
           armyInspectorOpen={armyInspectorOpen}
           sensitivity={settings.sensitivity}
+          zoomSensitivity={settings.zoomSensitivity ?? 1.0}
+          unitBadgeScale={settings.unitBadgeScale ?? 1.18}
+          foreignUnitVisibility={settings.foreignUnitVisibility || 'war_only'}
           fontScale={settings.fontScale ?? 1.0}
           lang={settings.language}
           armyDisplayMode={settings.armyDisplayMode}
@@ -902,6 +905,11 @@ export default function App() {
           onResetEditLabel={handleResetEditLabel}
           onSaveLabelsDatabase={handleSaveLabelsDatabase}
           onResetAllLabels={handleResetAllLabels}
+          settings={settings}
+          onUpdateSettings={(s) => {
+            setSettings(s);
+            saveGameSettings(s);
+          }}
         />
 
         <NewspaperOverlay

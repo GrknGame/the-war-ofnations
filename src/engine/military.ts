@@ -19,6 +19,7 @@ import { generateRandomDNA } from '../visuals/portrait';
 import { getProvinceLogisticsBonus } from './industrialEconomy';
 import { handleBombingOnProvinceConstructions } from './construction';
 import { formatCurrencyAmount } from './currency';
+import { bumpVisibilityRevision } from './unitVisibility';
 import {
   awardBattleExperience,
   getArmyVeteranMultiplier,
@@ -648,24 +649,34 @@ export function getProvinceWeather(
 
 export function canEnterProvince(state: GameState, countryId: string, prov: Province): boolean {
   const controller = getProvinceController(prov);
-  if (prov.owner === countryId || controller === countryId) return true;
+  if (controller === countryId) return true;
+  if (!prov.occupiedBy && prov.owner === countryId) return true;
   if (countryId.startsWith('REB_') || prov.owner.startsWith('REB_') || controller.startsWith('REB_')) return true;
 
   const ownerC = state.countries[countryId];
   if (!ownerC) return false;
   const checkAccess = (targetId: string) => {
     const rel = ownerC.relations[targetId];
+    const targetC = state.countries[targetId];
+    const targetRel = targetC?.relations[countryId];
+    const withdrawalActive = Boolean(
+      (rel?.accessWithdrawalUntilDay && rel.accessWithdrawalUntilDay > state.day) ||
+      (targetRel?.accessWithdrawalUntilDay && targetRel.accessWithdrawalUntilDay > state.day)
+    );
     return Boolean(
       rel?.atWar ||
+        rel?.militaryAccessReceived ||
+        targetRel?.militaryAccessGiven ||
         rel?.militaryAccess ||
+        withdrawalActive ||
         (rel?.allianceUntilDay || 0) > state.day ||
-        state.countries[targetId]?.vassalOf === countryId
+        targetC?.vassalOf === countryId
     );
   };
 
-  // If province is occupied by someone, check war/access with both legal owner and current controller
+  // If occupied by another power, entry requires access/war with the occupying controller
   if (prov.occupiedBy) {
-    return checkAccess(prov.occupiedBy) || checkAccess(prov.owner);
+    return checkAccess(prov.occupiedBy);
   }
   return checkAccess(prov.owner);
 }
@@ -824,19 +835,48 @@ function findLandPath(
   const distMap = new Map<number, number>();
   const prevMap = new Map<number, number>();
   const visited = new Set<number>();
-  const pq: Array<{ id: number; cost: number }> = [{ id: startProvId, cost: 0 }];
+  const heap: Array<{ id: number; cost: number }> = [{ id: startProvId, cost: 0 }];
   distMap.set(startProvId, 0);
 
-  let iterations = 0;
-  while (pq.length > 0 && iterations < 5500) {
-    iterations++;
-    // Pop lowest-cost element
-    let bestIdx = 0;
-    for (let i = 1; i < pq.length; i++) {
-      if (pq[i].cost < pq[bestIdx].cost) bestIdx = i;
+  const heapPush = (node: { id: number; cost: number }) => {
+    heap.push(node);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].cost <= heap[i].cost) break;
+      const tmp = heap[parent];
+      heap[parent] = heap[i];
+      heap[i] = tmp;
+      i = parent;
     }
-    const cur = pq[bestIdx];
-    pq.splice(bestIdx, 1);
+  };
+  const heapPop = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let i = 0;
+      const len = heap.length;
+      while (true) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < len && heap[l].cost < heap[smallest].cost) smallest = l;
+        if (r < len && heap[r].cost < heap[smallest].cost) smallest = r;
+        if (smallest === i) break;
+        const tmp = heap[i];
+        heap[i] = heap[smallest];
+        heap[smallest] = tmp;
+        i = smallest;
+      }
+    }
+    return top;
+  };
+
+  let iterations = 0;
+  while (heap.length > 0 && iterations < 5500) {
+    iterations++;
+    const cur = heapPop();
 
     if (visited.has(cur.id)) continue;
     visited.add(cur.id);
@@ -865,7 +905,7 @@ function findLandPath(
       if (newCost < (distMap.get(nId) ?? Infinity)) {
         distMap.set(nId, newCost);
         prevMap.set(nId, cur.id);
-        pq.push({ id: nId, cost: newCost });
+        heapPush({ id: nId, cost: newCost });
       }
     }
   }
@@ -880,8 +920,9 @@ function collectReachableProvinces(
 ): Set<number> {
   const visited = new Set<number>([startProvId]);
   const queue: number[] = [startProvId];
-  while (queue.length > 0 && visited.size < maxSteps) {
-    const cur = queue.shift()!;
+  let head = 0;
+  while (head < queue.length && visited.size < maxSteps) {
+    const cur = queue[head++];
     const p = state.provinces[cur];
     if (!p) continue;
     for (const nId of p.neighbors) {
@@ -1843,7 +1884,7 @@ function findSafeRetreatProvince(state: GameState, army: ArmyUnit, avoidProvId: 
     if (!np) continue;
     if (navalOnly && !isCoastalWatersProvince(np)) continue;
     const ctrl = getProvinceController(np);
-    if (ctrl === army.ownerId || np.owner === army.ownerId) return nId;
+    if (ctrl === army.ownerId) return nId;
   }
   const ownAny = Object.values(state.provinces).find(
     (p) =>
@@ -3971,6 +4012,8 @@ export function applyPeaceTreaty(
     coalitionWarsTriggered.length > 0
       ? ` DİKKAT: Dünya Kabul Edilebilirliği %${peaceEvaluation.worldAcceptancePct} olduğu için ${coalitionWarsTriggered.join(', ')} savaş açtı!`
       : '';
+
+  bumpVisibilityRevision(state);
 
   return {
     ok: true,

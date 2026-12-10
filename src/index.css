@@ -7,6 +7,15 @@
     --font-sans: 'Plus Jakarta Sans', 'Noto Sans JP', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
     --twon-font-scale: 1;
+    --surface-panel: #0b111f;
+    --surface-card: #101829;
+    --surface-subtle: #080d18;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --accent-amber: #f59e0b;
+    --text-primary: #f1f5f9;
+    --text-muted: #94a3b8;
+    --radius-card: 12px;
     font-size: calc(16px * var(--twon-font-scale, 1));
   }
 
@@ -16,6 +25,13 @@
     overflow-y: auto;
   }
 
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--accent-amber);
+    outline-offset: 2px;
+  }
+
   .font-display {
     font-family: var(--font-display);
   }
@@ -23,6 +39,51 @@
   .font-mono-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .cmd-drawer {
+    background: linear-gradient(180deg, rgba(13, 20, 36, 0.97) 0%, rgba(9, 14, 26, 0.98) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    box-shadow:
+      0 24px 60px rgba(2, 6, 23, 0.78),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(12px);
+  }
+
+  .cmd-surface {
+    background: rgba(16, 24, 41, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 12px;
+  }
+
+  .cmd-inset {
+    background: rgba(8, 13, 24, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.11);
+    border-radius: 9px;
+  }
+
+  .cmd-kpi-cell {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    border-radius: 10px;
+    padding: 0.45rem 0.6rem;
+  }
+
+  .cmd-subtabs {
+    background: rgba(8, 13, 24, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 11px;
+    padding: 3px;
+  }
+
+  .cmd-section-label {
+    font-size: calc(10px * var(--twon-font-scale, 1));
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #94a3b8;
   }
 }
 
@@ -62,4 +123,12 @@
 
 .animate-shake {
   animation: shakeModal 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

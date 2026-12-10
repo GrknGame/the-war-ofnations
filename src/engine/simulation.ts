@@ -54,6 +54,7 @@ import {
   replenishWeaponInventoriesMonthly,
 } from './warfareAdvanced';
 import {
+  process1920IndependenceMilestones,
   processDisastersDaily,
   processEraSpecificEventsMonthly,
   processMigrationMonthly,
@@ -315,6 +316,7 @@ export function advanceGameDay(
     dailyNews.push(...measureSync('tick', 'processWorldCouncilMonthly', () => processWorldCouncilMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processMigrationMonthly', () => processMigrationMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processEraSpecificEventsMonthly', () => processEraSpecificEventsMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'process1920IndependenceMilestones', () => process1920IndependenceMilestones(state)));
     measureSync('tick', 'monthlyCountriesGovernanceAndLife', () => {
       for (const country of Object.values(state.countries)) {
         if (country.isExileMode) continue;
@@ -390,31 +392,69 @@ export function advanceGameDay(
 
 function runAiWartimeTactics(state: GameState) {
   const activeWars = Object.values(state.wars);
+  if (activeWars.length === 0) return;
+
+  const armiesByOwner = new Map<string, typeof state.armies[string][]>();
+  for (const a of Object.values(state.armies)) {
+    let arr = armiesByOwner.get(a.ownerId);
+    if (!arr) {
+      arr = [];
+      armiesByOwner.set(a.ownerId, arr);
+    }
+    arr.push(a);
+  }
+
+  const homeCapByCountry = new Map<string, typeof state.provinces[number]>();
+  for (const p of Object.values(state.provinces)) {
+    if (p.owner && !p.occupiedBy && p.isCapital) {
+      homeCapByCountry.set(p.owner, p);
+    } else {
+      const ctrl = getProvinceController(p);
+      if (ctrl && !homeCapByCountry.has(ctrl)) {
+        homeCapByCountry.set(ctrl, p);
+      }
+    }
+  }
+
   for (const war of activeWars) {
+    let atkSummary: ReturnType<typeof computeWarFrontlines> | null = null;
+    let defSummary: ReturnType<typeof computeWarFrontlines> | null = null;
+
     const participants = [...war.attackers, ...war.defenders];
     for (const cId of participants) {
       const c = state.countries[cId];
       if (!c || c.isPlayer || c.isExileMode) continue;
 
-      const enemies = war.attackers.includes(cId) ? war.defenders : war.attackers;
-      const myArmies = Object.values(state.armies).filter((a) => a.ownerId === cId);
+      const isAtk = war.attackers.includes(cId);
+      const enemies = isAtk ? war.defenders : war.attackers;
+      const myArmies = armiesByOwner.get(cId) || [];
       const idleArmies = myArmies.filter((a) => !a.targetProvinceId && !a.inBattleId);
+      if (idleArmies.length === 0) continue;
 
-      // 1. Retreat low-morale units out of danger back toward capital/safe core
-      const homeCap =
-        Object.values(state.provinces).find((p) => p.owner === cId && !p.occupiedBy && p.isCapital) ||
-        Object.values(state.provinces).find((p) => getProvinceController(p) === cId);
-
+      const homeCap = homeCapByCountry.get(cId);
       for (const a of idleArmies) {
         if (a.morale < 28 && homeCap && a.provinceId !== homeCap.id) {
           orderArmyMove(state, cId, a.id, homeCap.id, 'defend');
         }
       }
 
-      const summary = computeWarFrontlines(state, war.id, cId);
+      let summary: ReturnType<typeof computeWarFrontlines>;
+      if (isAtk) {
+        if (!atkSummary) atkSummary = computeWarFrontlines(state, war.id, cId);
+        summary = atkSummary;
+      } else {
+        if (!defSummary) defSummary = computeWarFrontlines(state, war.id, cId);
+        summary = defSummary;
+      }
+
+      const sectorByFriendly = new Map<number, (typeof summary.sectors)[number]>();
+      for (const s of summary.sectors) {
+        if (!sectorByFriendly.has(s.friendlyProvId)) {
+          sectorByFriendly.set(s.friendlyProvId, s);
+        }
+      }
       const weakSectors = summary.sectors.filter((s) => s.isWeak);
 
-      // 2. Assign idle armies to reinforce weak fronts or attack vulnerable enemy sectors
       let ordersIssued = 0;
       const hasOilSupply = (c.economy.resources.oil || 0) > 0;
       for (const a of idleArmies) {
@@ -425,8 +465,7 @@ function runAiWartimeTactics(state: GameState) {
         const curP = state.provinces[a.provinceId];
         if (!curP) continue;
 
-        // If already on a frontline holding off a threatening enemy, stay put unless we outnumber them!
-        const sectorHere = summary.sectors.find((s) => s.friendlyProvId === curP.id);
+        const sectorHere = sectorByFriendly.get(curP.id);
         if (sectorHere) {
           if (sectorHere.enemyTroops === 0 || a.manpower >= sectorHere.enemyTroops * 1.15) {
             if (orderArmyMove(state, cId, a.id, sectorHere.enemyProvId, 'attack').ok) {
@@ -434,12 +473,10 @@ function runAiWartimeTactics(state: GameState) {
               continue;
             }
           }
-          // Hold defense on threatened border instead of shuffling unnecessarily
           a.stance = 'defend';
           continue;
         }
 
-        // Reinforce a weak frontline province first
         if (weakSectors.length > 0) {
           const weakTarget = weakSectors[ordersIssued % weakSectors.length];
           if (orderArmyMove(state, cId, a.id, weakTarget.friendlyProvId, 'defend').ok) {
@@ -448,7 +485,6 @@ function runAiWartimeTactics(state: GameState) {
           }
         }
 
-        // Otherwise attack an adjacent/nearest enemy province
         const adjEnemy = curP.neighbors.find((nid) => {
           const np = state.provinces[nid];
           return np && enemies.includes(getProvinceController(np));

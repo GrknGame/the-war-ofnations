@@ -37,7 +37,7 @@ export function getProvinceConstructionDurationDays(
   targetLevel: number,
   prov: Province
 ): number {
-  const levelMult = targetLevel <= 1 ? 1.0 : targetLevel === 2 ? 1.3 : 1.65;
+  const levelMult = targetLevel <= 1 ? 1.0 : targetLevel === 2 ? 1.5 : 2.2;
   let speedFactor = 1.0;
 
   // Infrastructure & industry bonuses (up to -20%)
@@ -45,6 +45,7 @@ export function getProvinceConstructionDurationDays(
   if ((prov.buildings?.railway || 0) > 0) speedFactor -= 0.06;
   if ((prov.buildings?.logistics_hub || 0) > 0) speedFactor -= 0.08;
   if ((prov.buildings?.cement_plant || 0) > 0) speedFactor -= 0.05;
+  if ((prov.buildings?.timber_mill || 0) > 0) speedFactor -= 0.04;
 
   // Friction penalties (up to +50%)
   if (prov.terrain === 'mountain' || prov.terrain === 'desert') speedFactor += 0.14;
@@ -52,8 +53,8 @@ export function getProvinceConstructionDurationDays(
   if ((prov.unrest || 0) > 35) speedFactor += 0.16;
   if (prov.floodUntilDay && prov.floodUntilDay > 0) speedFactor += 0.08;
 
-  speedFactor = Math.max(0.8, Math.min(1.5, speedFactor));
-  return Math.max(15, Math.round(bDef.baseDays * levelMult * speedFactor));
+  speedFactor = Math.max(0.78, Math.min(1.5, speedFactor));
+  return Math.max(10, Math.round(bDef.baseDays * levelMult * speedFactor));
 }
 
 export function getProvinceQueueCount(state: GameState, provinceId: number): number {
@@ -215,7 +216,7 @@ export function applyCompletedBuildingToProvince(
   const nextLvl = Math.min(maxLvl, targetLevel ? Math.max(cur + 1, targetLevel) : cur + 1);
   prov.buildings[buildingType] = nextLvl;
 
-  if (buildingType === 'fortress' || buildingType === 'border_watch') {
+  if (buildingType === 'fortress' || buildingType === 'border_watch' || buildingType === 'outpost_tower') {
     prov.fortLevel = Math.min(6, (prov.fortLevel || 0) + 1);
   }
   if (buildingType === 'dam') {

@@ -2,6 +2,7 @@ import { Character, GameState, NewsItem } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateChildDNA } from '../visuals/portrait';
 import { generateRandomPartyLeaderName } from '../data/politicalParties';
+import { getScenarioYearFromState } from './construction';
 
 export interface RelationBreakdown {
   total: number;
@@ -156,7 +157,7 @@ export function performCharacterDiplomacyAction(
   }
 
   const targetC = state.countries[targetChar.countryId];
-  const currentYear = 1914 + Math.floor(state.day / 365);
+  const currentYear = getScenarioYearFromState(state);
   const dateStr = formatGameDate(state);
 
   if (action === 'gift') {
@@ -345,7 +346,7 @@ export function exposeForeignAffairScandal(
 ): NewsItem {
   const actorC = state.countries[actorCountryId];
   const targetC = state.countries[targetChar.countryId];
-  const currentYear = 1914 + Math.floor(state.day / 365);
+  const currentYear = getScenarioYearFromState(state);
   const dateStr = formatGameDate(state);
 
   if (child) {
@@ -468,7 +469,7 @@ export function initiateCharacterAffairIntrigue(
   if (actorC.economy.secretTreasury >= cost) actorC.economy.secretTreasury -= cost;
   else actorC.economy.treasury -= cost;
 
-  const currentYear = 1914 + Math.floor(state.day / 365);
+  const currentYear = getScenarioYearFromState(state);
   if (!sourceChar.affairPartnerIds) sourceChar.affairPartnerIds = [];
   if (!targetChar.affairPartnerIds) targetChar.affairPartnerIds = [];
   if (!sourceChar.affairPartnerIds.includes(targetChar.id)) sourceChar.affairPartnerIds.push(targetChar.id);

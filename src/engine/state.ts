@@ -6,6 +6,7 @@ import {
   REGIONAL_FACTION_TEMPLATES,
   RELIGIONS,
   RESEARCH_TREE,
+  getScenarioCountryMeta,
 } from '../data/factionsAndLore';
 import {
   getDefaultPeopleForCountry,
@@ -266,6 +267,27 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     provsByCountry[rp.owner].push(rp.id);
   }
 
+  // Historical capital province swap: 1914 Ottoman Empire capital was Istanbul (611), 1920+ Turkey capital is Ankara (585)
+  if (opts.scenarioId === '1914') {
+    if (provinces[585]) {
+      provinces[585].isCapital = false;
+    }
+    if (provinces[611]) {
+      provinces[611].isCapital = true;
+      provinces[611].buildings = { bank: 1, farm: 1, port: 1 };
+      provinces[611].fortLevel = 1;
+    }
+  } else {
+    if (provinces[611]) {
+      provinces[611].isCapital = false;
+    }
+    if (provinces[585]) {
+      provinces[585].isCapital = true;
+      provinces[585].buildings = { bank: 1, farm: 1 };
+      provinces[585].fortLevel = 1;
+    }
+  }
+
   // 2. Build all 195 countries
   const scenarioHist = HISTORICAL_CHARACTERS[opts.scenarioId] || {};
   for (const mc of mapData.countries) {
@@ -273,9 +295,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     const isExtraMp = opts.extraPlayerCountries?.find((ep) => ep.countryId === mc.iso3);
     const ownedIds = provsByCountry[mc.iso3] || [];
 
+    const scenarioMeta = getScenarioCountryMeta(mc.iso3, opts.scenarioId, mc);
     const chosenGov: GovernmentType = isPlayer
       ? opts.government
-      : isExtraMp?.government || mc.gov;
+      : isExtraMp?.government || scenarioMeta.government || mc.gov;
     const defaultPeople = getDefaultPeopleForCountry(mc.iso3, mc.region, mc.civ);
     const chosenPeopleId = isPlayer
       ? (opts.peopleId || (opts.civilizationId ? getPeopleById(opts.civilizationId).id : defaultPeople.id))
@@ -301,7 +324,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
 
     let parties = getRealCountryParties(
       mc.iso3,
-      mc.nameTR,
+      scenarioMeta.nameTR,
       opts.scenarioId,
       undefined,
       undefined,
@@ -382,7 +405,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         civilizationId: chosenCiv,
       });
     }
-    const partyName = parties[0]?.name || `${mc.nameTR} Ulusal Partisi`;
+    const partyName = parties[0]?.name || `${scenarioMeta.nameTR} Ulusal Partisi`;
 
     // Leader creation (20-35 base stats, upgradable up to 100 via Research)
     const histPreset = scenarioHist[mc.iso3]?.leader;
@@ -527,27 +550,6 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
     // Kesin başlangıç kuralı: Her ülke oyuna tam olarak 10.000 başlangıç parasıyla başlar.
     const startTreasury = 10000;
 
-    const scenarioRussiaNameTR =
-      mc.iso3 === 'RUS'
-        ? opts.scenarioId === '1920'
-          ? 'Rusya Sovyet Federatif Sosyalist Cumhuriyeti'
-          : opts.scenarioId === '1939'
-          ? 'Sovyetler Birliği (SSCB)'
-          : opts.scenarioId === '1914'
-          ? 'Rus İmparatorluğu'
-          : mc.nameTR
-        : mc.nameTR;
-    const scenarioRussiaNameEN =
-      mc.iso3 === 'RUS'
-        ? opts.scenarioId === '1920'
-          ? 'Russian SFSR'
-          : opts.scenarioId === '1939'
-          ? 'Soviet Union (USSR)'
-          : opts.scenarioId === '1914'
-          ? 'Russian Empire'
-          : mc.nameEN
-        : mc.nameEN;
-
     const currSpec = getCurrencySpecForMeta(mc.iso3, mc.currencyCode, mc.currencyName, mc.usdRate);
     const cbSeed = getCentralBankSeed(mc.iso3, effectiveTierRank);
 
@@ -555,10 +557,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       id: mc.iso3,
       iso2: mc.iso2,
       rank: mc.rank,
-      nameTR: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioRussiaNameTR,
-      nameEN: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioRussiaNameEN,
+      nameTR: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioMeta.nameTR,
+      nameEN: isPlayer && opts.customCountryName ? opts.customCountryName : scenarioMeta.nameEN,
       partyName,
-      capital: mc.capital,
+      capital: scenarioMeta.capital || mc.capital,
       population: mc.population,
       areaKm2: mc.areaKm2,
       currencyCode: currSpec.code,
@@ -822,8 +824,9 @@ function setPairRelation(
   a: string,
   b: string,
   score: number,
-  opts?: { atWar?: boolean; alliance?: boolean }
+  opts?: { atWar?: boolean; alliance?: boolean; nap?: boolean }
 ) {
+  if (a === b) return;
   const cA = state.countries[a];
   const cB = state.countries[b];
   if (!cA || !cB) return;
@@ -831,7 +834,7 @@ function setPairRelation(
     score,
     atWar: Boolean(opts?.atWar),
     allianceUntilDay: opts?.alliance ? 365 * 8 : 0,
-    nonAggressionUntilDay: opts?.alliance ? 365 * 8 : 0,
+    nonAggressionUntilDay: opts?.alliance || opts?.nap ? 365 * 8 : 0,
     militaryAccess: Boolean(opts?.alliance),
     embargo: Boolean(opts?.atWar),
     casusBelliUntilDay: 0,
@@ -842,81 +845,363 @@ function setPairRelation(
   cB.relations[a] = { ...rel };
 }
 
+function setMutualBlock(
+  state: GameState,
+  members: string[],
+  score: number,
+  opts?: { alliance?: boolean; nap?: boolean }
+) {
+  for (let i = 0; i < members.length; i++) {
+    for (let j = i + 1; j < members.length; j++) {
+      setPairRelation(state, members[i], members[j], score, opts);
+    }
+  }
+}
+
 function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
   if (scenarioId === '1914') {
-    setPairRelation(state, 'DEU', 'TUR', 75, { alliance: true });
-    setPairRelation(state, 'DEU', 'AUT', 85, { alliance: true });
-    setPairRelation(state, 'GBR', 'FRA', 85, { alliance: true });
-    setPairRelation(state, 'FRA', 'RUS', 80, { alliance: true });
-    setPairRelation(state, 'DEU', 'FRA', -100, { atWar: true });
-    setPairRelation(state, 'DEU', 'RUS', -100, { atWar: true });
+    // Central Powers (Germany, Austria-Hungary, Ottoman Empire; Bulgaria sympathetic)
+    setPairRelation(state, 'DEU', 'AUT', 88, { alliance: true });
+    setPairRelation(state, 'DEU', 'TUR', 76, { alliance: true });
+    setPairRelation(state, 'AUT', 'TUR', 64, { alliance: true });
+    setPairRelation(state, 'DEU', 'BGR', 58, { nap: true });
+    setPairRelation(state, 'AUT', 'BGR', 54, { nap: true });
+    setPairRelation(state, 'TUR', 'BGR', 42, { nap: true });
+    // Italy initially neutral under Triple Alliance clause
+    setPairRelation(state, 'DEU', 'ITA', 32, { nap: true });
+    setPairRelation(state, 'AUT', 'ITA', 18, { nap: true });
+
+    // Triple Entente & Allies
+    setMutualBlock(state, ['GBR', 'FRA', 'RUS'], 82, { alliance: true });
+    setMutualBlock(state, ['GBR', 'CAN', 'AUS', 'NZL', 'ZAF', 'IND'], 90, { alliance: true });
+    setPairRelation(state, 'GBR', 'BEL', 84, { alliance: true });
+    setPairRelation(state, 'FRA', 'BEL', 84, { alliance: true });
+    setPairRelation(state, 'RUS', 'SRB', 88, { alliance: true });
+    setPairRelation(state, 'RUS', 'MNE', 82, { alliance: true });
+    setPairRelation(state, 'SRB', 'MNE', 88, { alliance: true });
+    setPairRelation(state, 'FRA', 'SRB', 74, { alliance: true });
+    setPairRelation(state, 'GBR', 'JPN', 80, { alliance: true });
+    setPairRelation(state, 'GBR', 'PRT', 82, { alliance: true });
+    setPairRelation(state, 'GRC', 'SRB', 62, { nap: true });
+    setPairRelation(state, 'GBR', 'USA', 55);
+    setPairRelation(state, 'FRA', 'USA', 52);
+
+    // Pre-war tensions for Ottoman Empire & Balkan rivals
+    setPairRelation(state, 'TUR', 'RUS', -55);
+    setPairRelation(state, 'TUR', 'GBR', -35);
+    setPairRelation(state, 'TUR', 'FRA', -28);
+    setPairRelation(state, 'TUR', 'GRC', -50);
+    setPairRelation(state, 'BGR', 'SRB', -75);
+
+    // Active July/August 1914 Great War belligerents
+    for (const cp of ['DEU', 'AUT']) {
+      for (const ent of ['SRB', 'MNE', 'RUS', 'FRA', 'BEL', 'GBR']) {
+        setPairRelation(state, cp, ent, -100, { atWar: true });
+      }
+    }
     state.wars['WAR_1914_GW'] = {
       id: 'WAR_1914_GW',
       name: 'Büyük Savaş (1914)',
       attackers: ['DEU', 'AUT'],
-      defenders: ['FRA', 'RUS', 'GBR'],
+      defenders: ['SRB', 'MNE', 'RUS', 'FRA', 'BEL', 'GBR'],
       startDay: 0,
       warScore: 0,
     };
   } else if (scenarioId === '1920') {
-    // 1920 Turkish War of Independence
+    // April 23, 1920: TBMM Ankara Government, Allied Straits & Anatolian Occupations, Western & Eastern Fronts
     setPairRelation(state, 'TUR', 'GRC', -100, { atWar: true });
-    setPairRelation(state, 'TUR', 'GBR', -75);
-    setPairRelation(state, 'TUR', 'FRA', -65);
-    setPairRelation(state, 'TUR', 'RUS', 45);
+    setPairRelation(state, 'TUR', 'ARM', -95, { atWar: true });
+    setPairRelation(state, 'TUR', 'GBR', -78);
+    setPairRelation(state, 'TUR', 'FRA', -72);
+    setPairRelation(state, 'TUR', 'ITA', -22);
+    setPairRelation(state, 'TUR', 'RUS', 60, { nap: true });
+    setPairRelation(state, 'TUR', 'AZE', 82, { alliance: true });
+    setPairRelation(state, 'TUR', 'AFG', 70, { nap: true });
+
+    // Polish-Soviet War & French-Polish / Romanian ties
+    setPairRelation(state, 'POL', 'RUS', -100, { atWar: true });
+    setPairRelation(state, 'POL', 'FRA', 80, { alliance: true });
+    setPairRelation(state, 'POL', 'ROU', 72, { nap: true });
+
+    // Entente & British Commonwealth
+    setPairRelation(state, 'GBR', 'FRA', 78, { alliance: true });
+    setPairRelation(state, 'FRA', 'BEL', 84, { alliance: true });
+    setPairRelation(state, 'GBR', 'BEL', 78, { alliance: true });
+    setPairRelation(state, 'GBR', 'JPN', 65, { alliance: true });
+    setPairRelation(state, 'GBR', 'PRT', 78, { alliance: true });
+    setMutualBlock(state, ['GBR', 'CAN', 'AUS', 'NZL', 'ZAF', 'IND'], 88, { alliance: true });
+
+    // Little Entente (Czechoslovakia, Romania, Kingdom of SCS/Yugoslavia)
+    setMutualBlock(state, ['CZE', 'ROU', 'SRB'], 76, { alliance: true });
+    setPairRelation(state, 'FRA', 'CZE', 72, { nap: true });
+    setPairRelation(state, 'FRA', 'SRB', 70, { nap: true });
+    setPairRelation(state, 'DEU', 'FRA', -65);
+    setPairRelation(state, 'HUN', 'ROU', -60);
+    setPairRelation(state, 'HUN', 'CZE', -55);
+
     state.wars['WAR_1920_INDEP'] = {
       id: 'WAR_1920_INDEP',
       name: 'Kurtuluş Savaşı (Batı Cephesi)',
       attackers: ['GRC'],
       defenders: ['TUR'],
       startDay: 0,
-      warScore: -10,
+      warScore: -8,
     };
-    // Assign Izmir (west Anatolia) initially occupied by GRC in 1920 if available
-    const izmir = Object.values(state.provinces).find(
-      (p) => p.core === 'TUR' && (p.name.toLowerCase().includes('izmir') || p.name.toLowerCase().includes('aydin'))
+    state.wars['WAR_1920_EAST'] = {
+      id: 'WAR_1920_EAST',
+      name: 'Kurtuluş Savaşı (Doğu Cephesi)',
+      attackers: ['ARM'],
+      defenders: ['TUR'],
+      startDay: 0,
+      warScore: -5,
+    };
+    state.wars['WAR_1920_POL_SOV'] = {
+      id: 'WAR_1920_POL_SOV',
+      name: 'Polonya-Sovyet Savaşı',
+      attackers: ['POL'],
+      defenders: ['RUS'],
+      startDay: 0,
+      warScore: 5,
+    };
+
+    // Authentic April 1920 Anatolian & Thracian Occupations (keeping p.owner = 'TUR' so liberation & map stripes work cleanly)
+    const applyOccupationZone = (provIds: number[], occupierId: string, baseUnrest = 28) => {
+      for (const pid of provIds) {
+        const p = state.provinces[pid];
+        if (p && p.owner === 'TUR') {
+          p.occupiedBy = occupierId;
+          p.occupationProgress = 0;
+          p.unrest = Math.max(p.unrest || 0, baseUnrest);
+        }
+      }
+    };
+
+    // 1. Greek Western Anatolia & Eastern Thrace Occupation Zone
+    applyOccupationZone([566, 583, 559, 614, 601, 608], 'GRC', 42);
+    // 2. Armenian Eastern Anatolia Zone (Kars, Ardahan, Iğdır)
+    applyOccupationZone([610, 625, 591], 'ARM', 34);
+    // 3. British Allied Straits & Istanbul Occupation Zone
+    applyOccupationZone([611, 617], 'GBR', 30);
+    // 4. French Cilicia & Southern Front Occupation Zone
+    applyOccupationZone([589, 568, 590, 569, 571, 565, 550, 597], 'FRA', 44);
+    // 5. Italian Southwest Anatolia Zone
+    applyOccupationZone([584, 557, 578], 'ITA', 18);
+
+    // Replace generic TUR armies so none spawn trapped inside occupied provinces
+    for (const aid of Object.keys(state.armies)) {
+      if (aid.startsWith('ARMY_INIT_TUR_') || state.armies[aid]?.ownerId === 'TUR') {
+        delete state.armies[aid];
+      }
+    }
+    const turGens = Object.values(state.characters).filter(
+      (ch) => ch.countryId === 'TUR' && ch.isAlive && (ch.role === 'general' || ch.role === 'marshal')
     );
-    if (izmir) {
-      izmir.owner = 'GRC';
-      state.armies['ARMY_GRC_1920'] = {
-        id: 'ARMY_GRC_1920',
-        name: 'Küçük Asya Ordusu',
-        ownerId: 'GRC',
-        provinceId: izmir.id,
+    const turSpawnSpecs: Array<{ id: string; pid: number; name: string; unitType: UnitType; manpower: number; morale: number; stance: 'defend' | 'attack' }> = [
+      { id: 'ARMY_TUR_1920_ANKARA', pid: 585, name: 'Ankara Merkez Muhafız Kolordusu', unitType: 'infantry', manpower: 18000, morale: 90, stance: 'defend' },
+      { id: 'ARMY_TUR_1920_ESKISEHIR', pid: 572, name: 'Batı Cephesi Kuvve-i Seyyare', unitType: 'infantry', manpower: 16500, morale: 86, stance: 'defend' },
+      { id: 'ARMY_TUR_1920_AFYON', pid: 587, name: 'Afyonkarahisar Güney Tümeni', unitType: 'artillery', manpower: 14000, morale: 84, stance: 'defend' },
+      { id: 'ARMY_TUR_1920_ERZURUM', pid: 573, name: '15. Kolordu (Doğu Cephesi)', unitType: 'infantry', manpower: 17500, morale: 92, stance: 'attack' },
+      { id: 'ARMY_TUR_1920_SIVAS', pid: 552, name: 'Sivas İhtiyat Kolordusu', unitType: 'infantry', manpower: 13000, morale: 85, stance: 'defend' },
+    ];
+    turSpawnSpecs.forEach((sp, idx) => {
+      const p = state.provinces[sp.pid];
+      if (!p || p.occupiedBy) return;
+      state.armies[sp.id] = {
+        id: sp.id,
+        name: sp.name,
+        ownerId: 'TUR',
+        provinceId: sp.pid,
         targetProvinceId: null,
+        destinationProvinceId: null,
+        routeQueue: [],
+        orderType: sp.stance,
         moveProgress: 0,
-        stance: 'attack',
+        stance: sp.stance,
+        unitType: sp.unitType,
+        manpower: sp.manpower,
+        morale: sp.morale,
+        supply: 96,
+        equipment: 88,
+        training: 82,
+        generalId: turGens[idx]?.id || null,
+        fuelLevel: 100,
+        outOfFuel: false,
+      };
+    });
+
+    // Ensure TUR starts with workable wartime reserves in 1920
+    if (state.countries['TUR']) {
+      state.countries['TUR'].economy.resources.oil = 180;
+      state.countries['TUR'].economy.fuelReserve = 180;
+      state.countries['TUR'].economy.resources.food = Math.max(state.countries['TUR'].economy.resources.food || 0, 380);
+    }
+
+    // Occupying Force Deployments
+    const spawnOccupierArmy = (id: string, ownerId: string, pid: number, name: string, manpower: number, stance: 'attack' | 'defend') => {
+      if (!state.provinces[pid]) return;
+      state.armies[id] = {
+        id,
+        name,
+        ownerId,
+        provinceId: pid,
+        targetProvinceId: null,
+        destinationProvinceId: null,
+        routeQueue: [],
+        orderType: stance,
+        moveProgress: 0,
+        stance,
         unitType: 'infantry',
-        manpower: 16000,
+        manpower,
         morale: 80,
         supply: 90,
+        equipment: 92,
+        training: 76,
         generalId: null,
         fuelLevel: 100,
         outOfFuel: false,
       };
-    }
+    };
+    spawnOccupierArmy('ARMY_GRC_1920_IZMIR', 'GRC', 566, 'Küçük Asya Ordusu (İzmir)', 17000, 'attack');
+    spawnOccupierArmy('ARMY_GRC_1920_EDIRNE', 'GRC', 614, 'Trakya Tümeni (Edirne)', 11500, 'defend');
+    spawnOccupierArmy('ARMY_ARM_1920_KARS', 'ARM', 610, 'Kars Doğu Müfrezesi', 12500, 'defend');
+    spawnOccupierArmy('ARMY_GBR_1920_STRAITS', 'GBR', 611, 'İtilaf Boğazlar Garnizonu', 11000, 'defend');
+    spawnOccupierArmy('ARMY_FRA_1920_CILICIA', 'FRA', 589, 'Fransız Kilikya Kolordusu', 12000, 'defend');
+    spawnOccupierArmy('ARMY_ITA_1920_ANTALYA', 'ITA', 584, 'İtalyan Antalya Garnizonu', 9000, 'defend');
   } else if (scenarioId === '1939') {
-    setPairRelation(state, 'DEU', 'ITA', 80, { alliance: true });
-    setPairRelation(state, 'GBR', 'FRA', 85, { alliance: true });
-    setPairRelation(state, 'DEU', 'POL', -100, { atWar: true });
-    setPairRelation(state, 'DEU', 'FRA', -90, { atWar: true });
-    setPairRelation(state, 'DEU', 'GBR', -90, { atWar: true });
+    // Axis / Anti-Comintern
+    setPairRelation(state, 'DEU', 'ITA', 84, { alliance: true });
+    setPairRelation(state, 'DEU', 'JPN', 68, { nap: true });
+    setPairRelation(state, 'ITA', 'JPN', 62, { nap: true });
+    setPairRelation(state, 'DEU', 'HUN', 66, { nap: true });
+    setPairRelation(state, 'DEU', 'ESP', 56, { nap: true });
+    setPairRelation(state, 'ITA', 'ESP', 64, { nap: true });
+    setPairRelation(state, 'ITA', 'ALB', 76, { alliance: true });
+
+    // Molotov-Ribbentrop Non-Aggression Pact (NOT military alliance)
+    setPairRelation(state, 'DEU', 'RUS', 30, { nap: true });
+    setPairRelation(state, 'RUS', 'MNG', 78, { alliance: true });
+
+    // Allies & Commonwealth
+    setMutualBlock(state, ['GBR', 'FRA', 'POL'], 84, { alliance: true });
+    setMutualBlock(state, ['GBR', 'CAN', 'AUS', 'NZL', 'ZAF', 'IND'], 90, { alliance: true });
+    setPairRelation(state, 'GBR', 'PRT', 78, { alliance: true });
+    setPairRelation(state, 'GBR', 'EGY', 72, { alliance: true });
+    setPairRelation(state, 'GBR', 'IRQ', 68, { alliance: true });
+    setPairRelation(state, 'GBR', 'USA', 74);
+    setPairRelation(state, 'FRA', 'USA', 68);
+    setPairRelation(state, 'FRA', 'BEL', 68, { nap: true });
+
+    // Balkan Entente & Saadabad Pact (Turkish neutrality & regional security)
+    setMutualBlock(state, ['TUR', 'GRC', 'ROU', 'SRB'], 64, { nap: true });
+    setMutualBlock(state, ['TUR', 'IRN', 'IRQ', 'AFG'], 60, { nap: true });
+    setPairRelation(state, 'TUR', 'GBR', 52, { nap: true });
+    setPairRelation(state, 'TUR', 'FRA', 50, { nap: true });
+
+    // Active Sept 1939 WWII & Sino-Japanese War
+    for (const ally of ['POL', 'FRA', 'GBR', 'CAN', 'AUS', 'NZL']) {
+      setPairRelation(state, 'DEU', ally, -100, { atWar: true });
+    }
+    setPairRelation(state, 'JPN', 'CHN', -100, { atWar: true });
+
     state.wars['WAR_1939_WW2'] = {
       id: 'WAR_1939_WW2',
       name: 'II. Dünya Savaşı',
       attackers: ['DEU'],
-      defenders: ['POL', 'FRA', 'GBR'],
+      defenders: ['POL', 'FRA', 'GBR', 'CAN', 'AUS', 'NZL'],
       startDay: 0,
       warScore: 15,
     };
+    state.wars['WAR_1939_SINO_JPN'] = {
+      id: 'WAR_1939_SINO_JPN',
+      name: 'İkinci Çin-Japon Savaşı',
+      attackers: ['JPN'],
+      defenders: ['CHN'],
+      startDay: 0,
+      warScore: 20,
+    };
   } else {
-    // 2026 modern tensions
-    setPairRelation(state, 'USA', 'GBR', 85, { alliance: true });
-    setPairRelation(state, 'USA', 'DEU', 72, { alliance: true });
-    setPairRelation(state, 'TUR', 'AZE', 95, { alliance: true });
-    setPairRelation(state, 'USA', 'CHN', -45);
-    setPairRelation(state, 'USA', 'RUS', -65);
-    setPairRelation(state, 'RUS', 'UKR', -75);
+    // 2026 Real-world Alliances & Geopolitics
+    const NATO_MEMBERS = [
+      'USA', 'GBR', 'FRA', 'DEU', 'ITA', 'ESP', 'POL', 'TUR', 'CAN', 'NLD',
+      'BEL', 'NOR', 'DNK', 'PRT', 'GRC', 'CZE', 'HUN', 'ROU', 'BGR', 'FIN',
+      'SWE', 'EST', 'LVA', 'LTU', 'SVK', 'SVN', 'HRV', 'ALB', 'MNE', 'MKD',
+      'LUX', 'ISL',
+    ];
+    setMutualBlock(state, NATO_MEMBERS, 68, { alliance: true });
+    setPairRelation(state, 'USA', 'GBR', 88, { alliance: true });
+    setPairRelation(state, 'USA', 'CAN', 82, { alliance: true });
+    setPairRelation(state, 'USA', 'POL', 84, { alliance: true });
+    setPairRelation(state, 'GBR', 'FRA', 82, { alliance: true });
+    setPairRelation(state, 'DEU', 'FRA', 85, { alliance: true });
+    setPairRelation(state, 'TUR', 'GRC', 32, { alliance: true });
+    setPairRelation(state, 'TUR', 'HUN', 76, { alliance: true });
+    setPairRelation(state, 'TUR', 'POL', 72, { alliance: true });
+    setPairRelation(state, 'TUR', 'ESP', 74, { alliance: true });
+    setPairRelation(state, 'TUR', 'ITA', 70, { alliance: true });
+    setPairRelation(state, 'TUR', 'GBR', 74, { alliance: true });
+    setPairRelation(state, 'USA', 'TUR', 48, { alliance: true });
+
+    // US Indo-Pacific, AUKUS & Middle East Allies
+    setMutualBlock(state, ['USA', 'GBR', 'AUS'], 88, { alliance: true });
+    setPairRelation(state, 'USA', 'NZL', 82, { alliance: true });
+    setPairRelation(state, 'AUS', 'NZL', 90, { alliance: true });
+    setPairRelation(state, 'USA', 'JPN', 86, { alliance: true });
+    setPairRelation(state, 'USA', 'KOR', 84, { alliance: true });
+    setPairRelation(state, 'USA', 'PHL', 78, { alliance: true });
+    setPairRelation(state, 'AUS', 'JPN', 76, { alliance: true });
+    setPairRelation(state, 'JPN', 'KOR', 62, { nap: true });
+    setPairRelation(state, 'USA', 'ISR', 86, { alliance: true });
+    setPairRelation(state, 'USA', 'QAT', 72, { alliance: true });
+    setPairRelation(state, 'USA', 'KWT', 72, { alliance: true });
+    setPairRelation(state, 'USA', 'BHR', 70, { alliance: true });
+    setPairRelation(state, 'USA', 'JOR', 72, { alliance: true });
+    setPairRelation(state, 'USA', 'SAU', 58, { nap: true });
+    setPairRelation(state, 'USA', 'ARE', 68, { nap: true });
+    setPairRelation(state, 'USA', 'EGY', 60, { nap: true });
+
+    // GCC (Gulf Cooperation Council)
+    setMutualBlock(state, ['SAU', 'ARE', 'QAT', 'KWT', 'BHR', 'OMN'], 74, { alliance: true });
+
+    // Turkey's Bilateral Strategic Alliances
+    setPairRelation(state, 'TUR', 'AZE', 96, { alliance: true });
+    setPairRelation(state, 'TUR', 'PAK', 84, { alliance: true });
+    setPairRelation(state, 'TUR', 'QAT', 82, { alliance: true });
+    setPairRelation(state, 'AZE', 'PAK', 82, { alliance: true });
+    setPairRelation(state, 'TUR', 'KAZ', 72, { nap: true });
+    setPairRelation(state, 'TUR', 'UKR', 66, { nap: true });
+
+    // Russia, Belarus, DPRK, CSTO & Strategic Partners
+    setPairRelation(state, 'RUS', 'BLR', 88, { alliance: true });
+    setPairRelation(state, 'RUS', 'PRK', 78, { alliance: true });
+    setMutualBlock(state, ['RUS', 'BLR', 'KAZ', 'KGZ', 'TJK'], 66, { alliance: true });
+    setPairRelation(state, 'CHN', 'PRK', 74, { alliance: true });
+    setPairRelation(state, 'CHN', 'PAK', 84, { alliance: true });
+    setPairRelation(state, 'RUS', 'CHN', 66, { nap: true });
+    setPairRelation(state, 'RUS', 'IRN', 68, { nap: true });
+    setPairRelation(state, 'CHN', 'IRN', 58, { nap: true });
+
+    // Major 2026 Conflicts & Rivalries
+    setPairRelation(state, 'RUS', 'UKR', -100, { atWar: true });
+    setPairRelation(state, 'ISR', 'PSE', -95, { atWar: true });
+    setPairRelation(state, 'ISR', 'IRN', -90);
+    setPairRelation(state, 'USA', 'RUS', -72);
+    setPairRelation(state, 'GBR', 'RUS', -75);
+    setPairRelation(state, 'POL', 'RUS', -82);
+    setPairRelation(state, 'USA', 'IRN', -82);
+    setPairRelation(state, 'USA', 'CHN', -42);
+    setPairRelation(state, 'KOR', 'PRK', -88);
+    setPairRelation(state, 'IND', 'PAK', -64);
+    setPairRelation(state, 'IND', 'CHN', -38);
+    setPairRelation(state, 'ARM', 'AZE', -45);
+
+    state.wars['WAR_2026_UKR'] = {
+      id: 'WAR_2026_UKR',
+      name: 'Rusya-Ukrayna Savaşı',
+      attackers: ['RUS'],
+      defenders: ['UKR'],
+      startDay: 0,
+      warScore: 5,
+    };
   }
 }
 

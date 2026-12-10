@@ -3,6 +3,7 @@ import { Award, Check, ChevronDown, ChevronUp, Landmark, Plus, Scale, Shield, Vo
 import {
   CouncilResolutionType,
   GameState,
+  Language,
   StrategicStraitId,
 } from '../types/game';
 import {
@@ -15,21 +16,28 @@ import {
 } from '../engine/worldSystems';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
 import { convertUsdToCountryTreasury } from '../engine/internationalTrade';
+import { DiplomacyActionsBar } from './DiplomacyActionsBar';
 
 interface WorldCouncilPanelProps {
   state: GameState;
+  lang?: Language;
   selectedTargetCountryId?: string | null;
   embedded?: boolean;
   onClose?: () => void;
   mutate: (fn: (draft: GameState) => string | void) => void;
+  onOpenPeace?: (warId: string) => void;
+  onRequestWarModal?: (targetId: string) => void;
 }
 
 export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
   state,
+  lang = 'tr',
   selectedTargetCountryId,
   embedded = false,
   onClose,
   mutate,
+  onOpenPeace,
+  onRequestWarModal,
 }) => {
   const playerC = state.countries[state.playerCountryId];
   const [subTab, setSubTab] = useState<'votes' | 'members' | 'history'>('votes');
@@ -207,6 +215,20 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
                       ))}
                     </select>
                   </div>
+                  {targetCountryId && targetCountryId !== playerC.id && (
+                    <div className="p-2 rounded bg-slate-950/70 border border-slate-800">
+                      <DiplomacyActionsBar
+                        state={state}
+                        targetCountryId={targetCountryId}
+                        context="council"
+                        lang={lang}
+                        compact
+                        mutate={mutate}
+                        onOpenPeace={onOpenPeace}
+                        onRequestWarModal={onRequestWarModal}
+                      />
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-1.5">
                     <div>
                       <label className="text-[10px] text-slate-400 block mb-0.5">Hedef Silahlı Örgüt</label>

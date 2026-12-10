@@ -29,6 +29,10 @@ export function t(lang: Language, key: string, vars?: Record<string, string | nu
   return raw.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
 }
 
+export function useTranslation(lang: Language = 'tr') {
+  return (key: string, vars?: Record<string, string | number>): string => t(lang, key, vars);
+}
+
 const LOCALE_MAP: Record<Language, string> = {
   tr: 'tr-TR',
   en: 'en-US',

@@ -6,6 +6,7 @@ import {
   LEADER_TRAITS,
   RELIGIONS,
   SCENARIOS,
+  getScenarioCountryMeta,
 } from '../data/factionsAndLore';
 import {
   PEOPLE_GROUPS,
@@ -120,26 +121,44 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   );
 
   const realLeaderAge = histPreset?.age || 44 + ((selectedMeta?.rank || 1) % 15);
+  const selectedScenarioMeta = useMemo(
+    () =>
+      selectedMeta
+        ? getScenarioCountryMeta(selectedMeta.iso3, scenarioId, selectedMeta)
+        : undefined,
+    [selectedMeta, scenarioId]
+  );
+
   const realLeaderDna = useMemo(
     () =>
       histPreset?.dna ||
-      generateRandomDNA('male', selectedMeta?.gov === 'military_dict' ? 'military' : 'suit'),
-    [histPreset?.dna, countryId, scenarioId, selectedMeta?.gov]
+      generateRandomDNA('male', (selectedScenarioMeta?.government || selectedMeta?.gov) === 'military_dict' ? 'military' : 'suit'),
+    [histPreset?.dna, countryId, scenarioId, selectedScenarioMeta?.government, selectedMeta?.gov]
   );
   const realFamilyPreview = useMemo(
     () => getRealLeaderFamily(realLeaderName, scenarioId),
     [realLeaderName, scenarioId]
   );
 
+  const handleSelectScenario = (nextScenario: ScenarioId) => {
+    setScenarioId(nextScenario);
+    setSelectedExistingPartyId('');
+    if (selectedMeta) {
+      const nextMeta = getScenarioCountryMeta(selectedMeta.iso3, nextScenario, selectedMeta);
+      setGovernment(nextMeta.government);
+    }
+  };
+
   const handleSelectCountry = (iso3: string) => {
     setCountryId(iso3);
     const meta = mapData.countries.find((c) => c.iso3 === iso3);
     if (meta) {
       const defPeople = getDefaultPeopleForCountry(iso3, meta.region, meta.civ);
+      const eraMeta = getScenarioCountryMeta(iso3, scenarioId, meta);
       setPeopleId(defPeople.id);
       setDna(generateSeededPeopleDNA(defPeople.id, gender, dna.outfit, iso3));
       setReligionId(meta.rel);
-      setGovernment(meta.gov);
+      setGovernment(eraMeta.government);
       setCustomCountryName('');
       setCustomPartyName('');
       setSelectedExistingPartyId('');
@@ -191,13 +210,16 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
     return mapData.countries.filter((c) => {
       if (regionFilter !== 'all' && c.region !== regionFilter) return false;
       if (!q) return true;
+      const eraMeta = getScenarioCountryMeta(c.iso3, scenarioId, c);
       return (
         c.nameTR.toLowerCase().includes(q) ||
         c.nameEN.toLowerCase().includes(q) ||
+        eraMeta.nameTR.toLowerCase().includes(q) ||
+        eraMeta.nameEN.toLowerCase().includes(q) ||
         c.iso3.toLowerCase().includes(q)
       );
     });
-  }, [mapData.countries, regionFilter, search]);
+  }, [mapData.countries, regionFilter, search, scenarioId]);
 
   const toggleTrait = (id: string) => {
     setTraits((prev) => {
@@ -234,7 +256,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           {t.back}
         </button>
         <h2 className="font-display text-lg text-amber-400 tracking-wide truncate px-3">
-          {t.newGame} — {selectedMeta ? getCountryNameIntl({ id: selectedMeta.iso3, iso2: selectedMeta.iso2, iso3: selectedMeta.iso3, nameTR: selectedMeta.nameTR, nameEN: selectedMeta.nameEN }, lang) : ''}
+          {t.newGame} — {selectedMeta ? getCountryNameIntl({ id: selectedMeta.iso3, iso2: selectedMeta.iso2, iso3: selectedMeta.iso3, nameTR: selectedScenarioMeta?.nameTR || selectedMeta.nameTR, nameEN: selectedScenarioMeta?.nameEN || selectedMeta.nameEN }, lang) : ''}
         </h2>
         <button
           onClick={() =>
@@ -295,7 +317,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             {SCENARIOS.map((s) => (
               <button
                 key={s.id}
-                onClick={() => setScenarioId(s.id)}
+                onClick={() => handleSelectScenario(s.id)}
                 className={`w-full text-left p-2.5 rounded border text-xs transition ${
                   scenarioId === s.id
                     ? 'bg-amber-500/15 border-amber-500 text-amber-200'
@@ -340,7 +362,9 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               ))}
             </div>
             <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
-              {filteredCountries.map((c) => (
+              {filteredCountries.map((c) => {
+                const eraMeta = getScenarioCountryMeta(c.iso3, scenarioId, c);
+                return (
                 <button
                   key={c.iso3}
                   onClick={() => handleSelectCountry(c.iso3)}
@@ -352,11 +376,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 >
                   <span className="min-w-0 truncate">
                     <span className="text-slate-500 font-mono-num mr-1.5">#{c.rank}</span>
-                    {getCountryNameIntl({ id: c.iso3, iso2: c.iso2, iso3: c.iso3, nameTR: c.nameTR, nameEN: c.nameEN }, lang)}
+                    {getCountryNameIntl({ id: c.iso3, iso2: c.iso2, iso3: c.iso3, nameTR: eraMeta.nameTR, nameEN: eraMeta.nameEN }, lang)}
                   </span>
                   <span className="text-[11px] font-mono-num text-amber-400 shrink-0">{c.currencyCode}</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -814,7 +839,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               <input
                 value={customCountryName}
                 onChange={(e) => setCustomCountryName(e.target.value)}
-                placeholder={`${t.countryName} (${selectedMeta?.nameTR})`}
+                placeholder={`${t.countryName} (${selectedScenarioMeta?.nameTR || selectedMeta?.nameTR})`}
                 className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
               />
             </div>

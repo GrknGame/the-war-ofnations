@@ -1,22 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
   Check,
+  ChevronRight,
   FileSignature,
   History,
   Inbox,
   MapPin,
   Plus,
   RefreshCw,
+  Search,
+  ShieldAlert,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
+  AgreementProposal,
   AgreementType,
   GameState,
   MarketCommodityId,
   ResourceType,
   RiverBasinId,
   StrategicStraitId,
+  TreatyAgreement,
 } from '../types/game';
 import {
   AGREEMENT_TYPE_LABELS,
@@ -29,9 +37,12 @@ import {
 import { cancelTradeContract } from '../engine/economy';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
 import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
-import { getCountryNameIntl } from '../i18n/translations';
+import { getCountryNameIntl, useTranslation } from '../i18n/translations';
+import { ActionButton, PanelCard, PillTabs, StatusBadge, StatusTone } from './ui/DesignPrimitives';
+import { DiplomacyActionsBar } from './DiplomacyActionsBar';
 
-type SubTabId = 'new' | 'active' | 'proposals' | 'history';
+type SubTabId = 'active' | 'new' | 'proposals' | 'history';
+type SortMode = 'expiring' | 'impact' | 'partner';
 
 interface AgreementsPanelProps {
   state: GameState;
@@ -40,6 +51,8 @@ interface AgreementsPanelProps {
   onToggleShowOnMap?: () => void;
   onClose: () => void;
   mutate: (fn: (draft: GameState) => string | void) => void;
+  onOpenPeace?: (warId: string) => void;
+  onRequestWarModal?: (targetId: string) => void;
 }
 
 const RESOURCES: Array<{ id: Exclude<ResourceType, 'industry'>; labelTR: string }> = [
@@ -65,6 +78,61 @@ const BASINS: Array<{ id: RiverBasinId; labelTR: string }> = [
   { id: 'yangtze', labelTR: 'Yangtze Havzası (Çin)' },
 ];
 
+function estimateAgreementMonthlyUsd(
+  ag: TreatyAgreement,
+  playerId: string,
+  oilPrice: number,
+  foodPrice: number
+): number {
+  if (ag.type === 'military_base') {
+    const rent = ag.militaryBaseMonthlyUsd || 650;
+    return ag.toCountryId === playerId ? rent : -rent;
+  }
+  if (!ag.amountPerMonth || !ag.resource) return 0;
+  const unit =
+    ag.pricePerUnitUsd ||
+    (ag.resource === 'oil' ? oilPrice : ag.resource === 'food' ? foodPrice : 50);
+  const gross = Math.round(ag.amountPerMonth * unit);
+  if (ag.type === 'trade_export' || ag.type === 'energy') {
+    return ag.fromCountryId === playerId ? gross : -gross;
+  }
+  if (ag.type === 'trade_import') {
+    return ag.fromCountryId === playerId ? -gross : gross;
+  }
+  return 0;
+}
+
+const ExpiryCountdownRing: React.FC<{ daysLeft: number; totalDays?: number }> = ({
+  daysLeft,
+  totalDays = 30,
+}) => {
+  const pct = Math.max(0, Math.min(1, daysLeft / Math.max(1, totalDays)));
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - pct);
+  return (
+    <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
+      <svg className="w-9 h-9 -rotate-90" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r={r} fill="none" stroke="#1e293b" strokeWidth="3" />
+        <circle
+          cx="16"
+          cy="16"
+          r={r}
+          fill="none"
+          stroke={daysLeft <= 7 ? '#f43f5e' : '#f59e0b'}
+          strokeWidth="3"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="absolute text-[9px] font-mono-num font-bold text-slate-200">
+        {Math.max(1, Math.round(daysLeft))}g
+      </span>
+    </div>
+  );
+};
+
 export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   state,
   lang = 'tr',
@@ -72,9 +140,20 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   onToggleShowOnMap,
   onClose,
   mutate,
+  onOpenPeace,
+  onRequestWarModal,
 }) => {
-  const [subTab, setSubTab] = useState<SubTabId>('new');
+  const t = useTranslation(lang);
+  const [subTab, setSubTab] = useState<SubTabId>('active');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  // Active filters & detail drawer
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('expiring');
+  const [highImpactOnly, setHighImpactOnly] = useState(false);
+  const [partnerChipFilter, setPartnerChipFilter] = useState<string | null>(null);
+  const [selectedAgreementId, setSelectedAgreementId] = useState<string | null>(null);
+  const [confirmTerminateId, setConfirmTerminateId] = useState<string | null>(null);
 
   const playerC = state.countries[state.playerCountryId];
 
@@ -86,7 +165,9 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
     [state.countries, state.playerCountryId]
   );
 
-  // New Agreement Form
+  // 4-Step New Agreement Wizard state
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  const [partnerSearch, setPartnerSearch] = useState('');
   const [partnerId, setPartnerId] = useState<string>(() => partners[0]?.id || 'USA');
   const [agType, setAgType] = useState<AgreementType>('trade_import');
   const [resource, setResource] = useState<Exclude<ResourceType, 'industry'>>('oil');
@@ -107,6 +188,98 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const [counterAmt, setCounterAmt] = useState<number>(25);
   const [counterPriceUsd, setCounterPriceUsd] = useState<number>(75);
   const [counterYears, setCounterYears] = useState<number>(3);
+
+  const myAgreements = useMemo(
+    () =>
+      (state.agreements || []).filter(
+        (a) => a.fromCountryId === state.playerCountryId || a.toCountryId === state.playerCountryId
+      ),
+    [state.agreements, state.playerCountryId]
+  );
+  const myProposals = useMemo(
+    () =>
+      (state.agreementProposals || []).filter(
+        (p) => p.toCountryId === state.playerCountryId || p.fromCountryId === state.playerCountryId
+      ),
+    [state.agreementProposals, state.playerCountryId]
+  );
+  const myHistory = useMemo(
+    () =>
+      (state.agreementHistory || []).filter(
+        (h) => h.fromCountryId === state.playerCountryId || h.toCountryId === state.playerCountryId
+      ),
+    [state.agreementHistory, state.playerCountryId]
+  );
+  const legacyContracts = useMemo(
+    () =>
+      state.contracts.filter(
+        (c) => c.fromCountryId === state.playerCountryId || c.toCountryId === state.playerCountryId
+      ),
+    [state.contracts, state.playerCountryId]
+  );
+
+  // Top-5 trading partners derived from active agreements & contracts
+  const topPartners = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ag of myAgreements) {
+      const other = ag.fromCountryId === state.playerCountryId ? ag.toCountryId : ag.fromCountryId;
+      counts.set(other, (counts.get(other) || 0) + 1);
+    }
+    for (const ct of legacyContracts) {
+      const other = ct.fromCountryId === state.playerCountryId ? ct.toCountryId : ct.fromCountryId;
+      counts.set(other, (counts.get(other) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([id, count]) => ({ id, count, country: state.countries[id] }))
+      .filter((x) => Boolean(x.country));
+  }, [myAgreements, legacyContracts, state.countries, state.playerCountryId]);
+
+  const monthlyNetUsd = useMemo(() => {
+    const oilP = state.globalOilPrice || 78;
+    const foodP = state.globalFoodPrice || 28;
+    let total = 0;
+    for (const ag of myAgreements) {
+      if (ag.status !== 'active') continue;
+      total += estimateAgreementMonthlyUsd(ag, state.playerCountryId, oilP, foodP);
+    }
+    for (const ct of legacyContracts) {
+      const unit = ct.pricePerUnitUsd || 50;
+      const val = ct.amountPerMonth * unit;
+      total += ct.fromCountryId === state.playerCountryId ? val : -val;
+    }
+    return total;
+  }, [myAgreements, legacyContracts, state.globalOilPrice, state.globalFoodPrice, state.playerCountryId]);
+
+  const filteredAgreements = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const oilP = state.globalOilPrice || 78;
+    const foodP = state.globalFoodPrice || 28;
+    const list = myAgreements.filter((ag) => {
+      const otherId = ag.fromCountryId === state.playerCountryId ? ag.toCountryId : ag.fromCountryId;
+      const otherName = (state.countries[otherId]?.nameTR || otherId).toLowerCase();
+      if (partnerChipFilter && otherId !== partnerChipFilter) return false;
+      if (q && !otherName.includes(q) && !ag.titleTR.toLowerCase().includes(q) && !ag.detailsTR.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (highImpactOnly && Math.abs(estimateAgreementMonthlyUsd(ag, state.playerCountryId, oilP, foodP)) < 400) {
+        return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortMode === 'expiring') return a.remainingMonths - b.remainingMonths;
+      if (sortMode === 'impact') {
+        const va = Math.abs(estimateAgreementMonthlyUsd(a, state.playerCountryId, oilP, foodP));
+        const vb = Math.abs(estimateAgreementMonthlyUsd(b, state.playerCountryId, oilP, foodP));
+        return vb - va;
+      }
+      const oa = a.fromCountryId === state.playerCountryId ? a.toCountryId : a.fromCountryId;
+      const ob = b.fromCountryId === state.playerCountryId ? b.toCountryId : b.fromCountryId;
+      return (state.countries[oa]?.nameTR || oa).localeCompare(state.countries[ob]?.nameTR || ob);
+    });
+  }, [myAgreements, searchQuery, sortMode, highImpactOnly, partnerChipFilter, state.countries, state.playerCountryId, state.globalOilPrice, state.globalFoodPrice]);
 
   if (!playerC) return null;
 
@@ -134,30 +307,29 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
       ? selectedResCapacity.availableSurplus <= 0
         ? selectedResCapacity.reasonTR || 'Bu ülkede ihraç edilebilir üretim fazlası yok.'
         : amountPerMonth > selectedResCapacity.availableSurplus
-        ? `Maksimum aylık ihraç kapasitesi ${selectedResCapacity.availableSurplus} br/ay.`
-        : null
+          ? `${t('agMaxLimit')}: ${selectedResCapacity.availableSurplus} br/ay.`
+          : null
       : agType === 'barter'
-      ? barterGiveCapacity && barterGiveCapacity.availableSurplus < barterGiveAmt
-        ? barterGiveCapacity.availableSurplus <= 0
-          ? barterGiveCapacity.reasonTR || 'Teklif ettiğiniz kaynağı üretmiyorsunuz.'
-          : `Kendi ${barterGiveRes.toUpperCase()} ihraç fazlası sınırınız: ${barterGiveCapacity.availableSurplus} br/ay.`
-        : barterTakeCapacity && barterTakeCapacity.availableSurplus < barterTakeAmt
-        ? barterTakeCapacity.availableSurplus <= 0
-          ? barterTakeCapacity.reasonTR || 'Karşı ülke talep ettiğiniz kaynağı üretmiyor.'
-          : `${selectedPartner?.nameTR || partnerId} ${barterTakeRes.toUpperCase()} ihraç fazlası sınırı: ${barterTakeCapacity.availableSurplus} br/ay.`
-        : null
-      : null;
+        ? barterGiveCapacity && barterGiveCapacity.availableSurplus < barterGiveAmt
+          ? barterGiveCapacity.availableSurplus <= 0
+            ? barterGiveCapacity.reasonTR || 'Teklif ettiğiniz kaynağı üretmiyorsunuz.'
+            : `${t('agMaxLimit')}: ${barterGiveCapacity.availableSurplus} br/ay.`
+          : barterTakeCapacity && barterTakeCapacity.availableSurplus < barterTakeAmt
+            ? barterTakeCapacity.availableSurplus <= 0
+              ? barterTakeCapacity.reasonTR || 'Karşı ülke talep ettiğiniz kaynağı üretmiyor.'
+              : `${selectedPartner?.nameTR || partnerId} ${t('agMaxLimit')}: ${barterTakeCapacity.availableSurplus} br/ay.`
+            : null
+        : null;
 
-  const myAgreements = (state.agreements || []).filter(
-    (a) => a.fromCountryId === playerC.id || a.toCountryId === playerC.id
-  );
-  const myProposals = (state.agreementProposals || []).filter((p) => p.toCountryId === playerC.id);
-  const myHistory = (state.agreementHistory || []).filter(
-    (h) => h.fromCountryId === playerC.id || h.toCountryId === playerC.id
-  );
-  const legacyContracts = state.contracts.filter(
-    (c) => c.fromCountryId === playerC.id || c.toCountryId === playerC.id
-  );
+  const estimatedAcceptOdds = (() => {
+    if (!selectedPartner || !partnerRel) return 55;
+    if (partnerRel.atWar || partnerRel.embargo) return 0;
+    let base = 52 + (partnerRel.score || 0) * 0.45;
+    if ((partnerRel.allianceUntilDay || 0) > state.day) base += 22;
+    if ((partnerRel.nonAggressionUntilDay || 0) > state.day) base += 10;
+    if (selectedPartner.aiPersonality === 'mercantile') base += 10;
+    return Math.max(5, Math.min(98, Math.round(base)));
+  })();
 
   const runAction = (fn: (d: GameState) => string | void) => {
     mutate((d) => {
@@ -167,172 +339,552 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
     });
   };
 
-  const tabs: Array<{ id: SubTabId; label: string; count?: number; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'new', label: 'Yeni Anlaşma', icon: Plus },
-    { id: 'active', label: 'Aktif Anlaşmalar', count: myAgreements.length + legacyContracts.length, icon: FileSignature },
-    { id: 'proposals', label: 'Gelen Teklifler', count: myProposals.length, icon: Inbox },
-    { id: 'history', label: 'Geçmiş', count: myHistory.length, icon: History },
+  const selectedAgreement = selectedAgreementId
+    ? myAgreements.find((a) => a.id === selectedAgreementId) || null
+    : null;
+
+  const statusMeta: Record<string, { label: string; tone: StatusTone }> = {
+    active: { label: 'Aktif', tone: 'success' },
+    suspended: { label: 'Askıda', tone: 'warning' },
+    breached: { label: 'İhlal', tone: 'danger' },
+    expired: { label: 'Süresi Doldu', tone: 'neutral' },
+    terminated: { label: 'Feshedildi', tone: 'warning' },
+    rejected: { label: 'Reddedildi', tone: 'danger' },
+    cancelled_war: { label: 'Savaş/Ambargo', tone: 'danger' },
+  };
+
+  const tabItems = [
+    { id: 'active' as const, label: t('agTabActive'), count: myAgreements.length + legacyContracts.length, icon: FileSignature },
+    { id: 'new' as const, label: t('agTabNew'), icon: Plus },
+    { id: 'proposals' as const, label: t('agTabOffers'), count: myProposals.length, icon: Inbox },
+    { id: 'history' as const, label: t('agTabHistory'), count: myHistory.length, icon: History },
   ];
 
-  const statusLabels: Record<string, { label: string; cls: string }> = {
-    active: { label: 'Aktif', cls: 'text-emerald-300 border-emerald-500/40 bg-emerald-950/50' },
-    suspended: { label: 'Askıda', cls: 'text-amber-300 border-amber-500/40 bg-amber-950/50' },
-    breached: { label: 'İhlal', cls: 'text-rose-300 border-rose-500/40 bg-rose-950/50' },
-    expired: { label: 'Süresi Doldu', cls: 'text-slate-300 border-slate-600 bg-slate-900' },
-    terminated: { label: 'Feshedildi', cls: 'text-amber-300 border-amber-500/40 bg-amber-950/40' },
-    rejected: { label: 'Reddedildi', cls: 'text-rose-300 border-rose-500/40 bg-rose-950/40' },
-    cancelled_war: { label: 'Savaş/Ambargo İptali', cls: 'text-rose-400 border-rose-500/40 bg-rose-950/50' },
+  const wizardPartners = partners.filter((c) => {
+    const q = partnerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return c.nameTR.toLowerCase().includes(q) || c.nameEN.toLowerCase().includes(q) || c.id.toLowerCase().includes(q);
+  });
+
+  const renderProposalCard = (p: AgreementProposal) => {
+    const isIncoming = p.toCountryId === playerC.id;
+    const otherId = isIncoming ? p.fromCountryId : p.toCountryId;
+    const otherC = state.countries[otherId];
+    const isCounterOpen = counterId === p.id;
+    const daysLeft = Math.max(1, p.expiresDay - state.day);
+
+    return (
+      <PanelCard key={p.id} className="p-3.5 space-y-2.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ExpiryCountdownRing daysLeft={daysLeft} totalDays={30} />
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-100 truncate">
+                {otherC ? getCountryNameIntl(otherC, lang) : otherId} · {AGREEMENT_TYPE_LABELS[p.type]}
+              </div>
+              <div className="text-[11px] text-slate-400 line-clamp-2">{p.reasonTR}</div>
+            </div>
+          </div>
+          <StatusBadge tone={isIncoming ? 'warning' : 'info'}>
+            {isIncoming ? 'Gelen' : 'Giden'} · {p.durationYears}Y
+          </StatusBadge>
+        </div>
+
+        <div className="px-2.5 py-2 rounded-lg bg-[#0b1220] border border-slate-800 text-[11px] font-mono-num flex flex-wrap gap-3">
+          {p.resource && (
+            <span>
+              <b className="text-slate-100">{p.amountPerMonth}</b> {p.resource.toUpperCase()}/ay
+            </span>
+          )}
+          {p.pricePerUnitUsd && (
+            <span>
+              <b className="text-amber-300">${p.pricePerUnitUsd}</b>/br
+            </span>
+          )}
+        </div>
+
+        {isIncoming && isCounterOpen && (
+          <div className="p-2.5 rounded-lg bg-[#0b1220] border border-sky-500/40 space-y-2">
+            <div className="grid grid-cols-3 gap-2 text-[10px]">
+              <div>
+                <label className="text-slate-400 block mb-0.5">Miktar/ay</label>
+                <input
+                  type="number"
+                  value={counterAmt}
+                  onChange={(e) => setCounterAmt(Number(e.target.value) || 10)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 font-mono-num text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-0.5">Fiyat ($)</label>
+                <input
+                  type="number"
+                  value={counterPriceUsd}
+                  onChange={(e) => setCounterPriceUsd(Number(e.target.value) || 20)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 font-mono-num text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-0.5">Süre (Yıl)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={counterYears}
+                  onChange={(e) => setCounterYears(Number(e.target.value) || 3)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 font-mono-num text-slate-100"
+                />
+              </div>
+            </div>
+            <ActionButton
+              variant="primary"
+              className="w-full"
+              onClick={() =>
+                runAction((d) => {
+                  const res = counterAgreementProposal(d, playerC.id, p.id, {
+                    amountPerMonth: counterAmt,
+                    pricePerUnitUsd: counterPriceUsd,
+                    durationYears: counterYears,
+                  });
+                  setCounterId(null);
+                  return res.msg;
+                })
+              }
+            >
+              Revize Teklifi İlet
+            </ActionButton>
+          </div>
+        )}
+
+        {isIncoming && (
+          <div className="grid grid-cols-3 gap-1.5">
+            <ActionButton
+              variant="success"
+              onClick={() => runAction((d) => respondAgreementProposal(d, playerC.id, p.id, 'accept').msg)}
+            >
+              <Check className="w-3.5 h-3.5" /> {t('agAcceptOffer')}
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              onClick={() => {
+                setCounterId(isCounterOpen ? null : p.id);
+                setCounterAmt(p.amountPerMonth || 20);
+                setCounterPriceUsd(p.pricePerUnitUsd || 60);
+                setCounterYears(p.durationYears || 3);
+              }}
+            >
+              <RefreshCw className="w-3 h-3" /> {t('agCounterOffer')}
+            </ActionButton>
+            <ActionButton
+              variant="danger"
+              onClick={() => runAction((d) => respondAgreementProposal(d, playerC.id, p.id, 'reject').msg)}
+            >
+              {t('agRejectOffer')}
+            </ActionButton>
+          </div>
+        )}
+      </PanelCard>
+    );
   };
 
   return (
-    <aside className="w-[450px] max-w-[88vw] max-h-full bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200">
+    <aside className="relative w-full md:w-[548px] max-w-[94vw] max-h-full bg-[#0f172a] border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200">
       {/* Header */}
-      <div className="px-4 py-3 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 py-3.5 bg-[#131c31] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
             <FileSignature className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider truncate">
-              Anlaşmalar — {playerC.nameTR}
-            </div>
-            <div className="text-[10px] text-slate-400 truncate">
-              Ticaret, Mal Takası, Serbest Gümrük, Su & Geçiş
-            </div>
+            <h2 className="font-display text-sm font-bold text-amber-400 tracking-wide truncate">
+              {t('agTitle')}
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate">{t('agSubtitle')}</p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {onToggleShowOnMap && (
-            <button
-              type="button"
+            <ActionButton
+              size="xs"
+              variant={showAgreementsOnMap ? 'success' : 'secondary'}
               onClick={onToggleShowOnMap}
-              className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                showAgreementsOnMap
-                  ? 'bg-emerald-600 text-white border-emerald-400'
-                  : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-              }`}
-              title="Aktif ikili anlaşma hatlarını haritada göster"
+              title="Haritada ikili ticaret hatlarını göster"
             >
-              <MapPin className="w-3 h-3" /> Haritada Göster
-            </button>
+              <MapPin className="w-3 h-3" /> {t('mapAgreements')}
+            </ActionButton>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded text-slate-400 hover:text-white shrink-0"
-            title="Kapat"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            aria-label={t('close')}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-        {/* Sub-Tabs Strip */}
-        <div className="px-4 py-2 bg-slate-900/60 border-b border-slate-800 flex flex-wrap gap-1.5 shrink-0">
-          {tabs.map((tb) => {
-            const Icon = tb.icon;
-            const active = subTab === tb.id;
-            return (
-              <button
-                key={tb.id}
-                type="button"
-                onClick={() => setSubTab(tb.id)}
-                className={`px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
-                  active
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tb.label}</span>
-                {typeof tb.count === 'number' && tb.count > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
-                      active ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-amber-300'
-                    }`}
-                  >
-                    {tb.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {statusBanner && (
-          <div className="mx-4 mt-3 px-3 py-2 rounded bg-slate-900 border border-amber-500/40 text-amber-200 flex items-center justify-between gap-2 shrink-0">
-            <span>{statusBanner}</span>
-            <button type="button" onClick={() => setStatusBanner(null)} className="text-slate-400 hover:text-white">
-              <X className="w-3.5 h-3.5" />
-            </button>
+      {/* 3 KPI Summary Cards */}
+      <div className="px-4 pt-3 pb-2 grid grid-cols-3 gap-2 shrink-0">
+        <PanelCard className="p-2.5">
+          <div className="text-[10px] text-slate-400 truncate">{t('agKpiActive')}</div>
+          <div className="text-base font-bold font-mono-num text-slate-100 mt-0.5">
+            {myAgreements.filter((a) => a.status === 'active').length + legacyContracts.length}
           </div>
+        </PanelCard>
+        <PanelCard className="p-2.5">
+          <div className="text-[10px] text-slate-400 truncate">{t('agKpiNetMonthly')}</div>
+          <div
+            className={`text-base font-bold font-mono-num mt-0.5 truncate ${
+              monthlyNetUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+          >
+            {monthlyNetUsd >= 0 ? '+' : ''}
+            {formatCurrencyAmount(monthlyNetUsd, playerC, { lang })}
+          </div>
+        </PanelCard>
+        <PanelCard className="p-2.5">
+          <div className="text-[10px] text-slate-400 truncate">{t('agKpiPending')}</div>
+          <div className="text-base font-bold font-mono-num text-amber-300 mt-0.5">
+            {myProposals.length}
+          </div>
+        </PanelCard>
+      </div>
+
+      {/* Pill Navigation */}
+      <div className="px-4 pb-2.5 border-b border-slate-800 shrink-0">
+        <PillTabs items={tabItems} activeId={subTab} onSelect={(id) => setSubTab(id)} />
+      </div>
+
+      {statusBanner && (
+        <div className="mx-4 mt-2.5 px-3 py-2 rounded-lg bg-[#131c31] border border-amber-500/40 text-amber-200 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px]">{statusBanner}</span>
+          <button type="button" onClick={() => setStatusBanner(null)} className="text-slate-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {/* === ACTIVE AGREEMENTS TAB === */}
+        {subTab === 'active' && (
+          <>
+            {/* Top-5 Partners Strip */}
+            {topPartners.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t('agTopPartners')}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {topPartners.map((tp) => {
+                    const active = partnerChipFilter === tp.id;
+                    return (
+                      <button
+                        key={tp.id}
+                        type="button"
+                        onClick={() => setPartnerChipFilter(active ? null : tp.id)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#131c31] border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <span>{tp.country.nameTR}</span>
+                        <span className="font-mono-num text-[10px] text-amber-400">{tp.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Search & Sort Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[160px]">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('agSearchPlaceholder')}
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0b1220] border border-slate-800 text-slate-100 text-[11px]"
+                />
+              </div>
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200"
+              >
+                <option value="expiring">{t('agSortExpiring')}</option>
+                <option value="impact">{t('agSortImpact')}</option>
+                <option value="partner">{t('agSortPartner')}</option>
+              </select>
+              <ActionButton
+                size="xs"
+                variant={highImpactOnly ? 'primary' : 'secondary'}
+                onClick={() => setHighImpactOnly((v) => !v)}
+              >
+                <TrendingUp className="w-3 h-3" /> {highImpactOnly ? t('agFilterMine') : t('agFilterAll')}
+              </ActionButton>
+            </div>
+
+            {filteredAgreements.length === 0 && legacyContracts.length === 0 ? (
+              <PanelCard className="p-6 text-center space-y-2">
+                <p className="text-slate-400">{t('agEmptyActive')}</p>
+                <ActionButton variant="primary" onClick={() => setSubTab('new')}>
+                  <Plus className="w-3.5 h-3.5" /> {t('agTabNew')}
+                </ActionButton>
+              </PanelCard>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredAgreements.map((ag) => {
+                  const otherId = ag.fromCountryId === playerC.id ? ag.toCountryId : ag.fromCountryId;
+                  const otherC = state.countries[otherId];
+                  const sm = statusMeta[ag.status] || statusMeta.active;
+                  const monthlyUsd = estimateAgreementMonthlyUsd(
+                    ag,
+                    playerC.id,
+                    state.globalOilPrice || 78,
+                    state.globalFoodPrice || 28
+                  );
+                  const isConfirming = confirmTerminateId === ag.id;
+
+                  return (
+                    <PanelCard key={ag.id} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">
+                            {otherC ? getCountryNameIntl(otherC, lang) : otherId} · {AGREEMENT_TYPE_LABELS[ag.type]}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{ag.detailsTR}</div>
+                        </div>
+                        <StatusBadge tone={sm.tone}>{sm.label}</StatusBadge>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                        <div className="flex items-center gap-3 font-mono-num">
+                          <span className="text-slate-400">
+                            <b className="text-amber-300">{ag.remainingMonths}</b> ay
+                          </span>
+                          {monthlyUsd !== 0 && (
+                            <span className={monthlyUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                              {monthlyUsd >= 0 ? '+' : ''}
+                              {formatCurrencyAmount(monthlyUsd, playerC, { lang })}/ay
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <ActionButton
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => setSelectedAgreementId(ag.id)}
+                          >
+                            {t('agDetailsBtn')} <ChevronRight className="w-3 h-3" />
+                          </ActionButton>
+                          {!isConfirming ? (
+                            <ActionButton
+                              size="xs"
+                              variant="danger"
+                              onClick={() => setConfirmTerminateId(ag.id)}
+                            >
+                              {t('agTerminateBtn')}
+                            </ActionButton>
+                          ) : (
+                            <ActionButton
+                              size="xs"
+                              variant="danger"
+                              onClick={() =>
+                                runAction((d) => {
+                                  setConfirmTerminateId(null);
+                                  return terminateAgreement(d, playerC.id, ag.id).msg;
+                                })
+                              }
+                            >
+                              {t('confirm')}
+                            </ActionButton>
+                          )}
+                        </div>
+                      </div>
+                    </PanelCard>
+                  );
+                })}
+
+                {legacyContracts.map((ct) => {
+                  const isSeller = ct.fromCountryId === playerC.id;
+                  const otherId = isSeller ? ct.toCountryId : ct.fromCountryId;
+                  const otherC = state.countries[otherId];
+                  const remMonths = Math.max(1, Math.round((ct.expiresDay - state.day) / 30));
+                  return (
+                    <PanelCard key={ct.id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-slate-100">
+                            {otherC ? getCountryNameIntl(otherC, lang) : otherId} · {isSeller ? 'İhracat' : 'İthalat'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono-num">
+                            {ct.amountPerMonth} {(ct.commodity || ct.resource).toUpperCase()}/ay
+                          </div>
+                        </div>
+                        <StatusBadge tone="success">Aktif</StatusBadge>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
+                        <span className="font-mono-num text-slate-400">
+                          <b className="text-amber-300">{remMonths}</b> ay
+                        </span>
+                        <ActionButton
+                          size="xs"
+                          variant="danger"
+                          onClick={() => runAction((d) => cancelTradeContract(d, playerC.id, ct.id).msg)}
+                        >
+                          {t('agTerminateBtn')}
+                        </ActionButton>
+                      </div>
+                    </PanelCard>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
 
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* 1. YENİ ANLAŞMA */}
-          {subTab === 'new' && (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              <div className="md:col-span-7 p-4 rounded bg-slate-900 border border-slate-800 space-y-3">
-                <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                  Yeni Anlaşma Taslağı
-                </div>
+        {/* === NEW AGREEMENT 4-STEP WIZARD === */}
+        {subTab === 'new' && (
+          <div className="space-y-3">
+            {/* Step Progress Bar */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { s: 1 as const, label: t('agWizardStep1') },
+                { s: 2 as const, label: t('agWizardStep2') },
+                { s: 3 as const, label: t('agWizardStep3') },
+                { s: 4 as const, label: t('agWizardStep4') },
+              ].map((st) => (
+                <button
+                  key={st.s}
+                  type="button"
+                  onClick={() => setWizardStep(st.s)}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold border text-center transition-colors ${
+                    wizardStep === st.s
+                      ? 'bg-amber-500 text-slate-950 border-amber-400'
+                      : wizardStep > st.s
+                        ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#0b1220] text-slate-400 border-slate-800'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Muhatap Ülke</label>
-                    <select
-                      value={partnerId}
-                      onChange={(e) => setPartnerId(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+            {wizardStep === 1 && (
+              <PanelCard className="p-3.5 space-y-2.5">
+                <div className="text-xs font-semibold text-amber-300">{t('agWizardStep1')}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(AGREEMENT_TYPE_LABELS) as AgreementType[]).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setAgType(k)}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        agType === k
+                          ? 'bg-amber-500/15 border-amber-400 text-amber-200'
+                          : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
                     >
-                      {partners.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          #{c.globalRank} {c.nameTR} ({c.currencyCode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Anlaşma Türü</label>
-                    <select
-                      value={agType}
-                      onChange={(e) => setAgType(e.target.value as AgreementType)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
-                    >
-                      {(Object.keys(AGREEMENT_TYPE_LABELS) as AgreementType[]).map((k) => (
-                        <option key={k} value={k}>
-                          {AGREEMENT_TYPE_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <div className="font-semibold text-[11px]">{AGREEMENT_TYPE_LABELS[k]}</div>
+                    </button>
+                  ))}
                 </div>
+                <div className="flex justify-end pt-1">
+                  <ActionButton variant="primary" onClick={() => setWizardStep(2)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
 
-                {(agType === 'trade_import' || agType === 'trade_export' || agType === 'energy') && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {wizardStep === 2 && (
+              <PanelCard className="p-3.5 space-y-2.5">
+                <div className="text-xs font-semibold text-amber-300">{t('agWizardStep2')}</div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={partnerSearch}
+                    onChange={(e) => setPartnerSearch(e.target.value)}
+                    placeholder={t('searchCountry')}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0b1220] border border-slate-800 text-slate-100 text-[11px]"
+                  />
+                </div>
+                <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
+                  {wizardPartners.slice(0, 60).map((c) => {
+                    const rel = playerC.relations[c.id];
+                    const selected = partnerId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setPartnerId(c.id)}
+                        className={`w-full px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors ${
+                          selected
+                            ? 'bg-amber-500/15 border-amber-400 text-slate-100'
+                            : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono-num text-[10px] text-slate-400 mr-1.5">#{c.globalRank}</span>
+                          <span className="font-semibold text-[11px]">{getCountryNameIntl(c, lang)}</span>
+                        </div>
+                        <span
+                          className={`font-mono-num text-[10px] ${
+                            (rel?.score ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {(rel?.score ?? 0) >= 0 ? '+' : ''}
+                          {Math.round(rel?.score ?? 0)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-between pt-1">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(1)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton variant="primary" onClick={() => setWizardStep(3)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
+
+            {wizardStep === 3 && (
+              <PanelCard className="p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-amber-300">{t('agWizardStep3')}</div>
+
+                {isResourceAgreement && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Kaynak</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Kaynak</label>
                         <select
                           value={resource}
                           onChange={(e) => setResource(e.target.value as Exclude<ResourceType, 'industry'>)}
-                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                          className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100"
                         >
                           {RESOURCES.map((r) => {
                             const cap = getCountryCommodityTradeCapacity(state, tradeExporterId, r.id as MarketCommodityId);
-                            const ok = cap.availableSurplus > 0;
                             return (
-                              <option key={r.id} value={r.id} disabled={!ok}>
-                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Bu ülkede üretilmiyor)'}
+                              <option key={r.id} value={r.id} disabled={cap.availableSurplus <= 0}>
+                                {r.labelTR} {cap.availableSurplus > 0 ? `(${t('agMaxLimit')}: ${cap.availableSurplus}/ay)` : '(Yok)'}
                               </option>
                             );
                           })}
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">
-                          Aylık Miktar {selectedResCapacity && selectedResCapacity.availableSurplus > 0 ? `(Maks ${selectedResCapacity.availableSurplus})` : ''}
+                        <label className="text-[10px] text-slate-400 block mb-1">
+                          Aylık Miktar ({t('agMaxLimit')}: {selectedResCapacity?.availableSurplus || 0})
                         </label>
                         <input
                           type="number"
@@ -340,110 +892,90 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           max={Math.max(5, selectedResCapacity?.availableSurplus || 160)}
                           value={amountPerMonth}
                           onChange={(e) => setAmountPerMonth(Math.max(5, Math.min(160, Number(e.target.value) || 5)))}
-                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100 font-mono-num"
+                          className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100 font-mono-num"
                         />
                       </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Fiyatlandırma</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Fiyatlandırma</label>
                         <select
                           value={pricingMode}
                           onChange={(e) => setPricingMode(e.target.value as 'fixed' | 'floating')}
-                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                          className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100"
                         >
-                          <option value="fixed">Sabit Fiyat (${estUnitUsd}/br)</option>
-                          <option value="floating">Dünya Piyasasına Endeksli</option>
+                          <option value="fixed">Sabit (${estUnitUsd}/br)</option>
+                          <option value="floating">Endeksli</option>
                         </select>
                       </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
                       <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Anlaşma Ödeme Birimi</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Para Birimi</label>
                         <select
                           value={settlementCurrency}
                           onChange={(e) => setSettlementCurrency(e.target.value as 'USD' | 'EUR' | 'SELLER' | 'BUYER')}
-                          className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
+                          className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100"
                         >
-                          <option value="USD">USD (Amerikan Doları)</option>
-                          <option value="EUR">EUR (Euro)</option>
-                          <option value="SELLER">Satıcının Para Birimi</option>
-                          <option value="BUYER">Alıcının Para Birimi</option>
+                          <option value="USD">USD</option>
+                          <option value="EUR">EUR</option>
+                          <option value="SELLER">Satıcı Birimi</option>
+                          <option value="BUYER">Alıcı Birimi</option>
                         </select>
                       </div>
-                      <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono-num text-amber-300 truncate">
-                        {formatDualCurrencyPreview(estUsdTotal, playerC, lang)}
-                      </div>
                     </div>
-                    {selectedResCapacity && selectedResCapacity.availableSurplus > 0 && (
-                      <div className="text-[10px] font-mono-num text-emerald-300/90">
-                        İhracatçı Üretim: {selectedResCapacity.monthlyProd} · İç Tüketim: {selectedResCapacity.monthlyCons} · Kalan İhraç Fazlası: {selectedResCapacity.availableSurplus} br/ay
-                      </div>
-                    )}
                   </div>
                 )}
 
                 {agType === 'barter' && (
-                  <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="p-2.5 rounded-lg bg-[#0b1220] border border-slate-800 space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                      <span>Parasal Ödeme Olmadan Kaynak Takası</span>
+                      <ArrowLeftRight className="w-3.5 h-3.5" /> Parasal Ödemesiz Mal Takası
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Vereceğimiz Kaynak</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Verilecek Kaynak</label>
                         <select
                           value={barterGiveRes}
                           onChange={(e) => setBarterGiveRes(e.target.value as Exclude<ResourceType, 'industry'>)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-slate-100"
                         >
-                          {RESOURCES.map((r) => {
-                            const cap = getCountryCommodityTradeCapacity(state, playerC.id, r.id as MarketCommodityId);
-                            const ok = cap.availableSurplus > 0;
-                            return (
-                              <option key={r.id} value={r.id} disabled={!ok}>
-                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Üretilmiyor)'}
-                              </option>
-                            );
-                          })}
+                          {RESOURCES.map((r) => (
+                            <option key={r.id} value={r.id}>{r.labelTR}</option>
+                          ))}
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Aylık Miktar (Verilen)</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Miktar/ay</label>
                         <input
                           type="number"
                           min={5}
                           max={160}
                           value={barterGiveAmt}
                           onChange={(e) => setBarterGiveAmt(Math.max(5, Number(e.target.value) || 5))}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 font-mono-num text-slate-100"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Alacağımız Kaynak</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Alınacak Kaynak</label>
                         <select
                           value={barterTakeRes}
                           onChange={(e) => setBarterTakeRes(e.target.value as Exclude<ResourceType, 'industry'>)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-slate-100"
                         >
-                          {RESOURCES.map((r) => {
-                            const cap = getCountryCommodityTradeCapacity(state, partnerId, r.id as MarketCommodityId);
-                            const ok = cap.availableSurplus > 0;
-                            return (
-                              <option key={r.id} value={r.id} disabled={!ok}>
-                                {r.labelTR} {ok ? `(Maks: ${cap.availableSurplus}/ay)` : '(Bu ülkede üretilmiyor)'}
-                              </option>
-                            );
-                          })}
+                          {RESOURCES.map((r) => (
+                            <option key={r.id} value={r.id}>{r.labelTR}</option>
+                          ))}
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Aylık Miktar (Alınan)</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Miktar/ay</label>
                         <input
                           type="number"
                           min={5}
                           max={160}
                           value={barterTakeAmt}
                           onChange={(e) => setBarterTakeAmt(Math.max(5, Number(e.target.value) || 5))}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1 font-mono-num text-slate-100"
                         />
                       </div>
                     </div>
@@ -451,21 +983,18 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 )}
 
                 {agType === 'water_sharing' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-2">
+                    <select
+                      value={riverBasin}
+                      onChange={(e) => setRiverBasin(e.target.value as RiverBasinId)}
+                      className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100"
+                    >
+                      {BASINS.map((b) => (
+                        <option key={b.id} value={b.id}>{b.labelTR}</option>
+                      ))}
+                    </select>
                     <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Nehir Havzası & Baraj Bağlantısı</label>
-                      <select
-                        value={riverBasin}
-                        onChange={(e) => setRiverBasin(e.target.value as RiverBasinId)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
-                      >
-                        {BASINS.map((b) => (
-                          <option key={b.id} value={b.id}>{b.labelTR}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Asgari Su Akış Kotası (%{waterQuotaPct})</label>
+                      <label className="text-[10px] text-slate-400 block">Akış Kotası: %{waterQuotaPct}</label>
                       <input
                         type="range"
                         min={20}
@@ -473,39 +1002,36 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                         step={5}
                         value={waterQuotaPct}
                         onChange={(e) => setWaterQuotaPct(Number(e.target.value))}
-                        className="w-full accent-sky-500 mt-2"
+                        className="w-full accent-amber-500"
                       />
                     </div>
                   </div>
                 )}
 
                 {agType === 'transit_rights' && (
-                  <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Öncelikli Geçiş Boğazı / Koridor</label>
-                    <select
-                      value={selectedStrait}
-                      onChange={(e) => setSelectedStrait(e.target.value as StrategicStraitId)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-slate-100"
-                    >
-                      {STRATEGIC_STRAITS.map((s) => (
-                        <option key={s.id} value={s.id}>{s.nameTR}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <select
+                    value={selectedStrait}
+                    onChange={(e) => setSelectedStrait(e.target.value as StrategicStraitId)}
+                    className="w-full bg-[#0b1220] border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-100"
+                  >
+                    {STRATEGIC_STRAITS.map((s) => (
+                      <option key={s.id} value={s.id}>{s.nameTR}</option>
+                    ))}
+                  </select>
                 )}
 
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">Sözleşme Süresi</label>
+                  <label className="text-[10px] text-slate-400 block mb-1">Sözleşme Süresi</label>
                   <div className="grid grid-cols-4 gap-1.5">
                     {[1, 3, 5, 10].map((yr) => (
                       <button
                         key={yr}
                         type="button"
                         onClick={() => setDurationYears(yr)}
-                        className={`py-1.5 rounded font-mono-num font-semibold border whitespace-nowrap shrink-0 ${
+                        className={`py-1.5 rounded-lg font-mono-num font-semibold border ${
                           durationYears === yr
                             ? 'bg-amber-500 text-slate-950 border-amber-400'
-                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                            : 'bg-[#0b1220] border-slate-800 text-slate-300'
                         }`}
                       >
                         {yr} Yıl
@@ -515,332 +1041,258 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 </div>
 
                 {supplyBlockedMsg && (
-                  <div className="p-2 rounded bg-rose-950/60 border border-rose-500/50 text-rose-200 text-[11px]">
+                  <div className="p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px]">
                     {supplyBlockedMsg}
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  disabled={Boolean(supplyBlockedMsg)}
-                  onClick={() =>
-                    runAction((d) => {
-                      const res = proposeNewAgreement(d, playerC.id, {
-                        partnerId,
-                        type: agType,
-                        resource,
-                        amountPerMonth,
-                        pricingMode,
-                        durationYears,
-                        barterGiveResource: barterGiveRes,
-                        barterGiveAmount: barterGiveAmt,
-                        barterTakeResource: barterTakeRes,
-                        barterTakeAmount: barterTakeAmt,
-                        riverBasinId: riverBasin,
-                        waterQuotaPct,
-                        straitIds: [selectedStrait],
-                        settlementCurrency,
-                      });
-                      if (res.ok) setSubTab('active');
-                      return res.msg;
-                    })
-                  }
-                  className="w-full py-2.5 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs whitespace-nowrap shrink-0"
-                >
-                  Resmi Anlaşma Teklifi Gönder
-                </button>
-              </div>
-
-              {/* Right preview */}
-              <div className="md:col-span-5 p-4 rounded bg-slate-900 border border-slate-800 space-y-3">
-                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                  Muhatap & Kur Dönüşüm Özeti
+                <div className="flex justify-between pt-1">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(2)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton variant="primary" onClick={() => setWizardStep(4)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
                 </div>
-                {selectedPartner && (
-                  <div className="space-y-2 text-[11px]">
-                    <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1">
-                        <div className="flex justify-between gap-2">
-                          <span className="text-slate-400 shrink-0">Ülke</span>
-                          <span className="font-semibold text-slate-100 truncate">{getCountryNameIntl(selectedPartner, lang)}</span>
-                        </div>
-                        <div className="flex justify-between font-mono-num">
-                          <span className="text-slate-400">Diplomatik İlişki</span>
-                          <span className={(partnerRel?.score ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                            {Math.round(partnerRel?.score ?? 0)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Durum</span>
-                          <span className="text-slate-200">
-                            {partnerRel?.atWar
-                              ? 'Savaşta (Engelli)'
-                              : partnerRel?.embargo
-                              ? 'Ambargolu (Engelli)'
-                              : (partnerRel?.allianceUntilDay || 0) > state.day
-                              ? 'Müttefik'
-                              : 'Diplomatik Temas Açık'}
-                          </span>
-                        </div>
-                      </div>
+              </PanelCard>
+            )}
 
-                      {(agType === 'trade_import' || agType === 'trade_export' || agType === 'energy') && (
-                        <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1 font-mono-num">
-                          <div className="text-[10px] text-slate-400 font-sans">Aylık Kur Dönüşümü ({settlementCurrency})</div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">USD Baz Tutar</span>
-                            <span className="text-amber-300">${estUsdTotal.toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Bütçe Karşılığı ({playerC.currencyCode})</span>
-                            <span className="text-slate-100">{formatCurrencyAmount(estUsdTotal, playerC, { lang })}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Karşı Taraf ({selectedPartner.currencyCode})</span>
-                            <span className="text-slate-300">{formatCurrencyAmount(estUsdTotal, selectedPartner, { lang })}</span>
-                          </div>
-                          <div className="pt-1 border-t border-slate-800 text-[10px] text-emerald-300 truncate">
-                            {formatDualCurrencyPreview(estUsdTotal, playerC, lang)}
-                          </div>
-                        </div>
-                      )}
-
-                    <div className="p-2.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-400 leading-relaxed">
-                      Not: Savaş ilanı veya ekonomik ambargo durumunda ilgili ülkeyle yürürlükteki tüm anlaşmalar otomatik feshedilip Geçmiş sekmesine aktarılır.
+            {wizardStep === 4 && selectedPartner && (
+              <PanelCard className="p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-amber-300">{t('agWizardStep4')}</div>
+                <div className="p-3 rounded-lg bg-[#0b1220] border border-slate-800 space-y-1.5 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Tür</span>
+                    <span className="font-semibold text-slate-100">{AGREEMENT_TYPE_LABELS[agType]}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Muhatap</span>
+                    <span className="font-semibold text-slate-100">{getCountryNameIntl(selectedPartner, lang)}</span>
+                  </div>
+                  <div className="flex justify-between font-mono-num">
+                    <span className="text-slate-400">Süre</span>
+                    <span className="text-amber-300">{durationYears} Yıl</span>
+                  </div>
+                  {isResourceAgreement && (
+                    <div className="flex justify-between font-mono-num">
+                      <span className="text-slate-400">Aylık Hacim</span>
+                      <span className="text-emerald-300">{formatDualCurrencyPreview(estUsdTotal, playerC, lang)}</span>
                     </div>
+                  )}
+                  <div className="flex justify-between items-center pt-1.5 border-t border-slate-800">
+                    <span className="text-slate-400">{t('agPartnerAcceptance')}</span>
+                    <StatusBadge tone={estimatedAcceptOdds >= 60 ? 'success' : estimatedAcceptOdds >= 30 ? 'warning' : 'danger'}>
+                      %{estimatedAcceptOdds}
+                    </StatusBadge>
+                  </div>
+                </div>
+
+                {supplyBlockedMsg && (
+                  <div className="p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px]">
+                    {supplyBlockedMsg}
                   </div>
                 )}
-              </div>
-            </div>
-          )}
 
-          {/* 2. AKTİF ANLAŞMALAR */}
-          {subTab === 'active' && (
-            <div className="space-y-3">
-              {myAgreements.length === 0 && legacyContracts.length === 0 ? (
-                <div className="p-6 rounded bg-slate-900 border border-slate-800 text-center text-slate-400">
-                  Şu an yürürlükte olan aktif devlet anlaşmanız bulunmuyor.
+                <div className="flex justify-between gap-2">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(3)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton
+                    variant="primary"
+                    className="flex-1"
+                    disabled={Boolean(supplyBlockedMsg)}
+                    onClick={() =>
+                      runAction((d) => {
+                        const res = proposeNewAgreement(d, playerC.id, {
+                          partnerId,
+                          type: agType,
+                          resource,
+                          amountPerMonth,
+                          pricingMode,
+                          durationYears,
+                          barterGiveResource: barterGiveRes,
+                          barterGiveAmount: barterGiveAmt,
+                          barterTakeResource: barterTakeRes,
+                          barterTakeAmount: barterTakeAmt,
+                          riverBasinId: riverBasin,
+                          waterQuotaPct,
+                          straitIds: [selectedStrait],
+                          settlementCurrency,
+                        });
+                        if (res.ok) {
+                          setWizardStep(1);
+                          setSubTab('active');
+                        }
+                        return res.msg;
+                      })
+                    }
+                  >
+                    {t('agWizardSubmit')}
+                  </ActionButton>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {myAgreements.map((ag) => {
-                    const otherId = ag.fromCountryId === playerC.id ? ag.toCountryId : ag.fromCountryId;
-                    const otherC = state.countries[otherId];
-                    const stMeta = statusLabels[ag.status] || statusLabels.active;
-                    return (
-                      <div key={ag.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-100 truncate">
-                              {otherC?.nameTR || otherId} · {AGREEMENT_TYPE_LABELS[ag.type]}
-                            </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">{ag.detailsTR}</div>
-                          </div>
-                          <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${stMeta.cls}`}>
-                            {stMeta.label}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 pt-1 border-t border-slate-800">
-                          <span>Kalan Süre: <b className="text-amber-300">{ag.remainingMonths} ay</b></span>
-                          <button
-                            type="button"
-                            onClick={() => runAction((d) => terminateAgreement(d, playerC.id, ag.id).msg)}
-                            className="px-2.5 py-1 rounded bg-rose-900/60 hover:bg-rose-800 border border-rose-500/40 text-rose-100 font-sans font-semibold whitespace-nowrap shrink-0"
-                          >
-                            Anlaşmayı Fesih Et
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+              </PanelCard>
+            )}
+          </div>
+        )}
 
-                  {legacyContracts.map((ct) => {
-                    const isSeller = ct.fromCountryId === playerC.id;
-                    const otherId = isSeller ? ct.toCountryId : ct.fromCountryId;
-                    const otherC = state.countries[otherId];
-                    const remMonths = Math.max(1, Math.round((ct.expiresDay - state.day) / 30));
-                    return (
-                      <div key={ct.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-semibold text-slate-100">
-                              {otherC?.nameTR || otherId} · {isSeller ? 'İhracat Sözleşmesi' : 'İthalat Sözleşmesi'}
-                            </div>
-                            <div className="text-[11px] text-slate-400 font-mono-num">
-                              {ct.amountPerMonth} {(ct.commodity || ct.resource).toUpperCase()}/ay
-                            </div>
-                          </div>
-                          <span className="px-2 py-0.5 rounded border text-[10px] font-semibold text-emerald-300 border-emerald-500/40 bg-emerald-950/50">
-                            Aktif
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400 pt-1 border-t border-slate-800">
-                          <span>Kalan: <b className="text-amber-300">{remMonths} ay</b></span>
-                          <button
-                            type="button"
-                            onClick={() => runAction((d) => cancelTradeContract(d, playerC.id, ct.id).msg)}
-                            className="px-2.5 py-1 rounded bg-rose-900/60 hover:bg-rose-800 border border-rose-500/40 text-rose-100 font-sans font-semibold whitespace-nowrap shrink-0"
-                          >
-                            Fesih Et
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+        {/* === PROPOSALS / OFFERS TAB === */}
+        {subTab === 'proposals' && (
+          <div className="space-y-2.5">
+            {myProposals.length === 0 ? (
+              <PanelCard className="p-6 text-center text-slate-400">{t('agEmptyOffers')}</PanelCard>
+            ) : (
+              myProposals.map(renderProposalCard)
+            )}
+          </div>
+        )}
 
-          {/* 3. GELEN TEKLİFLER */}
-          {subTab === 'proposals' && (
-            <div className="space-y-3">
-              {myProposals.length === 0 ? (
-                <div className="p-6 rounded bg-slate-900 border border-slate-800 text-center text-slate-400">
-                  Şu an bekleyen diplomatik anlaşma teklifi yok.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {myProposals.map((p) => {
-                    const sender = state.countries[p.fromCountryId];
-                    const isCounterOpen = counterId === p.id;
-                    return (
-                      <div key={p.id} className="p-3.5 rounded bg-slate-900 border border-slate-800 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-semibold text-amber-300">
-                              {sender?.nameTR || p.fromCountryId} — {AGREEMENT_TYPE_LABELS[p.type]}
-                            </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">{p.reasonTR}</div>
-                          </div>
-                          <span className="font-mono-num text-[10px] text-slate-400 shrink-0">
-                            {p.durationYears} Yıl
-                          </span>
-                        </div>
-
-                        <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono-num flex flex-wrap gap-3">
-                          {p.resource && (
-                            <span>Kaynak: <b className="text-slate-100">{p.amountPerMonth} {p.resource.toUpperCase()}/ay</b></span>
-                          )}
-                          {p.pricePerUnitUsd && (
-                            <span>Birim: <b className="text-amber-300">${p.pricePerUnitUsd}</b></span>
-                          )}
-                        </div>
-
-                        {isCounterOpen && (
-                          <div className="p-2.5 rounded bg-slate-950 border border-sky-500/40 space-y-2">
-                            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                              <div>
-                                <label className="text-slate-400 block">Miktar/ay</label>
-                                <input
-                                  type="number"
-                                  value={counterAmt}
-                                  onChange={(e) => setCounterAmt(Number(e.target.value) || 10)}
-                                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-slate-400 block">Fiyat ($)</label>
-                                <input
-                                  type="number"
-                                  value={counterPriceUsd}
-                                  onChange={(e) => setCounterPriceUsd(Number(e.target.value) || 20)}
-                                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-slate-400 block">Süre (Yıl)</label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={10}
-                                  value={counterYears}
-                                  onChange={(e) => setCounterYears(Number(e.target.value) || 3)}
-                                  className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
-                                />
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                runAction((d) => {
-                                  const res = counterAgreementProposal(d, playerC.id, p.id, {
-                                    amountPerMonth: counterAmt,
-                                    pricePerUnitUsd: counterPriceUsd,
-                                    durationYears: counterYears,
-                                  });
-                                  setCounterId(null);
-                                  return res.msg;
-                                })
-                              }
-                              className="w-full py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold"
-                            >
-                              Revize Teklifi İlet
-                            </button>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => runAction((d) => respondAgreementProposal(d, playerC.id, p.id, 'accept').msg)}
-                            className="py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
-                          >
-                            <Check className="w-3.5 h-3.5" /> Kabul
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCounterId(isCounterOpen ? null : p.id);
-                              setCounterAmt(p.amountPerMonth || 20);
-                              setCounterPriceUsd(p.pricePerUnitUsd || 60);
-                              setCounterYears(p.durationYears || 3);
-                            }}
-                            className="py-1.5 rounded bg-sky-800 hover:bg-sky-700 text-sky-100 font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
-                          >
-                            <RefreshCw className="w-3 h-3" /> Karşı Teklif
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => runAction((d) => respondAgreementProposal(d, playerC.id, p.id, 'reject').msg)}
-                            className="py-1.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 font-semibold whitespace-nowrap shrink-0"
-                          >
-                            Reddet
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. GEÇMİŞ */}
-          {subTab === 'history' && (
-            <div className="space-y-2">
-              {myHistory.length === 0 ? (
-                <div className="p-6 rounded bg-slate-900 border border-slate-800 text-center text-slate-400">
-                  Henüz sona ermiş veya iptal edilmiş anlaşma kaydı bulunmuyor.
-                </div>
-              ) : (
-                myHistory.map((h) => {
-                  const stMeta = statusLabels[h.status] || statusLabels.expired;
+        {/* === HISTORY TIMELINE TAB === */}
+        {subTab === 'history' && (
+          <div className="space-y-2">
+            {myHistory.length === 0 ? (
+              <PanelCard className="p-6 text-center text-slate-400">{t('agEmptyHistory')}</PanelCard>
+            ) : (
+              <div className="relative pl-4 border-l border-slate-800 space-y-2.5">
+                {myHistory.map((h) => {
+                  const sm = statusMeta[h.status] || statusMeta.expired;
                   return (
-                    <div key={h.id} className="p-3 rounded bg-slate-900 border border-slate-800 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-100 truncate">{h.summaryTR}</div>
-                        <div className="text-[11px] text-slate-400 truncate">{h.endReasonTR}</div>
+                    <PanelCard key={h.id} className="p-3 relative">
+                      <span className="w-2 h-2 rounded-full bg-amber-400 absolute -left-[21px] top-4 ring-4 ring-[#0f172a]" />
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">{h.summaryTR}</div>
+                          <div className="text-[11px] text-slate-400">{h.endReasonTR}</div>
+                        </div>
+                        <StatusBadge tone={sm.tone}>{sm.label}</StatusBadge>
                       </div>
-                      <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap shrink-0 ${stMeta.cls}`}>
-                        {stMeta.label}
-                      </span>
-                    </div>
+                    </PanelCard>
                   );
-                })
-              )}
-            </div>
-          )}
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* === SLIDE-OVER DETAIL DRAWER === */}
+      {selectedAgreement && (
+        <div className="absolute inset-0 bg-[#0f172a] z-20 flex flex-col">
+          <div className="px-4 py-3 bg-[#131c31] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+            <ActionButton size="xs" variant="ghost" onClick={() => setSelectedAgreementId(null)}>
+              <ArrowLeft className="w-3.5 h-3.5" /> {t('back')}
+            </ActionButton>
+            <div className="font-semibold text-xs text-amber-300 truncate">{selectedAgreement.titleTR}</div>
+            <button
+              type="button"
+              onClick={() => setSelectedAgreementId(null)}
+              className="p-1 rounded-lg text-slate-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <PanelCard className="p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 text-[11px]">Durum</span>
+                <StatusBadge tone={(statusMeta[selectedAgreement.status] || statusMeta.active).tone}>
+                  {(statusMeta[selectedAgreement.status] || statusMeta.active).label}
+                </StatusBadge>
+              </div>
+              <p className="text-xs text-slate-200 leading-relaxed">{selectedAgreement.detailsTR}</p>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 font-mono-num text-[11px]">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Kalan Süre</span>
+                  <b className="text-amber-300">
+                    {selectedAgreement.remainingMonths} / {selectedAgreement.durationMonths} ay
+                  </b>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Ödeme Birimi</span>
+                  <b className="text-slate-100">{selectedAgreement.settlementCode || selectedAgreement.settlementCurrency || 'USD'}</b>
+                </div>
+              </div>
+            </PanelCard>
+
+            {/* 6-Month Delivery / Cashflow SVG Chart */}
+            <PanelCard className="p-3.5 space-y-2">
+              <div className="text-[11px] font-semibold text-slate-300">{t('agDeliveryChart')}</div>
+              {(() => {
+                const monthly = Math.abs(
+                  estimateAgreementMonthlyUsd(
+                    selectedAgreement,
+                    playerC.id,
+                    state.globalOilPrice || 78,
+                    state.globalFoodPrice || 28
+                  )
+                ) || 500;
+                const bars = [0.88, 0.94, 1.0, 0.96, 1.04, 1.0].map((m, idx) => ({
+                  label: `A-${5 - idx}`,
+                  val: Math.round(monthly * m),
+                }));
+                const maxV = Math.max(...bars.map((b) => b.val), 1);
+                return (
+                  <svg viewBox="0 0 280 76" className="w-full h-20">
+                    {bars.map((b, i) => {
+                      const h = Math.max(8, Math.round((b.val / maxV) * 44));
+                      const x = 10 + i * 45;
+                      const y = 54 - h;
+                      return (
+                        <g key={b.label}>
+                          <rect x={x} y={y} width="26" height={h} rx="4" fill="#f59e0b" fillOpacity="0.82" />
+                          <text x={x + 13} y="69" textAnchor="middle" fill="#94a3b8" fontSize="9">
+                            {b.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                );
+              })()}
+            </PanelCard>
+
+            {/* Partner Diplomatic Status & Quick Actions */}
+            <PanelCard className="p-3.5 space-y-2">
+              <div className="text-[11px] font-semibold text-slate-300">İkili Diplomatik Durum</div>
+              <DiplomacyActionsBar
+                state={state}
+                targetCountryId={
+                  selectedAgreement.fromCountryId === playerC.id
+                    ? selectedAgreement.toCountryId
+                    : selectedAgreement.fromCountryId
+                }
+                context="agreements"
+                lang={lang}
+                compact
+                mutate={mutate}
+                onOpenPeace={onOpenPeace}
+                onRequestWarModal={onRequestWarModal}
+              />
+            </PanelCard>
+
+            {/* Early Termination Confirmation Box */}
+            <PanelCard className="p-3.5 border-rose-500/30 space-y-2">
+              <div className="flex items-center gap-1.5 text-rose-300 font-semibold text-xs">
+                <ShieldAlert className="w-4 h-4" />
+                <span>{t('agConfirmTerminate')}</span>
+              </div>
+              <ActionButton
+                variant="danger"
+                className="w-full"
+                onClick={() =>
+                  runAction((d) => {
+                    const res = terminateAgreement(d, playerC.id, selectedAgreement.id);
+                    setSelectedAgreementId(null);
+                    return res.msg;
+                  })
+                }
+              >
+                {t('agTerminateBtn')}
+              </ActionButton>
+            </PanelCard>
+          </div>
         </div>
+      )}
     </aside>
   );
 };

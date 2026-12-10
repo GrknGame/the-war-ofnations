@@ -14,6 +14,11 @@ import { formatGameDate } from './dynasty';
 import { generateRandomPartyLeaderName } from '../data/politicalParties';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getRealCabinetRoster } from '../data/realCabinets';
+import {
+  applyClassConsequencesMonthly,
+  evaluateClassDemands,
+  evaluateClassExpectations,
+} from './socialClasses';
 
 export interface SocialClassDef {
   id: SocialClassId;
@@ -840,6 +845,14 @@ export function updateSocialClassesMonthly(state: GameState, country: Country) {
   country.parliament!.totalSeats = parlSeats.totalSeats;
   country.parliament!.rulingSeats = parlSeats.rulingSeats;
   country.parliament!.supportBase = parlSeats.supportBase;
+
+  evaluateClassExpectations(state, country);
+  const demNews = evaluateClassDemands(state, country);
+  const consNews = applyClassConsequencesMonthly(state, country);
+  for (const n of [...demNews, ...consNews]) {
+    state.news.unshift(n);
+  }
+  if (state.news.length > 80) state.news.length = 80;
 }
 
 export function computeClassElectionBonus(country: Country): number {

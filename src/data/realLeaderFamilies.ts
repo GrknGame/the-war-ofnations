@@ -481,6 +481,43 @@ export const REAL_LEADER_FAMILIES_BY_NAME: Record<string, RealLeaderFamilyDef> =
   },
 
   // === HISTORICAL LEADERS (1914 / 1920 / 1939) ===
+  'Sultan V. Mehmed': {
+    spouse: { name: 'Kamures Başkadınefendi', age: 59, gender: 'female', isAlive: true },
+    father: { name: 'Sultan Abdülmecid I', age: 38, gender: 'male', isAlive: false },
+    mother: { name: 'Gülcemal Kadınefendi', age: 25, gender: 'female', isAlive: false },
+    children: [
+      { name: 'Şehzade Mehmed Ziyaeddin', age: 40, gender: 'male', role: 'heir' },
+      { name: 'Şehzade Necmeddin', age: 36, gender: 'male', role: 'civilian' },
+      { name: 'Şehzade Ömer Hilmi', age: 28, gender: 'male', role: 'general' },
+    ],
+  },
+  'İmparator I. Franz Joseph': {
+    spouse: { name: 'İmparatoriçe Elisabeth (Sisi)', age: 60, gender: 'female', isAlive: false },
+    father: { name: 'Arşidük Franz Karl', age: 75, gender: 'male', isAlive: false },
+    mother: { name: 'Prenses Sophie (Bavyera)', age: 67, gender: 'female', isAlive: false },
+    children: [
+      { name: 'Arşidüşes Gisela', age: 58, gender: 'female', role: 'civilian' },
+      { name: 'Arşidüşes Marie Valerie', age: 46, gender: 'female', role: 'civilian' },
+    ],
+  },
+  'İmparator Taishō': {
+    spouse: { name: 'İmparatoriçe Teimei', age: 30, gender: 'female', isAlive: true },
+    father: { name: 'İmparator Meiji', age: 59, gender: 'male', isAlive: false },
+    mother: { name: 'Yanagihara Naruko', age: 55, gender: 'female', isAlive: true },
+    children: [
+      { name: 'Veliaht Prens Hirohito', age: 13, gender: 'male', role: 'heir' },
+      { name: 'Prens Chichibu', age: 12, gender: 'male', role: 'civilian' },
+    ],
+  },
+  'İmparator Hirohito': {
+    spouse: { name: 'İmparatoriçe Kōjun (Nagako)', age: 36, gender: 'female', isAlive: true },
+    father: { name: 'İmparator Taishō', age: 47, gender: 'male', isAlive: false },
+    mother: { name: 'İmparatoriçe Teimei', age: 55, gender: 'female', isAlive: true },
+    children: [
+      { name: 'Veliaht Prens Akihito', age: 5, gender: 'male', role: 'heir' },
+      { name: 'Prens Masahito', age: 3, gender: 'male', role: 'civilian' },
+    ],
+  },
   'Enver Paşa': {
     spouse: { name: 'Naciye Sultan', age: 18, gender: 'female', isAlive: true },
     father: { name: 'Hacı Ahmet Paşa', age: 54, gender: 'male', isAlive: true },

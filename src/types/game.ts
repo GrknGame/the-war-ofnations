@@ -2,7 +2,7 @@ export type Language = 'tr' | 'en' | 'fr' | 'ja';
 export type ScenarioId = '1914' | '1920' | '1939' | '2026';
 export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolute_monarchy' | 'one_party';
 export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions' | 'water';
-export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=4s/day, 2=2s/day, 3=0.5s/day
+export type GameSpeed = 0 | 1 | 2 | 3; // 0=pause, 1=3s/day, 2=1s/day, 3=0.2s/day
 export type ResourceType = 'oil' | 'gold' | 'silver' | 'food' | 'iron' | 'coal' | 'timber' | 'uranium' | 'lithium' | 'industry';
 export type UnitType =
   | 'infantry'
@@ -105,7 +105,18 @@ export type BuildingType =
   | 'intel_agency'
   | 'cyber_command'
   | 'border_watch'
-  | 'rehab_prison';
+  | 'rehab_prison'
+  // Yeni Küçük Yapılar (+10)
+  | 'solar_microgrid'
+  | 'quarry_mine'
+  | 'artisan_workshop'
+  | 'timber_mill'
+  | 'tech_academy'
+  | 'weather_observatory'
+  | 'rural_clinic'
+  | 'bakery_coop'
+  | 'market_bazaar'
+  | 'outpost_tower';
 
 export interface ConstructionProject {
   id: string;
@@ -132,12 +143,80 @@ export type SocialClassId =
   | 'civil_servants'
   | 'retirees';
 
+export type ClassDemandUrgency = 'low' | 'medium' | 'high';
+export type ClassDemandResolution =
+  | 'fulfilled'
+  | 'partial'
+  | 'negotiated'
+  | 'postponed'
+  | 'rejected'
+  | 'suppressed'
+  | 'expired';
+
+export interface ClassExpectationCheck {
+  id: string;
+  labelKey: string;
+  fallbackLabel: string;
+  met: boolean;
+  currentDisplay: string;
+  thresholdDisplay: string;
+}
+
+export interface ClassDemand {
+  id: string;
+  classId: SocialClassId;
+  templateId: string;
+  titleKey: string;
+  titleFallback: string;
+  descKey: string;
+  descFallback: string;
+  urgency: ClassDemandUrgency;
+  createdDay: number;
+  deadlineDay: number;
+  postponedCount: number;
+  costBase: number;
+  taxDelta?: number;
+  interestDelta?: number;
+  welfareDelta?: number;
+  militarySpendDelta?: number;
+  researchSpendDelta?: number;
+  inflationDelta?: number;
+  legitimacyDelta?: number;
+  stabilityDelta?: number;
+  unrestDelta?: number;
+  armyMoraleDelta?: number;
+  lawChange?: { category: LawCategoryId; tier: number };
+  fulfillHappinessDelta: number;
+  rejectHappinessDelta: number;
+  rejectAngerDelta: number;
+  opposingImpacts: Partial<Record<SocialClassId, number>>;
+}
+
+export interface ClassDemandHistoryItem {
+  id: string;
+  classId: SocialClassId;
+  titleKey: string;
+  titleFallback: string;
+  resolution: ClassDemandResolution;
+  day: number;
+  dateStr: string;
+  outcomeSummary: string;
+}
+
 export interface SocialClassState {
   id: SocialClassId;
   happiness: number; // 0-100
   populationShare: number; // %
   politicalLean: string;
   expectationTR: string;
+  anger?: number; // 0-100
+  patience?: number; // 0-100
+  organization?: number; // 0-100
+  influencePower?: number; // 0-100
+  lastDemandDay?: number;
+  suppressedUntilDay?: number;
+  strikeActiveUntilDay?: number;
+  checks?: ClassExpectationCheck[];
 }
 
 export type LawCategoryId =
@@ -834,13 +913,94 @@ export interface DiplomaticRelation {
   atWar: boolean;
   allianceUntilDay: number;
   nonAggressionUntilDay: number;
-  militaryAccess: boolean;
+  militaryAccess: boolean; // Legacy sync: true if either side holds military access
+  militaryAccessGiven?: boolean; // Actor -> Target (target troops can cross actor)
+  militaryAccessReceived?: boolean; // Target -> Actor (actor troops can cross target)
+  accessWithdrawalUntilDay?: number; // 15-day grace window after access revocation
+  napNoticeUntilDay?: number; // 30-day termination notice for NAP
+  improvingProgress?: number; // 0-100 gradual relation improvement progress
+  cbBuildProgress?: number; // 0-100 gradual casus belli fabrication progress
+  cbTargetStartDay?: number;
   embargo: boolean;
   casusBelliUntilDay: number;
   guarantorId?: string | null;
   truceUntilDay: number;
   lastEnvoyDay: number;
   demilitarizedUntilDay?: number;
+}
+
+export type DiplomaticActionId =
+  | 'improve_relations'
+  | 'stop_improve_relations'
+  | 'propose_nap'
+  | 'break_nap'
+  | 'propose_alliance'
+  | 'break_alliance'
+  | 'request_access'
+  | 'grant_access'
+  | 'revoke_access'
+  | 'renounce_access'
+  | 'impose_sanction'
+  | 'lift_sanction'
+  | 'impose_arms_embargo'
+  | 'lift_arms_embargo'
+  | 'build_cb'
+  | 'cancel_cb'
+  | 'declare_war'
+  | 'propose_peace'
+  | 'break_truce'
+  | 'cancel_ultimatum'
+  | 'close_military_base'
+  | 'release_vassal';
+
+export interface DiplomaticActionDescriptor {
+  id: DiplomaticActionId;
+  labelKey: string;
+  fallbackLabel: string;
+  variant: 'primary' | 'secondary' | 'warning' | 'danger' | 'success';
+  disabled?: boolean;
+  disabledReason?: string;
+  requiresConfirm?: boolean;
+  confirmTitle?: string;
+  confirmPreview?: string[];
+  progressPct?: number;
+  badgeText?: string;
+}
+
+export interface DiplomaticStateSummary {
+  score: number;
+  atWar: boolean;
+  hasAlliance: boolean;
+  allianceDaysLeft: number;
+  hasNap: boolean;
+  napDaysLeft: number;
+  napNoticeDaysLeft: number;
+  hasTruce: boolean;
+  truceDaysLeft: number;
+  accessGiven: boolean;
+  accessReceived: boolean;
+  accessWithdrawalDaysLeft: number;
+  sanctionedByMe: boolean;
+  armsEmbargoByMe: boolean;
+  improvingActive: boolean;
+  improvingProgress: number;
+  cbActive: boolean;
+  cbProgress: number;
+  cbBuilding: boolean;
+  ultimatumPending: boolean;
+  hasMilitaryBase: boolean;
+  isMyVassal: boolean;
+  isMyOverlord: boolean;
+}
+
+export interface DiplomaticHistoryEntry {
+  id: string;
+  day: number;
+  dateStr: string;
+  actorId: string;
+  targetId: string;
+  action: DiplomaticActionId | string;
+  summary: string;
 }
 
 export interface CountryWarStats {
@@ -955,6 +1115,10 @@ export interface Country {
   disputedElectionActive?: boolean;
   lastFuelCrisisDay?: number;
   researchSystem?: CountryResearchSystem;
+  socialClassDemands?: ClassDemand[];
+  socialClassHistory?: ClassDemandHistoryItem[];
+  classStrikeOutputPenaltyPct?: number;
+  classBonusProductivityPct?: number;
 }
 
 export type ResearchInstitutionType =
@@ -1611,6 +1775,9 @@ export interface GameSettings {
   armySymbolStyle?: 'nato' | 'badge';
   portraitStyle?: 'realistic' | 'illustration' | 'simple';
   eventFrequency?: EventFrequency;
+  zoomSensitivity?: number; // 0.5-2.0, default 1.0
+  unitBadgeScale?: number; // 0.9-1.4, default 1.18
+  foreignUnitVisibility?: 'war_only' | 'war_and_border' | 'all';
 }
 
 export interface CustomEventRule {
@@ -1682,6 +1849,8 @@ export interface GameState {
   decisionHistory?: DecisionHistoryItem[];
   lastDecisionEventDay?: number;
   queuedDecisionEventIds?: string[];
+  diplomaticHistory?: DiplomaticHistoryEntry[];
+  visibilityRevision?: number;
   canalStates?: Record<string, { isClosed: boolean; expanded: boolean; level: number; tollMult: number; controllerId: string }>;
   lakeHealth?: Record<string, { waterLevel: number; pollution: number; droughtUntilDay: number }>;
   historyLog: HistorySnapshot[];

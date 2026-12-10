@@ -22,7 +22,7 @@ import { advanceResearchMonthly, startAdvancedTechResearch } from './researchAdv
 import { computeArmedGroupCountryImpact } from './armedGroups';
 import { FUEL_RATE_PRIORITY_CIVILIAN_SCALE, UNIT_COSTS } from './military';
 import { addMoney, formatCurrencyAmount, spendMoney, updateExchangeRatesMonthly } from './currency';
-import { startConstruction } from './construction';
+import { getScenarioYearFromState, startConstruction } from './construction';
 import { issueBond, processCentralBankMonthly, repayBondOrDebt, resolveCountryDeficitWithFinancing } from './centralBank';
 
 export type TradableResource = Exclude<ResourceType, 'industry'>;
@@ -40,16 +40,57 @@ export interface AdvisorReport {
   recommendations: AdvisorRecommendation[];
 }
 
+const BUILDING_BY_ID: Record<string, (typeof BUILDINGS)[number]> = Object.fromEntries(
+  BUILDINGS.map((b) => [b.id, b])
+);
+
+export function computeTaxEfficiencyMetrics(
+  taxRate: number,
+  stability: number,
+  intelSpending: number
+): {
+  taxEvasionPct: number;
+  collectionEfficiencyPct: number;
+  effectiveTaxFactor: number;
+  taxActivityDrag: number;
+} {
+  const clampedRate = Math.max(5, Math.min(100, taxRate || 22));
+  const baseEvasion = 0.03;
+  const excess = Math.max(0, clampedRate - 22);
+  // Progressive tax evasion & capital flight above 22% (peaks effective revenue around ~32-35%, collapses above 42%)
+  const evasionSlope = Math.pow(excess / 33, 1.48) * 0.69;
+  const stabilityBoost = ((stability || 55) - 50) * 0.0012;
+  const intelAuditBoost = ((intelSpending || 35) - 35) * 0.0008;
+  const evasionRaw = Math.max(0.02, Math.min(0.78, baseEvasion + evasionSlope - stabilityBoost - intelAuditBoost));
+  const collectionEff = 1 - evasionRaw;
+  // Normalize against baseline 22% where collectionEff ~0.964
+  const effectiveTaxFactor = (clampedRate / 22) * (collectionEff / 0.964);
+  // High punitive taxes shrink private enterprise, trade & industrial investment
+  const taxActivityDrag =
+    clampedRate > 26
+      ? Math.max(0.55, 1 - Math.pow((clampedRate - 26) / 29, 1.25) * 0.42)
+      : 1.0;
+
+  return {
+    taxEvasionPct: Math.round(evasionRaw * 100),
+    collectionEfficiencyPct: Math.round(collectionEff * 100),
+    effectiveTaxFactor,
+    taxActivityDrag,
+  };
+}
+
 export function getCountryProvinces(state: GameState, countryId: string) {
   return Object.values(state.provinces).filter((p) => p.owner === countryId);
 }
 
 export function computeMonthlyBudget(state: GameState, country: Country) {
   const mods = getCountryModifiers(state, country);
-  const owned = getCountryProvinces(state, country.id);
-  const occupiedByMe = Object.values(state.provinces).filter(
-    (p) => p.occupiedBy === country.id && p.owner !== country.id
-  );
+  const owned: (typeof state.provinces)[number][] = [];
+  const occupiedByMe: (typeof state.provinces)[number][] = [];
+  for (const p of Object.values(state.provinces)) {
+    if (p.owner === country.id) owned.push(p);
+    else if (p.occupiedBy === country.id) occupiedByMe.push(p);
+  }
   const atWar = Object.values(state.wars).some(
     (w) => w.attackers.includes(country.id) || w.defenders.includes(country.id)
   );
@@ -57,9 +98,14 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
 
   const leader = state.characters[country.leaderId];
   const leaderFinance = leader ? leader.stats.finance : 25;
-  const economistBonus = 1 + (country.cabinet.economistSkill || 20) * 0.004;
+  const economistBonus = 1 + (country.cabinet.economistSkill || 20) * 0.0035;
+  const taxMetrics = computeTaxEfficiencyMetrics(
+    country.economy.taxRate,
+    country.stability,
+    country.economy.spending.intel
+  );
 
-  // Base tax from provinces * taxRate * leader/civ/tech modifiers
+  // Base tax from provinces * Laffer effectiveTaxFactor * leader/civ/tech modifiers
   let baseTax = 0;
   let buildingRev = 0;
   let buildingUpkeep = 0;
@@ -78,7 +124,7 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
   };
 
   for (const p of owned) {
-    // Enemy-occupied provinces yield no taxes or resources to the defeated owner
+    // Enemy-occupied provinces yield no taxes or resources to the displaced owner
     if (p.occupiedBy) continue;
 
     const loyaltyFactor = 0.45 + (p.loyalty / 100) * 0.55;
@@ -86,16 +132,16 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     const floodMult = p.floodUntilDay && p.floodUntilDay > state.day ? 0.58 : 1.0;
     const logMult = getProvinceLogisticsBonus(state, p);
 
-    // Nüfus ve il gelişmişliği tabanlı dengeli vergi formülü (tüm ülkelerde aynı kural)
+    // Nüfus ve il gelişmişliği tabanlı Laffer-dengeli vergi formülü (tüm ülkelerde aynı kural)
     const popFactor = Math.pow(Math.max(10000, p.population || 50000) / 250000, 0.34);
-    const devFactor = Math.pow(Math.max(10, p.taxIncome || 20), 0.56) * 2.1;
+    const devFactor = Math.pow(Math.max(10, p.taxIncome || 20), 0.54) * 1.95;
     const provTax =
-      (devFactor + popFactor * 16) *
-      (country.economy.taxRate / 22) *
+      (devFactor + popFactor * 14.5) *
+      taxMetrics.effectiveTaxFactor *
       loyaltyFactor *
       unrestPenalty *
       floodMult *
-      (1 + (logMult - 1) * 0.25);
+      (1 + (logMult - 1) * 0.22);
     baseTax += provTax;
 
     // Raw province resource output + freshwater/river agriculture & fishing boosts
@@ -104,33 +150,33 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     if (p.resource !== 'industry') {
       resProd[p.resource] += p.isCapital ? 10 : 5;
     } else {
-      buildingRev += 14;
+      buildingRev += 10;
     }
     if (nearLake) {
       const lakeHealth = state.lakeHealth?.[nearLake.id]?.waterLevel ?? 100;
       const healthScale = Math.max(0.35, lakeHealth / 100);
       resProd.food += Math.round(nearLake.freshwaterBonus * 0.4 * healthScale * floodMult);
       if (nearLake.allowsFishingTrade) {
-        buildingRev += Math.round(14 * healthScale);
+        buildingRev += Math.round(10 * healthScale);
       }
     }
     if (nearRiver) {
       resProd.food += Math.round(4 * floodMult);
       if (nearRiver.navigable) {
-        buildingRev += Math.round(12 * floodMult);
+        buildingRev += Math.round(9 * floodMult);
       }
     }
 
-    // Strait tolls
+    // Strait tolls (balanced)
     if (p.strait) {
-      straitBonus += 110 * (country.straitsTollMultiplier || 1);
+      straitBonus += 75 * (country.straitsTollMultiplier || 1);
     }
 
     for (const [bKey, count] of Object.entries(p.buildings || {})) {
       if (!count || count <= 0) continue;
-      const bDef = BUILDINGS.find((b) => b.id === bKey);
+      const bDef = BUILDING_BY_ID[bKey];
       if (!bDef) continue;
-      if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count * logMult * 0.48 * floodMult;
+      if (bDef.monthlyRevenue) buildingRev += bDef.monthlyRevenue * count * logMult * 0.34 * floodMult;
       if (bDef.monthlyUpkeep) buildingUpkeep += bDef.monthlyUpkeep * count * 0.45;
       if (bDef.tradeBonusPct) tradeBuildingBonusPct += bDef.tradeBonusPct * count;
       if (bDef.monthlyResource) {
@@ -153,14 +199,38 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
   }
 
   const lawMod = getLawModifiers(country);
-  const warEconomyDrag = atWar ? Math.max(0.72, 0.92 - (country.warExhaustion || 0) * 0.002) : inRecovery ? 1.02 : 1.0;
+  const warEconomyDrag = atWar ? Math.max(0.78, 0.94 - (country.warExhaustion || 0) * 0.002) : inRecovery ? 1.02 : 1.0;
   const sanctionFactor = country.sanctionedBy.length > 0 ? Math.max(0.5, 1 - country.sanctionedBy.length * 0.08) : 1;
   const armedImpact = computeArmedGroupCountryImpact(state, country.id);
   const armedDragFactor = Math.max(0.75, 1 - armedImpact.economicPenaltyPct / 100);
+  const classFactor = Math.max(
+    0.82,
+    Math.min(1.03, 1 + (country.classBonusProductivityPct || 0) - (country.classStrikeOutputPenaltyPct || 0))
+  );
 
-  const rawTaxIncome = baseTax * mods.taxMult * lawMod.taxMult * economistBonus * (1 + leaderFinance * 0.003) * warEconomyDrag * sanctionFactor * armedDragFactor;
-  const scaledBuildingAndStrait = (buildingRev + straitBonus) * warEconomyDrag * sanctionFactor * armedDragFactor;
+  const rawTaxIncome =
+    baseTax *
+    mods.taxMult *
+    lawMod.taxMult *
+    economistBonus *
+    (1 + leaderFinance * 0.0025) *
+    warEconomyDrag *
+    sanctionFactor *
+    armedDragFactor *
+    classFactor;
+  const scaledBuildingAndStrait =
+    (buildingRev + straitBonus) *
+    warEconomyDrag *
+    sanctionFactor *
+    armedDragFactor *
+    classFactor *
+    taxMetrics.taxActivityDrag;
   const taxIncome = rawTaxIncome + scaledBuildingAndStrait;
+
+  // Normalized economic & territorial scale (prevents province-polygon distortion between e.g. 81-prov TUR and 16-prov DEU)
+  const controlledOwnedCount = Math.max(1, owned.filter((p) => !p.occupiedBy).length);
+  const effectiveTaxAt22Baseline = Math.max(220, rawTaxIncome / Math.max(0.25, taxMetrics.effectiveTaxFactor));
+  const fiscalScale = Math.max(controlledOwnedCount * 16, effectiveTaxAt22Baseline * 0.42);
 
   // Expenses (balanced military, personnel salaries, fuel logistics, state programs & armed-group drag)
   const armies = Object.values(state.armies).filter((a) => a.ownerId === country.id);
@@ -171,47 +241,48 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     return s + (sp?.usesFuel ? sp.fuelIntensity : 0);
   }, 0);
   const mobilizationMult =
-    country.mobilization === 'general' ? 1.75 : country.mobilization === 'partial' ? 1.32 : 1.0;
-  const warMaintMult = atWar ? 1.25 : 1.0;
+    country.mobilization === 'general' ? 1.72 : country.mobilization === 'partial' ? 1.3 : 1.0;
+  const warMaintMult = atWar ? 1.16 : 1.0;
 
   // Personel maaşları (kamu görevlileri + mevcut asker/subay maaşı)
   const personnelCost = Math.round(
-    (owned.length * 14 + (totalDeployedTroops / 1000) * 10.5) * mobilizationMult
+    (fiscalScale * 0.49 + (totalDeployedTroops / 1000) * 7.5) * mobilizationMult
   );
   // Askerî bakım & teçhizat gideri
   const milCost = Math.round(
-    (armyCount * 110 + (country.economy.spending.military / 100) * Math.max(95, owned.length * 24)) *
+    (armyCount * 72 + (country.economy.spending.military / 100) * Math.max(95, fiscalScale * 0.85)) *
       mobilizationMult *
       warMaintMult
   );
   // Aylık yakıt / lojistik işletim maliyeti (sivil + askeri rafinaj/sevkiyat)
-  const baseCivOil = Math.max(1, Math.round(owned.length * 0.4));
+  const baseCivOil = Math.max(1, Math.round(controlledOwnedCount * 0.35));
   const civilianOilNeed = Number(
     (baseCivOil * (country.economy.militaryFuelPriority ? FUEL_RATE_PRIORITY_CIVILIAN_SCALE : 1)).toFixed(1)
   );
   const fuelCost = Math.round(
-    (civilianOilNeed * 6 + fuelUnitsIntensity * (atWar ? 14 : 6)) * Math.max(0.7, (state.globalOilPrice || 78) / 78)
+    (civilianOilNeed * 5 + fuelUnitsIntensity * (atWar ? 12 : 5)) * Math.max(0.7, (state.globalOilPrice || 78) / 78)
   );
 
   const welfareCost = Math.round(
-    (country.economy.spending.welfare / 100) * Math.max(85, owned.length * 21) * lawMod.welfareCostMult +
+    (country.economy.spending.welfare / 100) * Math.max(85, fiscalScale * 0.76) * lawMod.welfareCostMult +
       (country.policyState?.subsidyExpenseMonthly || 0)
   );
-  const researchCost = Math.round((country.economy.spending.research / 100) * Math.max(65, owned.length * 17));
-  const intelCost = Math.round((country.economy.spending.intel / 100) * Math.max(45, owned.length * 13));
+  const researchCost = Math.round((country.economy.spending.research / 100) * Math.max(60, fiscalScale * 0.56));
+  const intelCost = Math.round((country.economy.spending.intel / 100) * Math.max(40, fiscalScale * 0.42));
   const mediaCostMult = leader?.traits.includes('charismatic_orator') ? 0.7 : 1.0;
-  const mediaCost = Math.round((country.mediaControl / 100) * Math.max(35, owned.length * 11) * mediaCostMult);
+  const mediaCost = Math.round((country.mediaControl / 100) * Math.max(30, fiscalScale * 0.34) * mediaCostMult);
   const interestPayment = Math.round((country.economy.debt * (country.economy.interestRate / 100)) / 12);
-  const veteranCost = country.veteranPensionActive ? Math.round(90 + owned.length * 10) : 0;
+  const veteranCost = country.veteranPensionActive ? Math.round(85 + controlledOwnedCount * 6) : 0;
 
   const armsExportIncome = (state.armsContracts || [])
     .filter((ac) => ac.sellerId === country.id && ac.expiresDay > state.day)
-    .reduce((s, ac) => s + Math.min(380, ac.monthlyRevenue * 0.45), 0);
-  const tradeBoostFactor = 1 + Math.min(0.6, tradeBuildingBonusPct / 100);
+    .reduce((s, ac) => s + Math.min(260, ac.monthlyRevenue * 0.35), 0);
+  const tradeBoostFactor = 1 + Math.min(0.55, tradeBuildingBonusPct / 100);
   const tradeTariffAndCanal =
-    ((country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.14 +
-      (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.42) *
-    tradeBoostFactor;
+    ((country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.12 +
+      (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.36) *
+    tradeBoostFactor *
+    taxMetrics.taxActivityDrag;
 
   const grossBeforeArmedDrag = rawTaxIncome / Math.max(0.5, armedDragFactor) + scaledBuildingAndStrait / Math.max(0.5, armedDragFactor);
   const armedGroupDragCost = Math.max(0, Math.round(grossBeforeArmedDrag - taxIncome));
@@ -227,6 +298,8 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     resProd,
     oilNeed: civilianOilNeed,
     foodNeed: Math.max(10, Math.round(owned.length * 3.8 + armies.length * (atWar ? 4.2 : 3))),
+    taxEvasionPct: taxMetrics.taxEvasionPct,
+    collectionEfficiencyPct: taxMetrics.collectionEfficiencyPct,
     breakdown: {
       taxIncome: Math.round(rawTaxIncome),
       buildingAndStraitRev: Math.round(scaledBuildingAndStrait),
@@ -329,7 +402,7 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       let popG = 0;
       for (const [bKey, lvl] of Object.entries(p.buildings || {})) {
         if (!lvl || lvl <= 0) continue;
-        const bd = BUILDINGS.find((x) => x.id === bKey);
+        const bd = BUILDING_BY_ID[bKey];
         if (!bd) continue;
         if (bd.unrestSuppression) sup += bd.unrestSuppression * lvl;
         if (bd.popGrowthPct) popG += bd.popGrowthPct * lvl;
@@ -389,12 +462,14 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
 
     // River-basin upstream dam cuts are processed accurately in processWaterAndStraitsMonthly(state)
 
-    // Inflation & Exchange Rate dynamics
+    // Inflation & Exchange Rate dynamics (punitive taxes create cost-push inflation)
+    const punitiveTaxInfl = country.economy.taxRate > 32 ? (country.economy.taxRate - 32) * 0.065 : 0;
     const baseInflDelta =
       mods.inflationDelta / 12 +
       (country.economy.printedMoneyThisYear > 0 ? 1.1 : -0.15) -
       (country.economy.interestRate > 18 ? 0.35 : 0) +
-      (country.economy.taxRate < 15 ? 0.15 : 0);
+      (country.economy.taxRate < 15 ? 0.15 : 0) +
+      punitiveTaxInfl;
 
     country.economy.inflation = Math.max(1, Math.min(400, +(country.economy.inflation + baseInflDelta).toFixed(2)));
 
@@ -405,7 +480,9 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
     const foodShortage = country.economy.resources.food <= 0;
     const priorityRationPenalty = country.economy.militaryFuelPriority ? -0.45 : 0;
     const welfareEffect = (country.economy.spending.welfare - 45) * 0.08;
-    const taxHappinessPenalty = (country.economy.taxRate - 25) * 0.14;
+    const taxExcessOver35 = Math.max(0, country.economy.taxRate - 35);
+    const taxHappinessPenalty =
+      (country.economy.taxRate - 25) * 0.2 + Math.pow(taxExcessOver35, 1.3) * 0.16;
     const inflPenalty = (country.economy.inflation - 18) * 0.09;
 
     const realHappinessDelta = welfareEffect - taxHappinessPenalty - inflPenalty - (foodShortage ? 8 : 0) + priorityRationPenalty;
@@ -414,6 +491,10 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       country.stability = Math.max(30, Math.min(100, country.stability + realHappinessDelta * 0.2 + 0.4));
     } else {
       country.stability = Math.max(0, Math.min(100, country.stability + realHappinessDelta));
+    }
+    if (country.economy.taxRate > 34) {
+      country.unrest = Math.min(100, +(country.unrest + (country.economy.taxRate - 34) * 0.22).toFixed(1));
+      country.legitimacy = Math.max(0, +(country.legitimacy - (country.economy.taxRate - 34) * 0.12).toFixed(1));
     }
 
     // False Spring Explosion!
@@ -487,7 +568,7 @@ export function divertPersonalResource(
   if (amount <= 0) return { ok: false, msg: 'Geçersiz miktar.' };
 
   const caps = getPersonalDiversionCaps(c);
-  const currentYear = 1914 + Math.floor(state.day / 365);
+  const currentYear = getScenarioYearFromState(state);
   const dateStr = formatGameDate(state);
   let actual = 0;
   let exceededLimit = false;

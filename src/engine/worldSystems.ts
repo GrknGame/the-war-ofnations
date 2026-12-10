@@ -764,6 +764,102 @@ export function processWorldCouncilMonthly(state: GameState): NewsItem[] {
   return news;
 }
 
+export function process1920IndependenceMilestones(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  if (state.scenarioId !== '1920') return news;
+  const tur = state.countries['TUR'];
+  if (!tur || tur.isExileMode) return news;
+
+  const turProvs = Object.values(state.provinces).filter((p) => p.owner === 'TUR');
+  const westWar = state.wars['WAR_1920_INDEP'];
+  const grcStillInAnatolia = turProvs.some((p) => p.occupiedBy === 'GRC');
+
+  // 1. Italian Southwestern Anatolia Withdrawal (after Sakarya/momentum or day 180 if not at war with ITA)
+  const itaOccupied = turProvs.filter((p) => p.occupiedBy === 'ITA');
+  if (
+    itaOccupied.length > 0 &&
+    !tur.relations['ITA']?.atWar &&
+    (state.day >= 180 || !westWar || (westWar.warScore <= -18 && westWar.defenders.includes('TUR')))
+  ) {
+    for (const p of itaOccupied) {
+      p.occupiedBy = null;
+      p.occupationProgress = 0;
+      p.unrest = Math.max(0, (p.unrest || 0) - 12);
+    }
+    if (state.armies['ARMY_ITA_1920_ANTALYA']) delete state.armies['ARMY_ITA_1920_ANTALYA'];
+    if (tur.relations['ITA']) tur.relations['ITA'].score = Math.min(40, tur.relations['ITA'].score + 18);
+    if (state.countries['ITA']?.relations['TUR']) state.countries['ITA'].relations['TUR'].score = Math.min(40, state.countries['ITA'].relations['TUR'].score + 18);
+    news.push(
+      makeNews(
+        state,
+        'TUR',
+        'diplomacy',
+        'İtalya Güneybatı Anadolu’dan Çekildi!',
+        'İtalyan kuvvetleri Antalya, Muğla ve Burdur bölgelerini TBMM Hükûmeti idaresine devrederek Anadolu’dan çekildi.',
+        true
+      )
+    );
+  }
+
+  // 2. Ankara Antlaşması: French Cilicia Withdrawal
+  const fraOccupied = turProvs.filter((p) => p.occupiedBy === 'FRA');
+  if (
+    fraOccupied.length > 0 &&
+    !tur.relations['FRA']?.atWar &&
+    (state.day >= 300 || !westWar || (westWar.warScore <= -25 && westWar.defenders.includes('TUR')))
+  ) {
+    for (const p of fraOccupied) {
+      p.occupiedBy = null;
+      p.occupationProgress = 0;
+      p.unrest = Math.max(0, (p.unrest || 0) - 18);
+    }
+    if (state.armies['ARMY_FRA_1920_CILICIA']) delete state.armies['ARMY_FRA_1920_CILICIA'];
+    if (tur.relations['FRA']) {
+      tur.relations['FRA'].score = Math.min(35, tur.relations['FRA'].score + 30);
+      tur.relations['FRA'].nonAggressionUntilDay = Math.max(tur.relations['FRA'].nonAggressionUntilDay || 0, state.day + 365 * 4);
+    }
+    if (state.countries['FRA']?.relations['TUR']) {
+      state.countries['FRA'].relations['TUR'].score = Math.min(35, state.countries['FRA'].relations['TUR'].score + 30);
+      state.countries['FRA'].relations['TUR'].nonAggressionUntilDay = Math.max(state.countries['FRA'].relations['TUR'].nonAggressionUntilDay || 0, state.day + 365 * 4);
+    }
+    news.push(
+      makeNews(
+        state,
+        'TUR',
+        'diplomacy',
+        'Ankara Antlaşması: Güney Cephesi Zaferle Kapandı!',
+        'Fransa Adana, Mersin, Antep, Maraş ve Urfa’yı tahliye ederek TBMM Hükûmetini resmen tanıdı.',
+        true
+      )
+    );
+  }
+
+  // 3. Mudanya / Lozan: British Straits & Istanbul Evacuation after Western Front Victory
+  const gbrOccupied = turProvs.filter((p) => p.occupiedBy === 'GBR');
+  if (gbrOccupied.length > 0 && !tur.relations['GBR']?.atWar && !westWar && !grcStillInAnatolia) {
+    for (const p of gbrOccupied) {
+      p.occupiedBy = null;
+      p.occupationProgress = 0;
+      p.unrest = 0;
+    }
+    if (state.armies['ARMY_GBR_1920_STRAITS']) delete state.armies['ARMY_GBR_1920_STRAITS'];
+    if (tur.relations['GBR']) tur.relations['GBR'].score = Math.min(30, tur.relations['GBR'].score + 35);
+    if (state.countries['GBR']?.relations['TUR']) state.countries['GBR'].relations['TUR'].score = Math.min(30, state.countries['GBR'].relations['TUR'].score + 35);
+    news.push(
+      makeNews(
+        state,
+        'TUR',
+        'diplomacy',
+        'Mudanya & Lozan: İstanbul ve Boğazlar İşgalden Kurtuldu!',
+        'İtilaf birlikleri İstanbul ve Çanakkale Boğazı’ndan çekildi; ulusal egemenlik tüm vatanda tesis edildi.',
+        true
+      )
+    );
+  }
+
+  return news;
+}
+
 // ── 3. MIGRATION & REFUGEES ──────────────────────────────────────────────────
 
 export function processMigrationMonthly(state: GameState): NewsItem[] {
