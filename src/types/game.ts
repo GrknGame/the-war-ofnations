@@ -1,4 +1,4 @@
-export type Language = 'tr' | 'en' | 'fr' | 'ja';
+export type Language = 'tr' | 'en';
 export type ScenarioId = '1914' | '1920' | '1939' | '2026';
 export type GovernmentType = 'republic' | 'monarchy' | 'military_dict' | 'absolute_monarchy' | 'one_party';
 export type MapMode = 'political' | 'war' | 'resources' | 'loyalty' | 'alliances' | 'terrain' | 'religion' | 'factions' | 'water';
@@ -1849,6 +1849,9 @@ export interface GameState {
   decisionHistory?: DecisionHistoryItem[];
   lastDecisionEventDay?: number;
   queuedDecisionEventIds?: string[];
+  borderDialogueCooldowns?: Record<string, number>;
+  contextualDialogueCooldowns?: Record<string, number>;
+  lastLeaderDialogueDay?: number;
   diplomaticHistory?: DiplomaticHistoryEntry[];
   visibilityRevision?: number;
   canalStates?: Record<string, { isClosed: boolean; expanded: boolean; level: number; tollMult: number; controllerId: string }>;
@@ -1902,10 +1905,59 @@ export interface GameState {
     };
     policyDecision?: PolicyDecisionModal;
     decisionEvent?: ActiveDecisionModal;
+    leaderDialogue?: ActiveLeaderDialogueModal;
     autoBorrowPrompt?: {
       deficitBase: number;
       suggestedKind: 'bond' | 'gold' | 'print';
     };
   };
   tutorialStep: number; // 0..18, -1 = completed/skipped
+}
+
+export interface LeaderDialogueChoiceSpec {
+  id: string;
+  label: string;
+  desc: string;
+  proSummary: string;
+  conSummary: string;
+  budgetCostBase?: number;
+  budgetGainBase?: number;
+  relationDelta?: number;
+  stabilityDelta?: number;
+  legitimacyDelta?: number;
+  unrestDelta?: number;
+  warExhaustionDelta?: number;
+  moraleDelta?: number;
+  oilDelta?: number;
+  foodDelta?: number;
+  grantCasusBelli?: boolean;
+  grantNonAggressionDays?: number;
+  pullBackArmiesFromProvId?: number;
+  riskWar?: boolean;
+  isRecommended?: boolean;
+}
+
+export interface ActiveLeaderDialogueModal {
+  id: string;
+  kind:
+    | 'border_tension'
+    | 'diplomatic_encounter'
+    | 'diplomatic_action'
+    | 'treaty_summit'
+    | 'trade_summit'
+    | 'war_crisis'
+    | 'intel_crisis'
+    | 'domestic_cabinet';
+  countryId: string;
+  speakerCharId: string;
+  speakerName: string;
+  speakerTitle: string;
+  speakerDna: PortraitDNA;
+  speakerAge?: number;
+  contextProvinceId?: number;
+  contextProvinceName?: string;
+  tensionScore: number;
+  title: string;
+  quote: string;
+  options: LeaderDialogueChoiceSpec[];
 }

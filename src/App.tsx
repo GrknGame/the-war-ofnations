@@ -220,7 +220,9 @@ export default function App() {
     const intervalMs = SPEED_MS[gameState.speed];
     const timer = window.setInterval(() => {
       setGameState((prev) => {
-        if (!prev || prev.speed === 0) return prev;
+        if (!prev || prev.speed === 0 || prev.pendingModals.decisionEvent || prev.pendingModals.leaderDialogue) {
+          return prev;
+        }
         const next = advanceGameDay(prev, {
           armedGroupActivity: settings.armedGroupActivity,
           eventFrequency: settings.eventFrequency,

@@ -43,6 +43,8 @@ export interface AdvisorReport {
 const BUILDING_BY_ID: Record<string, (typeof BUILDINGS)[number]> = Object.fromEntries(
   BUILDINGS.map((b) => [b.id, b])
 );
+const LAKE_BY_ID = new Map(WORLD_LAKES.map((l) => [l.id, l]));
+const RIVER_BY_ID = new Map(WORLD_RIVERS.map((r) => [r.id, r]));
 
 export function computeTaxEfficiencyMetrics(
   taxRate: number,
@@ -83,17 +85,33 @@ export function getCountryProvinces(state: GameState, countryId: string) {
   return Object.values(state.provinces).filter((p) => p.owner === countryId);
 }
 
-export function computeMonthlyBudget(state: GameState, country: Country) {
+export interface EconomyPreIndex {
+  owned: GameState['provinces'][number][];
+  occupiedByMe: GameState['provinces'][number][];
+  armies: GameState['armies'][string][];
+  atWar: boolean;
+}
+
+export function computeMonthlyBudget(state: GameState, country: Country, preIndexed?: EconomyPreIndex) {
   const mods = getCountryModifiers(state, country);
-  const owned: (typeof state.provinces)[number][] = [];
-  const occupiedByMe: (typeof state.provinces)[number][] = [];
-  for (const p of Object.values(state.provinces)) {
-    if (p.owner === country.id) owned.push(p);
-    else if (p.occupiedBy === country.id) occupiedByMe.push(p);
+  let owned: (typeof state.provinces)[number][];
+  let occupiedByMe: (typeof state.provinces)[number][];
+  let atWar: boolean;
+  if (preIndexed) {
+    owned = preIndexed.owned;
+    occupiedByMe = preIndexed.occupiedByMe;
+    atWar = preIndexed.atWar;
+  } else {
+    owned = [];
+    occupiedByMe = [];
+    for (const p of Object.values(state.provinces)) {
+      if (p.owner === country.id) owned.push(p);
+      else if (p.occupiedBy === country.id) occupiedByMe.push(p);
+    }
+    atWar = Object.values(state.wars).some(
+      (w) => w.attackers.includes(country.id) || w.defenders.includes(country.id)
+    );
   }
-  const atWar = Object.values(state.wars).some(
-    (w) => w.attackers.includes(country.id) || w.defenders.includes(country.id)
-  );
   const inRecovery = Boolean(country.postWarRecoveryUntilDay && country.postWarRecoveryUntilDay > state.day);
 
   const leader = state.characters[country.leaderId];
@@ -145,8 +163,8 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
     baseTax += provTax;
 
     // Raw province resource output + freshwater/river agriculture & fishing boosts
-    const nearLake = p.lakeNearId ? WORLD_LAKES.find((l) => l.id === p.lakeNearId) : null;
-    const nearRiver = p.riverNearId ? WORLD_RIVERS.find((r) => r.id === p.riverNearId) : null;
+    const nearLake = p.lakeNearId ? LAKE_BY_ID.get(p.lakeNearId) : undefined;
+    const nearRiver = p.riverNearId ? RIVER_BY_ID.get(p.riverNearId) : undefined;
     if (p.resource !== 'industry') {
       resProd[p.resource] += p.isCapital ? 10 : 5;
     } else {
@@ -233,7 +251,7 @@ export function computeMonthlyBudget(state: GameState, country: Country) {
   const fiscalScale = Math.max(controlledOwnedCount * 16, effectiveTaxAt22Baseline * 0.42);
 
   // Expenses (balanced military, personnel salaries, fuel logistics, state programs & armed-group drag)
-  const armies = Object.values(state.armies).filter((a) => a.ownerId === country.id);
+  const armies = preIndexed ? preIndexed.armies : Object.values(state.armies).filter((a) => a.ownerId === country.id);
   const armyCount = armies.length;
   const totalDeployedTroops = armies.reduce((s, a) => s + (a.manpower || 0), 0);
   const fuelUnitsIntensity = armies.reduce((s, a) => {
@@ -381,6 +399,25 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
   }
   state.contracts = activeContracts;
 
+  // Single-pass indexing across all provinces, armies, and active wars for O(P + A + C) monthly tick
+  const provsByOwner: Record<string, (typeof state.provinces)[number][]> = {};
+  const provsOccupiedBy: Record<string, (typeof state.provinces)[number][]> = {};
+  for (const p of Object.values(state.provinces)) {
+    (provsByOwner[p.owner] ||= []).push(p);
+    if (p.occupiedBy && p.occupiedBy !== p.owner) {
+      (provsOccupiedBy[p.occupiedBy] ||= []).push(p);
+    }
+  }
+  const armiesByOwner: Record<string, (typeof state.armies)[string][]> = {};
+  for (const a of Object.values(state.armies)) {
+    (armiesByOwner[a.ownerId] ||= []).push(a);
+  }
+  const warringCountryIds = new Set<string>();
+  for (const w of Object.values(state.wars)) {
+    for (const id of w.attackers) warringCountryIds.add(id);
+    for (const id of w.defenders) warringCountryIds.add(id);
+  }
+
   // Update each country's monthly economy
   for (const country of Object.values(state.countries)) {
     if (country.isExileMode) {
@@ -389,11 +426,17 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       continue;
     }
 
-    const owned = getCountryProvinces(state, country.id);
+    const owned = provsByOwner[country.id] || [];
     if (owned.length === 0) continue;
 
+    const myArmies = armiesByOwner[country.id] || [];
     const mods = getCountryModifiers(state, country);
-    const budget = computeMonthlyBudget(state, country);
+    const budget = computeMonthlyBudget(state, country, {
+      owned,
+      occupiedByMe: provsOccupiedBy[country.id] || [],
+      armies: myArmies,
+      atWar: warringCountryIds.has(country.id),
+    });
     const chainRes = processIndustrialChainsMonthly(state, country);
 
     // Apply monthly province-level building bonuses (unrest suppression & pop growth)
@@ -433,8 +476,8 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       country.economy.industrialChains.fuel = country.economy.fuelReserve;
     }
     if (country.economy.resources.oil <= 0 && prevOilBeforeMonthly > 0) {
-      for (const army of Object.values(state.armies)) {
-        if (army.ownerId === country.id && UNIT_COSTS[army.unitType]?.usesFuel) {
+      for (const army of myArmies) {
+        if (UNIT_COSTS[army.unitType]?.usesFuel) {
           army.outOfFuel = true;
           army.fuelLevel = 0;
           army.targetProvinceId = null;

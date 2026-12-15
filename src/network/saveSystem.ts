@@ -167,7 +167,8 @@ export function detectBrowserLanguage(): Language {
   try {
     if (typeof navigator !== 'undefined' && navigator.language) {
       const code = navigator.language.toLowerCase().slice(0, 2);
-      if (code === 'en' || code === 'fr' || code === 'ja' || code === 'tr') return code;
+      if (code === 'en') return 'en';
+      if (code === 'tr') return 'tr';
     }
   } catch {}
   return 'tr';
@@ -191,9 +192,7 @@ export function loadGameSettings(): GameSettings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       const validLang: Language =
-        parsed.language === 'tr' || parsed.language === 'en' || parsed.language === 'fr' || parsed.language === 'ja'
-          ? parsed.language
-          : defaultLang;
+        parsed.language === 'tr' || parsed.language === 'en' ? parsed.language : defaultLang;
       return {
         language: validLang,
         volume: typeof parsed.volume === 'number' ? parsed.volume : 55,

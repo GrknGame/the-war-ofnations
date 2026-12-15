@@ -29,6 +29,7 @@ import {
 import { splitCountryContiguous } from './countrySplit';
 import { ensureCountryResearchSystem } from './researchAdvanced';
 import { recordHistoricalMemory } from './worldSystems';
+import { checkBorderTroopBuildupDialogue } from './leaderDialogues';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -1197,6 +1198,10 @@ export function orderArmyMove(
       ? ', Hava Köprüsü'
       : '';
 
+  if (countryId === state.playerCountryId && !isNavalUnit(army.unitType) && !hostileDest) {
+    checkBorderTroopBuildupDialogue(state, countryId, targetProvinceId);
+  }
+
   return {
     ok: true,
     msg: `${army.name} -> ${toProv.name} (${route.path.length} bölge${transitTag}) harekâtı başladı.${trespassWarning}`,
@@ -1619,14 +1624,14 @@ function hasSupplyConnection(state: GameState, army: ArmyUnit): boolean {
 
   const visited = new Set<number>([army.provinceId]);
   const queue: number[] = [army.provinceId];
+  let head = 0;
   let steps = 0;
   const ownerC = state.countries[army.ownerId];
-  while (queue.length > 0 && steps < 120) {
-    const cur = queue.shift()!;
+  while (head < queue.length && steps < 120) {
+    const cur = queue[head++];
     steps++;
     const p = state.provinces[cur];
     if (!p) continue;
-    const ctrl = getProvinceController(p);
     if (p.owner === army.ownerId && (p.isCapital || p.terrain === 'coastal' || (p.buildings.port || 0) > 0)) {
       return true;
     }
@@ -1953,9 +1958,22 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
   }
 
-  // Precompute weak enemy border provinces for frontline breakthrough bonus
+  // Precompute weak enemy border provinces & per-province army index (avoids O(A^2) scans)
   const frontlineInfo = computeWarFrontlines(state);
   const weakProvIds = new Set<number>(frontlineInfo.weakProvinceIds);
+  const preArmiesByProv = new Map<number, ArmyUnit[]>();
+  for (const a of Object.values(state.armies)) {
+    let arr = preArmiesByProv.get(a.provinceId);
+    if (!arr) {
+      arr = [];
+      preArmiesByProv.set(a.provinceId, arr);
+    }
+    arr.push(a);
+  }
+  const battleByProv = new Map<number, ActiveBattle>();
+  for (const b of Object.values(state.battles)) {
+    battleByProv.set(b.provinceId, b);
+  }
 
   // 1. Daily unit supply, fuel grounding, recovery, and march progress
   for (const army of Object.values(state.armies)) {
@@ -2035,8 +2053,8 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         isHostileController(state, army.ownerId, curCtrl) ||
         (curProv.owner !== army.ownerId && curProv.occupiedBy !== army.ownerId && isHostileController(state, army.ownerId, curProv.owner));
 
-      const enemyHere = Object.values(state.armies).some(
-        (other) => other.provinceId === curProv.id && other.ownerId !== army.ownerId && isHostileController(state, army.ownerId, other.ownerId)
+      const enemyHere = (preArmiesByProv.get(curProv.id) || []).some(
+        (other) => other.ownerId !== army.ownerId && isHostileController(state, army.ownerId, other.ownerId)
       );
 
       if (isHostileCurrent && !enemyHere) {
@@ -2090,19 +2108,20 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         army.targetProvinceId = null;
         if (isNavalUnit(army.unitType)) {
           refreshNavalPortOffsets(state);
+        } else if (army.ownerId === state.playerCountryId) {
+          checkBorderTroopBuildupDialogue(state, army.ownerId, targetProv.id);
         }
 
         // Check enemies in arrived province
-        const defenders = Object.values(state.armies).filter(
+        const defenders = (preArmiesByProv.get(targetProv.id) || []).filter(
           (a) =>
-            a.provinceId === targetProv.id &&
             a.ownerId !== army.ownerId &&
             isHostileController(state, army.ownerId, a.ownerId)
         );
 
           if (defenders.length > 0) {
           // Join or start active battle!
-          const existingBattle = Object.values(state.battles).find((b) => b.provinceId === targetProv.id);
+          const existingBattle = battleByProv.get(targetProv.id);
           if (existingBattle) {
             if (!existingBattle.attackerArmyIds.includes(army.id) && !existingBattle.defenderArmyIds.includes(army.id)) {
               if (existingBattle.attackerCountryId === army.ownerId) {
@@ -2222,12 +2241,13 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
       continue;
     }
 
-    // Re-collect live units in province
-    const attackers = Object.values(state.armies).filter(
-      (a) => a.provinceId === battle.provinceId && (a.ownerId === battle.attackerCountryId || battle.attackerArmyIds.includes(a.id))
+    // Re-collect live units in province via pre-indexed map when available
+    const battleUnits = Object.values(state.armies).filter((a) => a.provinceId === battle.provinceId);
+    const attackers = battleUnits.filter(
+      (a) => a.ownerId === battle.attackerCountryId || battle.attackerArmyIds.includes(a.id)
     );
-    const defenders = Object.values(state.armies).filter(
-      (a) => a.provinceId === battle.provinceId && (a.ownerId === battle.defenderCountryId || battle.defenderArmyIds.includes(a.id))
+    const defenders = battleUnits.filter(
+      (a) => a.ownerId === battle.defenderCountryId || battle.defenderArmyIds.includes(a.id)
     );
 
     if (attackers.length === 0 || defenders.length === 0) {

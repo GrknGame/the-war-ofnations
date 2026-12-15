@@ -28,6 +28,7 @@ import {
   ResourceType,
   ScenarioId,
   StatBlock,
+  UnitType,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
 import { generateRandomDNA } from '../visuals/portrait';
@@ -824,7 +825,7 @@ function setPairRelation(
   a: string,
   b: string,
   score: number,
-  opts?: { atWar?: boolean; alliance?: boolean; nap?: boolean }
+  opts?: { atWar?: boolean; alliance?: boolean; nap?: boolean; casusBelliUntilDay?: number }
 ) {
   if (a === b) return;
   const cA = state.countries[a];
@@ -837,7 +838,7 @@ function setPairRelation(
     nonAggressionUntilDay: opts?.alliance || opts?.nap ? 365 * 8 : 0,
     militaryAccess: Boolean(opts?.alliance),
     embargo: Boolean(opts?.atWar),
-    casusBelliUntilDay: 0,
+    casusBelliUntilDay: opts?.casusBelliUntilDay || 0,
     truceUntilDay: 0,
     lastEnvoyDay: 0,
   };
@@ -1180,8 +1181,8 @@ function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
     setPairRelation(state, 'RUS', 'IRN', 68, { nap: true });
     setPairRelation(state, 'CHN', 'IRN', 58, { nap: true });
 
-    // Major 2026 Conflicts & Rivalries
-    setPairRelation(state, 'RUS', 'UKR', -100, { atWar: true });
+    // Major 2026 Conflicts & Rivalries (RUS-UKR begins in deep diplomatic crisis, not Day-0 hot war)
+    setPairRelation(state, 'RUS', 'UKR', -78, { casusBelliUntilDay: 365 * 3 });
     setPairRelation(state, 'ISR', 'PSE', -95, { atWar: true });
     setPairRelation(state, 'ISR', 'IRN', -90);
     setPairRelation(state, 'USA', 'RUS', -72);
@@ -1193,15 +1194,6 @@ function applyScenarioDiplomacy(state: GameState, scenarioId: ScenarioId) {
     setPairRelation(state, 'IND', 'PAK', -64);
     setPairRelation(state, 'IND', 'CHN', -38);
     setPairRelation(state, 'ARM', 'AZE', -45);
-
-    state.wars['WAR_2026_UKR'] = {
-      id: 'WAR_2026_UKR',
-      name: 'Rusya-Ukrayna Savaşı',
-      attackers: ['RUS'],
-      defenders: ['UKR'],
-      startDay: 0,
-      warScore: 5,
-    };
   }
 }
 

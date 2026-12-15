@@ -4,8 +4,6 @@ import { getCountryCurrencySymbol, getCurrencySpecForMeta, isEstimatedCurrency }
 const LOCALE_MAP: Record<Language, string> = {
   tr: 'tr-TR',
   en: 'en-US',
-  fr: 'fr-FR',
-  ja: 'ja-JP',
 };
 
 export function convertBaseToLocal(baseUsdAmount: number, country?: Pick<Country, 'usdRate'>): number {

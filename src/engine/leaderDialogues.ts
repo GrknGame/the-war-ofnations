@@ -1,0 +1,1629 @@
+import {
+  ActiveLeaderDialogueModal,
+  Country,
+  EventFrequency,
+  GameState,
+  Language,
+  LeaderDialogueChoiceSpec,
+  NewsItem,
+  PortraitDNA,
+} from '../types/game';
+import { addMoney, spendMoney } from './currency';
+import { formatGameDate, getCurrentYear } from './dynasty';
+import { adjustCharacterRelation } from './relations';
+import { declareWar, recordDiplomaticHistory } from './diplomacy';
+
+export type ContextualDialogueKind =
+  | 'diplomatic_action'
+  | 'treaty_summit'
+  | 'trade_summit'
+  | 'war_crisis'
+  | 'intel_crisis'
+  | 'domestic_cabinet';
+
+function getUiLang(explicit?: Language): 'tr' | 'en' {
+  if (explicit === 'en' || explicit === 'tr') return explicit;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('twon_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.language === 'en') return 'en';
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'tr';
+}
+
+function getCountryLabel(c: Country, lang: 'tr' | 'en'): string {
+  if (c.customName) return c.customName;
+  return lang === 'en' ? c.nameEN || c.nameTR : c.nameTR;
+}
+
+function getSpeakerForCountry(
+  state: GameState,
+  targetC: Country,
+  preferFigure = false,
+  lang: 'tr' | 'en' = 'tr'
+) {
+  const cLabel = getCountryLabel(targetC, lang);
+  const leader = state.characters[targetC.leaderId];
+  if (preferFigure) {
+    const figure = Object.values(state.characters).find(
+      (ch) =>
+        ch.countryId === targetC.id &&
+        ch.id !== targetC.leaderId &&
+        ch.isAlive &&
+        (ch.role === 'general' || ch.role === 'minister' || ch.role === 'heir' || ch.role === 'spouse')
+    );
+    if (figure) {
+      const roleLabel =
+        figure.role === 'general'
+          ? lang === 'en'
+            ? 'Chief of Staff / Force Commander'
+            : 'Genelkurmay / Kuvvet Komutanı'
+          : figure.role === 'minister'
+          ? lang === 'en'
+            ? 'Foreign & Strategic Affairs Minister'
+            : 'Dışişleri & Strateji Temsilcisi'
+          : figure.role === 'heir'
+          ? lang === 'en'
+            ? 'Crown Heir / Senior Envoy'
+            : 'Veliaht / Kıdemli Temsilci'
+          : lang === 'en'
+          ? 'Senior State Envoy'
+          : 'Kıdemli Devlet Temsilcisi';
+      return {
+        charId: figure.id,
+        name: figure.name,
+        title: `${cLabel} · ${roleLabel}`,
+        dna: figure.dna,
+        age: figure.age,
+      };
+    }
+  }
+  if (leader) {
+    const govTitle =
+      targetC.government === 'monarchy' || targetC.government === 'absolute_monarchy'
+        ? lang === 'en'
+          ? 'Monarch / Sovereign'
+          : 'Hükümdar / Devlet Başkanı'
+        : targetC.government === 'military_dict'
+        ? lang === 'en'
+          ? 'Military Council Chair'
+          : 'Askerî Konsey Başkanı'
+        : targetC.government === 'one_party'
+        ? lang === 'en'
+          ? 'State & Party Leader'
+          : 'Devlet & Parti Lideri'
+        : lang === 'en'
+        ? 'Head of State'
+        : 'Devlet Başkanı';
+    return {
+      charId: leader.id,
+      name: leader.name,
+      title: `${cLabel} · ${govTitle}`,
+      dna: leader.dna,
+      age: leader.age,
+    };
+  }
+  return {
+    charId: `ENVOY_${targetC.id}`,
+    name: lang === 'en' ? `${cLabel} Envoy` : `${cLabel} Temsilcisi`,
+    title: lang === 'en' ? `${cLabel} · Foreign Delegation` : `${cLabel} · Dışişleri Heyeti`,
+    dna: {
+      gender: 'male',
+      skinTone: '#d9a787',
+      faceShape: 'oval',
+      eyeStyle: 'calm',
+      hairStyle: 'sidePart',
+      hairColor: '#2c221e',
+      facialHair: 'none',
+      outfit: 'suit',
+      accessory: 'none',
+    } as PortraitDNA,
+    age: 48,
+  };
+}
+
+function getDomesticAdvisorSpeaker(state: GameState, playerC: Country, lang: 'tr' | 'en') {
+  const cLabel = getCountryLabel(playerC, lang);
+  const candidates = Object.values(state.characters).filter(
+    (ch) =>
+      ch.countryId === playerC.id &&
+      ch.id !== playerC.leaderId &&
+      ch.isAlive &&
+      (ch.role === 'minister' || ch.role === 'general' || ch.role === 'heir' || ch.role === 'spouse')
+  );
+  if (candidates.length > 0) {
+    const pick = candidates[(state.day + candidates.length) % candidates.length];
+    const roleTitle =
+      pick.role === 'general'
+        ? lang === 'en'
+          ? 'Chief of General Staff'
+          : 'Genelkurmay Başkanı'
+        : pick.role === 'minister'
+        ? lang === 'en'
+          ? 'Senior Cabinet Minister'
+          : 'Kabine Kıdemli Bakanı'
+        : pick.role === 'heir'
+        ? lang === 'en'
+          ? 'Dynastic Heir & Council Advisor'
+          : 'Veliaht & Konsey Danışmanı'
+        : lang === 'en'
+        ? 'First Consort & Privy Counselor'
+        : 'Başdanışman';
+    return {
+      charId: pick.id,
+      name: pick.name,
+      title: `${cLabel} · ${roleTitle}`,
+      dna: pick.dna,
+      age: pick.age,
+      role: pick.role,
+    };
+  }
+  return {
+    charId: `CABINET_${playerC.id}`,
+    name: lang === 'en' ? 'National Security Undersecretary' : 'Milli Güvenlik & Kabine Müsteşarı',
+    title: lang === 'en' ? `${cLabel} · Cabinet Briefing` : `${cLabel} · Kabine Brifingi`,
+    dna: {
+      gender: 'male',
+      skinTone: '#d9a787',
+      faceShape: 'square',
+      eyeStyle: 'stern',
+      hairStyle: 'slickBack',
+      hairColor: '#3a3230',
+      facialHair: 'none',
+      outfit: 'suit',
+      accessory: 'glasses',
+    } as PortraitDNA,
+    age: 52,
+    role: 'minister' as const,
+  };
+}
+
+function adjustCountryPairRelation(state: GameState, aId: string, bId: string, delta: number) {
+  const cA = state.countries[aId];
+  const cB = state.countries[bId];
+  if (!cA || !cB || aId === bId || delta === 0) return;
+  if (!cA.relations[bId]) {
+    cA.relations[bId] = {
+      score: 0,
+      atWar: false,
+      allianceUntilDay: 0,
+      nonAggressionUntilDay: 0,
+      militaryAccess: false,
+      embargo: false,
+      casusBelliUntilDay: 0,
+      truceUntilDay: 0,
+      lastEnvoyDay: 0,
+    };
+  }
+  if (!cB.relations[aId]) {
+    cB.relations[aId] = {
+      score: 0,
+      atWar: false,
+      allianceUntilDay: 0,
+      nonAggressionUntilDay: 0,
+      militaryAccess: false,
+      embargo: false,
+      casusBelliUntilDay: 0,
+      truceUntilDay: 0,
+      lastEnvoyDay: 0,
+    };
+  }
+  cA.relations[bId].score = Math.max(-100, Math.min(100, cA.relations[bId].score + delta));
+  cB.relations[aId].score = Math.max(-100, Math.min(100, cB.relations[aId].score + delta));
+}
+
+export function checkBorderTroopBuildupDialogue(
+  state: GameState,
+  countryId: string,
+  provinceId: number,
+  explicitLang?: Language
+): boolean {
+  if (countryId !== state.playerCountryId) return false;
+  if (state.pendingModals.leaderDialogue || state.pendingModals.decisionEvent || state.pendingModals.policyDecision) {
+    return false;
+  }
+
+  const lang = getUiLang(explicitLang);
+  const playerC = state.countries[countryId];
+  const prov = state.provinces[provinceId];
+  if (!playerC || !prov) return false;
+  if (prov.owner !== countryId && prov.occupiedBy !== countryId) return false;
+
+  if (!state.borderDialogueCooldowns) state.borderDialogueCooldowns = {};
+
+  let alarmedCountry: Country | null = null;
+  let bestThreatScore = -9999;
+
+  for (const nId of prov.neighbors) {
+    const np = state.provinces[nId];
+    if (!np) continue;
+    const nOwnerId = np.occupiedBy || np.owner;
+    if (!nOwnerId || nOwnerId === countryId || nOwnerId.startsWith('REB_') || nOwnerId.startsWith('CIV_')) continue;
+    const neighborC = state.countries[nOwnerId];
+    if (!neighborC || neighborC.isExileMode || neighborC.isPlayer) continue;
+    if (neighborC.vassalOf === countryId || playerC.vassalOf === neighborC.id) continue;
+
+    const rel = playerC.relations[nOwnerId];
+    if (rel?.atWar) continue;
+    if ((rel?.allianceUntilDay || 0) > state.day) continue;
+    if (rel?.militaryAccess) continue;
+
+    const lastCooldown = state.borderDialogueCooldowns[nOwnerId] ?? -999;
+    if (state.day - lastCooldown < 45) continue;
+
+    const alarmWeight = 100 - (rel?.score ?? 0) + (neighborC.globalRank <= 35 ? 15 : 0);
+    if (alarmWeight > bestThreatScore) {
+      bestThreatScore = alarmWeight;
+      alarmedCountry = neighborC;
+    }
+  }
+
+  if (!alarmedCountry) return false;
+
+  const relScore = playerC.relations[alarmedCountry.id]?.score ?? 0;
+  const tensionScore = Math.max(25, Math.min(98, Math.round(64 - relScore * 0.35)));
+  const speaker = getSpeakerForCountry(state, alarmedCountry, false, lang);
+  const provName = prov.name;
+  const targetName = getCountryLabel(alarmedCountry, lang);
+
+  state.borderDialogueCooldowns[alarmedCountry.id] = state.day;
+
+  const options: LeaderDialogueChoiceSpec[] =
+    lang === 'en'
+      ? [
+          {
+            id: 'reassure_pullback',
+            label: 'Reassure & Pull Forces Back from Border',
+            desc: `Notify ${targetName} that the deployment is defensive and shift units to an interior province.`,
+            proSummary: 'Relation +14, Welfare +1, 6-month non-aggression',
+            conSummary: `Forces in ${provName} pull back inland`,
+            relationDelta: 14,
+            stabilityDelta: 1,
+            grantNonAggressionDays: 180,
+            pullBackArmiesFromProvId: prov.id,
+            isRecommended: relScore < 20,
+          },
+          {
+            id: 'joint_patrol_summit',
+            label: 'Propose Emergency Hotline & Joint Border Patrol',
+            desc: `Keep troops in place while establishing transparency and direct military talks with ${targetName}.`,
+            proSummary: 'Relation +8, Legitimacy +2, calms frontier tension',
+            conSummary: 'Diplomatic delegation & field expense',
+            budgetCostBase: 180,
+            relationDelta: 8,
+            legitimacyDelta: 2,
+            isRecommended: relScore >= 20,
+          },
+          {
+            id: 'firm_deterrence',
+            label: 'Assert Sovereign Defense Rights',
+            desc: 'Firmly state that troop movements within your sovereign territory are not open to foreign veto.',
+            proSummary: 'Army Morale +4, Welfare +1',
+            conSummary: 'Neighbor Relation -10, frontier friction rises',
+            relationDelta: -10,
+            moraleDelta: 4,
+            stabilityDelta: 1,
+          },
+          {
+            id: 'border_ultimatum',
+            label: 'Issue Stern Note & Demand Frontier Concessions',
+            desc: 'Leverage military superiority at the border and demand the neighbor stand down.',
+            proSummary: 'Gain Casus Belli, Army Morale +5',
+            conSummary: 'Relation -26, Risk of Immediate War, Unrest +2',
+            relationDelta: -26,
+            moraleDelta: 5,
+            unrestDelta: 2,
+            grantCasusBelli: true,
+            riskWar: true,
+          },
+        ]
+      : [
+          {
+            id: 'reassure_pullback',
+            label: 'Güvence Ver & Birlikleri Sınır Gerisine Çek',
+            desc: `${targetName} sınırındaki askeri yığınağın savunma amaçlı olduğunu bildirip birlikleri bir iç bölgeye çekin.`,
+            proSummary: 'İlişki +14, Refah +1, 6 ay saldırmazlık güvencesi',
+            conSummary: `${provName} bölgesindeki birlikler iç hatta kaydırılır`,
+            relationDelta: 14,
+            stabilityDelta: 1,
+            grantNonAggressionDays: 180,
+            pullBackArmiesFromProvId: prov.id,
+            isRecommended: relScore < 20,
+          },
+          {
+            id: 'joint_patrol_summit',
+            label: 'Acil Diplomatik Görüşme & Ortak Sınır Devriyesi Öner',
+            desc: `Birlikleri yerinden oynatmadan ${targetName} heyetiyle şeffaflık ve iletişim hattı kurun.`,
+            proSummary: 'İlişki +8, Meşruiyet +2, sınır krizi yatışır',
+            conSummary: 'Diplomatik heyet & saha maliyeti',
+            budgetCostBase: 180,
+            relationDelta: 8,
+            legitimacyDelta: 2,
+            isRecommended: relScore >= 20,
+          },
+          {
+            id: 'firm_deterrence',
+            label: 'Egemen Savunma Hakkımızı Vurgula',
+            desc: 'Kendi topraklarımızda birlik konuşlandırmanın tamamen egemenlik hakkımız olduğunu sert bir dille iletin.',
+            proSummary: 'Ordu Morali +4, İç İstikrar +1',
+            conSummary: 'Komşu ile ilişki -10, sınır gerilimi artar',
+            relationDelta: -10,
+            moraleDelta: 4,
+            stabilityDelta: 1,
+          },
+          {
+            id: 'border_ultimatum',
+            label: 'Sert Nota & Sınır Tavizi Talep Et',
+            desc: 'Sınır hattındaki güç üstünlüğünü masaya koyup karşı taraftan stratejik geri adım isteyin.',
+            proSummary: 'Casus Belli kazanılır, Ordu Morali +5',
+            conSummary: 'İlişki -26, Savaş çıkma riski, Huzursuzluk +2',
+            relationDelta: -26,
+            moraleDelta: 5,
+            unrestDelta: 2,
+            grantCasusBelli: true,
+            riskWar: true,
+          },
+        ];
+
+  state.pendingModals.leaderDialogue = {
+    id: `DLG_BORDER_${state.day}_${alarmedCountry.id}_${prov.id}`,
+    kind: 'border_tension',
+    countryId: alarmedCountry.id,
+    speakerCharId: speaker.charId,
+    speakerName: speaker.name,
+    speakerTitle: speaker.title,
+    speakerDna: speaker.dna,
+    speakerAge: speaker.age,
+    contextProvinceId: prov.id,
+    contextProvinceName: provName,
+    tensionScore,
+    title:
+      lang === 'en'
+        ? `${targetName} Border Alarm — Urgent Talks Requested`
+        : `${targetName} Sınır Tedirginliği — Acil Görüşme Talebi`,
+    quote:
+      lang === 'en'
+        ? `"Your forces moving onto the ${provName} frontier have triggered serious alarm in our capital. Are you preparing an offensive buildup, or are you ready to clarify matters at the diplomatic table?"`
+        : `"Sayın muhatabımız, ${provName} hattına yeni askeri birlikler sevk etmeniz başkentimizde ciddi tedirginlik yarattı. Sınırımızda bir yığınak mı planlıyorsunuz, yoksa bu adımı diplomasiyle açıklığa kavuşturmaya hazır mısınız?"`,
+    options,
+  };
+
+  return true;
+}
+
+function buildDomesticCabinetDialogue(state: GameState, playerC: Country, lang: 'tr' | 'en'): ActiveLeaderDialogueModal {
+  const speaker = getDomesticAdvisorSpeaker(state, playerC, lang);
+  const cLabel = getCountryLabel(playerC, lang);
+  const inflation = playerC.economy.inflation || 0;
+  const unrest = playerC.unrest || 0;
+  const oil = playerC.economy.resources.oil || 0;
+
+  let topic: 'inflation' | 'unrest' | 'defense' = 'defense';
+  if (inflation >= 14) topic = 'inflation';
+  else if (unrest >= 28) topic = 'unrest';
+  else if (oil < 40) topic = 'defense';
+  else topic = state.day % 2 === 0 ? 'inflation' : 'unrest';
+
+  if (topic === 'inflation') {
+    return {
+      id: `DLG_CABINET_${state.day}_${playerC.id}`,
+      kind: 'domestic_cabinet',
+      countryId: playerC.id,
+      speakerCharId: speaker.charId,
+      speakerName: speaker.name,
+      speakerTitle: speaker.title,
+      speakerDna: speaker.dna,
+      speakerAge: speaker.age,
+      tensionScore: Math.min(92, Math.max(30, Math.round(inflation * 2.5))),
+      title:
+        lang === 'en'
+          ? `${cLabel} Cabinet Briefing — Price & Supply Pressures`
+          : `${cLabel} Kabine Brifingi — Piyasa & Enflasyon Basıncı`,
+      quote:
+        lang === 'en'
+          ? `"Markets and households are feeling living-cost pressure. Our ministries await your executive directive: do we subsidize staples from the treasury, curb public friction, or tighten fiscal discipline?"`
+          : `"Piyasalarda fiyat baskısı ve geçim endişesi yükseliyor. Kabinemiz tek bir yön bekliyor: hazineden temel gıda desteği mi verelim, sıkı mali tedbir mi uygulayalım yoksa piyasayı kendi dengesine mi bırakalım?"`,
+      options:
+        lang === 'en'
+          ? [
+              {
+                id: 'cab_subsidize_market',
+                label: 'Launch Strategic Food & Fuel Stabilization Package',
+                desc: 'Release strategic reserves and subsidize key staples to calm markets immediately.',
+                proSummary: 'Welfare +3, Food +40, Unrest -4, Advisor Loyalty +8',
+                conSummary: 'Direct treasury expenditure',
+                budgetCostBase: 320,
+                stabilityDelta: 3,
+                foodDelta: 40,
+                unrestDelta: -4,
+                relationDelta: 8,
+                isRecommended: true,
+              },
+              {
+                id: 'cab_fiscal_austerity',
+                label: 'Enforce Strict Budget Restraint & Tax Audit',
+                desc: 'Clamp down on shadow spending and replenish treasury reserves at the cost of public grumbling.',
+                proSummary: 'Treasury inflow, Legitimacy +2',
+                conSummary: 'Welfare -2, Unrest +3, Advisor Loyalty +2',
+                budgetGainBase: 390,
+                legitimacyDelta: 2,
+                stabilityDelta: -2,
+                unrestDelta: 3,
+                relationDelta: 2,
+              },
+              {
+                id: 'cab_defer_cabinet',
+                label: 'Hold Course & Preserve Military Readiness',
+                desc: 'Keep strategic reserves untouched and redirect administrative morale toward security forces.',
+                proSummary: 'Army Morale +4, Budget Neutral',
+                conSummary: 'Unrest +2, Minister Skepticism (-4)',
+                moraleDelta: 4,
+                unrestDelta: 2,
+                relationDelta: -4,
+              },
+            ]
+          : [
+              {
+                id: 'cab_subsidize_market',
+                label: 'Stratejik Gıda & Piyasa Destek Paketi Aç',
+                desc: 'Hazineden kaynak ayırarak temel gıda arzını güçlendirin ve piyasa tansiyonunu hızla düşürün.',
+                proSummary: 'Refah +3, Gıda +40, Huzursuzluk -4, Kabine Sadakati +8',
+                conSummary: 'Doğrudan hazine maliyeti',
+                budgetCostBase: 320,
+                stabilityDelta: 3,
+                foodDelta: 40,
+                unrestDelta: -4,
+                relationDelta: 8,
+                isRecommended: true,
+              },
+              {
+                id: 'cab_fiscal_austerity',
+                label: 'Sıkı Mali Disiplin & Vergi Denetimi Uygula',
+                desc: 'Kayıt dışı harcamaları kesip hazineyi güçlendirin; halktan kısa vadeli tepki göze alınır.',
+                proSummary: 'Hazineye gelir, Meşruiyet +2',
+                conSummary: 'Refah -2, Huzursuzluk +3',
+                budgetGainBase: 390,
+                legitimacyDelta: 2,
+                stabilityDelta: -2,
+                unrestDelta: 3,
+                relationDelta: 2,
+              },
+              {
+                id: 'cab_defer_cabinet',
+                label: 'Mevcut Rotayı Koru & Ordu Hazırlığını Öncele',
+                desc: 'Bütçeyi dağıtmadan komuta kademesinin moralini tahkim edin.',
+                proSummary: 'Ordu Morali +4, Nötr Bütçe',
+                conSummary: 'Huzursuzluk +2, Kabine Görüşü -4',
+                moraleDelta: 4,
+                unrestDelta: 2,
+                relationDelta: -4,
+              },
+            ],
+    };
+  }
+
+  return {
+    id: `DLG_CABINET_${state.day}_${playerC.id}`,
+    kind: 'domestic_cabinet',
+    countryId: playerC.id,
+    speakerCharId: speaker.charId,
+    speakerName: speaker.name,
+    speakerTitle: speaker.title,
+    speakerDna: speaker.dna,
+    speakerAge: speaker.age,
+    tensionScore: Math.min(92, Math.max(28, Math.round(unrest + 24))),
+    title:
+      lang === 'en'
+        ? `${cLabel} Security & Readiness Council`
+        : `${cLabel} Güvenlik & Komuta Konseyi`,
+    quote:
+      lang === 'en'
+        ? `"Commanders and provincial governors have tabled competing priorities: replenish strategic fuel stocks, invest in civic cohesion, or mobilize internal revenue. What is your decision?"`
+        : `"Kuvvet komutanları ve valiler acil gündemle toplandı: stratejik yakıt stoklarını mı takviye edelim, iç huzuru güçlendirecek sosyal yatırım mı yapalım, yoksa olağanüstü savunma bütçesi mi ayıralım?"`,
+    options:
+      lang === 'en'
+        ? [
+            {
+              id: 'cab_fuel_reserves',
+              label: 'Procure Emergency Oil & Logistics Reserves',
+              desc: 'Secure fuel buffers for mechanized forces and strategic infrastructure.',
+              proSummary: 'Oil +45, Army Morale +4, Advisor Loyalty +7',
+              conSummary: 'Treasury procurement outlay',
+              budgetCostBase: 290,
+              oilDelta: 45,
+              moraleDelta: 4,
+              relationDelta: 7,
+              isRecommended: oil < 45,
+            },
+            {
+              id: 'cab_civic_reform',
+              label: 'Fund Provincial Cohesion & Civic Services',
+              desc: 'Defuse regional discontent and boost government legitimacy nationwide.',
+              proSummary: 'Legitimacy +4, Welfare +2, Unrest -5',
+              conSummary: 'Public administration cost',
+              budgetCostBase: 250,
+              legitimacyDelta: 4,
+              stabilityDelta: 2,
+              unrestDelta: -5,
+              relationDelta: 5,
+              isRecommended: oil >= 45,
+            },
+            {
+              id: 'cab_war_bond',
+              label: 'Issue National Defense & Treasury Bonds',
+              desc: 'Raise immediate liquidity for state coffers while appealing to patriotic duty.',
+              proSummary: 'Treasury inflow, Army Morale +2',
+              conSummary: 'Legitimacy -1, slight public strain (Unrest +2)',
+              budgetGainBase: 360,
+              moraleDelta: 2,
+              legitimacyDelta: -1,
+              unrestDelta: 2,
+              relationDelta: -2,
+            },
+          ]
+        : [
+            {
+              id: 'cab_fuel_reserves',
+              label: 'Acil Petrol & Lojistik Stoğu Tedarik Et',
+              desc: 'Mekanize birlikler ve stratejik altyapı için akaryakıt tamponunu güvenceye alın.',
+              proSummary: 'Petrol +45, Ordu Morali +4, Danışman Sadakati +7',
+              conSummary: 'Hazine tedarik gideri',
+              budgetCostBase: 290,
+              oilDelta: 45,
+              moraleDelta: 4,
+              relationDelta: 7,
+              isRecommended: oil < 45,
+            },
+            {
+              id: 'cab_civic_reform',
+              label: 'Vilayet Hizmetleri & Toplumsal Uyum Paketi',
+              desc: 'Bölgesel hoşnutsuzluğu azaltıp ülke genelinde meşruiyeti yükseltin.',
+              proSummary: 'Meşruiyet +4, Refah +2, Huzursuzluk -5',
+              conSummary: 'Kamu yönetimi bütçe gideri',
+              budgetCostBase: 250,
+              legitimacyDelta: 4,
+              stabilityDelta: 2,
+              unrestDelta: -5,
+              relationDelta: 5,
+              isRecommended: oil >= 45,
+            },
+            {
+              id: 'cab_war_bond',
+              label: 'Milli Savunma & Hazine Tahvili Çıkar',
+              desc: 'Devlet kasasına hızlı likidite sağlarken seferberlik ruhunu canlı tutun.',
+              proSummary: 'Hazineye gelir, Ordu Morali +2',
+              conSummary: 'Meşruiyet -1, Huzursuzluk +2',
+              budgetGainBase: 360,
+              moraleDelta: 2,
+              legitimacyDelta: -1,
+              unrestDelta: 2,
+              relationDelta: -2,
+            },
+          ],
+  };
+}
+
+export function triggerContextualLeaderDialogue(
+  state: GameState,
+  kind: ContextualDialogueKind,
+  targetCountryId: string,
+  opts?: {
+    actionId?: string;
+    detailLabel?: string;
+    succeeded?: boolean;
+    force?: boolean;
+    cooldownDays?: number;
+    lang?: Language;
+  }
+): boolean {
+  if (state.pendingModals.leaderDialogue || state.pendingModals.decisionEvent || state.pendingModals.policyDecision) {
+    return false;
+  }
+
+  const lang = getUiLang(opts?.lang);
+  const playerC = state.countries[state.playerCountryId];
+  if (!playerC || playerC.isExileMode) return false;
+
+  if (kind === 'domestic_cabinet') {
+    if (!state.contextualDialogueCooldowns) state.contextualDialogueCooldowns = {};
+    const key = `domestic_cabinet:${playerC.id}`;
+    const lastDay = state.contextualDialogueCooldowns[key] ?? -999;
+    const cooldown = opts?.cooldownDays ?? 18;
+    if (!opts?.force && state.day - lastDay < cooldown) return false;
+    state.contextualDialogueCooldowns[key] = state.day;
+    state.lastLeaderDialogueDay = state.day;
+    state.pendingModals.leaderDialogue = buildDomesticCabinetDialogue(state, playerC, lang);
+    return true;
+  }
+
+  const targetC = state.countries[targetCountryId];
+  if (!targetC || targetC.id === playerC.id || targetC.isExileMode) return false;
+
+  if (!state.contextualDialogueCooldowns) state.contextualDialogueCooldowns = {};
+  const cooldownKey = `${kind}:${targetC.id}`;
+  const defaultCooldown =
+    kind === 'war_crisis'
+      ? 2
+      : kind === 'intel_crisis'
+      ? 10
+      : kind === 'treaty_summit'
+      ? 12
+      : kind === 'trade_summit'
+      ? 15
+      : 14;
+  const cooldown = opts?.cooldownDays ?? defaultCooldown;
+  const lastDay = state.contextualDialogueCooldowns[cooldownKey] ?? -999;
+  if (!opts?.force && state.day - lastDay < cooldown) return false;
+
+  const relScore = playerC.relations[targetC.id]?.score ?? 0;
+  const targetName = getCountryLabel(targetC, lang);
+  const playerName = getCountryLabel(playerC, lang);
+  const useFigure = kind === 'intel_crisis' || kind === 'trade_summit';
+  const speaker = getSpeakerForCountry(state, targetC, useFigure, lang);
+
+  let title = '';
+  let quote = '';
+  let tensionScore = Math.max(12, Math.min(96, Math.round(52 - relScore * 0.4)));
+  let options: LeaderDialogueChoiceSpec[] = [];
+
+  if (kind === 'war_crisis') {
+    tensionScore = Math.max(76, Math.min(99, Math.round(82 - relScore * 0.18)));
+    const isWarDecl = opts?.actionId === 'declare_war';
+    const isUltimatum = opts?.actionId === 'ultimatum';
+    title =
+      lang === 'en'
+        ? isWarDecl
+          ? `${targetName} — Wartime Emergency Hotline`
+          : isUltimatum
+          ? `${targetName} — Response to Ultimatum`
+          : `${targetName} — Sanctions & Crisis Backchannel`
+        : isWarDecl
+        ? `${targetName} — Savaş İlanı & Kırmızı Hat`
+        : isUltimatum
+        ? `${targetName} — Ültimatom Sonrası Acil Temas`
+        : `${targetName} — Yaptırım & Kriz Kanalı`;
+    quote =
+      lang === 'en'
+        ? isWarDecl
+          ? `"Your declaration of war has shaken the region. Even as armies mobilize, neutral mediators keep one line open between ${playerName} and ${targetName}. Will you enforce total escalation or leave terms on the table?"`
+          : `"Your ultimatum and pressure measures are forcing our hand. Tell us plainly—is there room for a face-saving settlement or are we heading for an all-out collision?"`
+        : isWarDecl
+        ? `"${playerName} ile ${targetName} arasında silahların gölgesi yükseldi. Cepheler açılırken arabulucular son bir sıcak hat açık tuttu: topyekûn tırmanışı mı seçeceksiniz, yoksa şartlı diplomasi kapısını aralık mı bırakacaksınız?"`
+        : `"Başkentimize yönelttiğiniz sert baskı ve ültimatom kararlılığımızı sınıyor. Açık konuşun: karşılıklı çıkış yolu mu arıyorsunuz, yoksa cepheleşmeyi sonuna kadar götürmeye mi kararlısınız?"`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'war_rally_home_front',
+              label: 'Issue Uncompromising Wartime Address',
+              desc: 'Rally armed forces and public resolve with zero diplomatic retreat.',
+              proSummary: 'Army Morale +7, Legitimacy +3',
+              conSummary: 'Relation -15, War Exhaustion +2',
+              moraleDelta: 7,
+              legitimacyDelta: 3,
+              relationDelta: -15,
+              warExhaustionDelta: 2,
+              isRecommended: true,
+            },
+            {
+              id: 'war_humanitarian_corridor',
+              label: 'Guarantee Civilian & Trade Corridors via Mediators',
+              desc: 'Signal disciplined rules of engagement to reassure international observers.',
+              proSummary: 'Legitimacy +4, Welfare +2, Relation +6',
+              conSummary: 'Logistics & diplomatic coordination cost',
+              budgetCostBase: 220,
+              legitimacyDelta: 4,
+              stabilityDelta: 2,
+              relationDelta: 6,
+            },
+            {
+              id: 'war_demand_reparations',
+              label: 'Demand Immediate Financial Concessions',
+              desc: 'Use crisis leverage to extract war chest contributions and press claims.',
+              proSummary: 'Treasury inflow, Army Morale +3',
+              conSummary: 'Relation -18, Unrest +2',
+              budgetGainBase: 410,
+              moraleDelta: 3,
+              relationDelta: -18,
+              unrestDelta: 2,
+            },
+          ]
+        : [
+            {
+              id: 'war_rally_home_front',
+              label: 'Tavizsiz Kararlılık & Seferberlik Hitabı Yap',
+              desc: 'Silahlı kuvvetlerin ve kamuoyunun moralini en üst seviyeye taşıyın.',
+              proSummary: 'Ordu Morali +7, Meşruiyet +3',
+              conSummary: 'İlişki -15, Savaş Yorgunluğu +2',
+              moraleDelta: 7,
+              legitimacyDelta: 3,
+              relationDelta: -15,
+              warExhaustionDelta: 2,
+              isRecommended: true,
+            },
+            {
+              id: 'war_humanitarian_corridor',
+              label: 'Arabulucular Üzerinden Sivil & Ticaret Koridoru Aç',
+              desc: 'Uluslararası kamuoyuna kontrollü güç ve hukuka saygı mesajı verin.',
+              proSummary: 'Meşruiyet +4, Refah +2, İlişki +6',
+              conSummary: 'Saha koordinasyon & heyet gideri',
+              budgetCostBase: 220,
+              legitimacyDelta: 4,
+              stabilityDelta: 2,
+              relationDelta: 6,
+            },
+            {
+              id: 'war_demand_reparations',
+              label: 'Acil Tazminat & Stratejik Taviz Baskısı Kur',
+              desc: 'Kriz anındaki caydırıcılığı hazineye nakit kazanca dönüştürün.',
+              proSummary: 'Hazineye nakit katkı, Ordu Morali +3',
+              conSummary: 'İlişki -18, Huzursuzluk +2',
+              budgetGainBase: 410,
+              moraleDelta: 3,
+              relationDelta: -18,
+              unrestDelta: 2,
+            },
+          ];
+  } else if (kind === 'intel_crisis') {
+    tensionScore = Math.max(68, Math.min(96, Math.round(74 - relScore * 0.25)));
+    const caught = opts?.succeeded === false;
+    title =
+      lang === 'en'
+        ? caught
+          ? `${targetName} — Covert Network Compromised`
+          : `${targetName} — Secret Backchannel Contact`
+        : caught
+        ? `${targetName} — İstihbarat Hücresi Deşifre Oldu`
+        : `${targetName} — Gizli İstihbarat & Arka Kapı Teması`;
+    quote =
+      lang === 'en'
+        ? caught
+          ? `"Our counter-intelligence intercepted operatives linked to ${playerName}. Either disavow the cell and pay quiet compensation, or brace for retaliatory diplomacy."`
+          : `"Signals from your intelligence outreach reached our inner circle. Do you want to trade quiet security assurances, extract commercial intelligence, or press harder?"`
+        : caught
+        ? `"Karşı istihbarat servisimiz ${playerName} bağlantılı bir saha hücresini yakaladı. Ya sessiz tazminatla olayı örtbas edersiniz ya da diplomatik krize hazır olursunuz."`
+        : `"Saha operasyonunuzdan gelen sinyaller gizli kanalımıza ulaştı. Güvenlik koordinasyonu için sessiz mutabakat mı arıyorsunuz, yoksa bilgi üstünlüğünü baskıya mı çevireceksiniz?"`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'intel_plausible_denial',
+              label: 'Deny Involvement & Burn Covert Assets',
+              desc: 'Maintain official deniability while absorbing operational losses internally.',
+              proSummary: 'Legitimacy +2, Relation stays intact (-4)',
+              conSummary: 'Unrest +2, operational disarray',
+              legitimacyDelta: 2,
+              relationDelta: -4,
+              unrestDelta: 2,
+              isRecommended: !caught,
+            },
+            {
+              id: 'intel_quiet_settlement',
+              label: 'Pay Quiet Hush Settlement via Third Party',
+              desc: 'Resolve the incident behind closed doors before press leaks escalate.',
+              proSummary: 'Relation +8, Unrest -2',
+              conSummary: 'Covert hush funds outlay',
+              budgetCostBase: 270,
+              relationDelta: 8,
+              unrestDelta: -2,
+              isRecommended: caught,
+            },
+            {
+              id: 'intel_leverage_dossier',
+              label: 'Weaponize Dossier for Strategic Leverage',
+              desc: 'Threaten selective disclosures to extract financial or security concessions.',
+              proSummary: 'Treasury gain, Army Morale +3',
+              conSummary: 'Relation -20, Casus Belli escalation risk',
+              budgetGainBase: 360,
+              moraleDelta: 3,
+              relationDelta: -20,
+              grantCasusBelli: true,
+            },
+          ]
+        : [
+            {
+              id: 'intel_plausible_denial',
+              label: 'Resmen Reddet & Saha Bağlantısını Kes',
+              desc: 'Devlet sorumluluğunu reddederek resmi meşruiyeti koruyun.',
+              proSummary: 'Meşruiyet +2, Sınırlı ilişki kaybı (-4)',
+              conSummary: 'Huzursuzluk +2, saha ağı zayıflar',
+              legitimacyDelta: 2,
+              relationDelta: -4,
+              unrestDelta: 2,
+              isRecommended: !caught,
+            },
+            {
+              id: 'intel_quiet_settlement',
+              label: 'Üçüncü Kanaldan Sessiz Uzlaşma & Örtbas',
+              desc: 'Basına yansımadan kapalı kapılar ardında diplomatik bedelle krizi kapatın.',
+              proSummary: 'İlişki +8, Huzursuzluk -2',
+              conSummary: 'Gizli örtbas bütçesi gideri',
+              budgetCostBase: 270,
+              relationDelta: 8,
+              unrestDelta: -2,
+              isRecommended: caught,
+            },
+            {
+              id: 'intel_leverage_dossier',
+              label: 'Elde Edilen Dosyayı Stratejik Şantaja Çevir',
+              desc: 'İstihbarat üstünlüğünü kullanarak hazineye ve askeri pozisyona kazanç yazın.',
+              proSummary: 'Hazineye kazanç, Ordu Morali +3, Casus Belli',
+              conSummary: 'İlişki -20, ciddi tırmanma riski',
+              budgetGainBase: 360,
+              moraleDelta: 3,
+              relationDelta: -20,
+              grantCasusBelli: true,
+            },
+          ];
+  } else if (kind === 'treaty_summit') {
+    tensionScore = Math.max(10, Math.min(72, Math.round(35 - relScore * 0.3)));
+    title =
+      lang === 'en'
+        ? `${targetName} — Treaty Protocol Annex Talks`
+        : `${targetName} — Anlaşma Ek Protokol Zirvesi`;
+    quote =
+      lang === 'en'
+        ? `"Now that our capitals have placed a formal agreement on the table, our delegation proposes adding an execution clause. Which guarantee shall we bind into the final text?"`
+        : `"Masaya koyduğunuz anlaşma taslağı iki başkentte de yakından inceleniyor. Metni daha kalıcı kılmak için uygulama ek protokolüne hangi maddeyi ekleyelim?"`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'treaty_shared_security',
+              label: 'Attach Mutual Non-Aggression & Border Guarantees',
+              desc: 'Anchor the agreement with 1-year non-aggression assurances and public legitimacy.',
+              proSummary: 'Relation +12, Legitimacy +3, 1-year Non-Aggression',
+              conSummary: 'Joint commission secretariat cost',
+              budgetCostBase: 190,
+              relationDelta: 12,
+              legitimacyDelta: 3,
+              grantNonAggressionDays: 365,
+              isRecommended: true,
+            },
+            {
+              id: 'treaty_customs_bonus',
+              label: 'Add Customs Rebate & Transit Fee Clause',
+              desc: 'Prioritize direct treasury revenue alongside the new treaty framework.',
+              proSummary: 'Treasury inflow, Relation +5',
+              conSummary: 'Minor bureaucratic friction (Welfare -1)',
+              budgetGainBase: 310,
+              relationDelta: 5,
+              stabilityDelta: -1,
+            },
+            {
+              id: 'treaty_resource_clause',
+              label: 'Include Strategic Oil & Food Stockpile Swap',
+              desc: 'Pair diplomacy with immediate resilience in fuel and grain stockpiles.',
+              proSummary: 'Oil +25, Food +35, Relation +8',
+              conSummary: 'Logistics subsidy outlay',
+              budgetCostBase: 260,
+              oilDelta: 25,
+              foodDelta: 35,
+              relationDelta: 8,
+            },
+          ]
+        : [
+            {
+              id: 'treaty_shared_security',
+              label: 'Karşılıklı Saldırmazlık & Sınır Güvencesi Ekle',
+              desc: 'Anlaşmayı 1 yıllık saldırmazlık taahhüdü ve kurumsal güvenceyle pekiştirin.',
+              proSummary: 'İlişki +12, Meşruiyet +3, 1 yıl saldırmazlık',
+              conSummary: 'Ortak komisyon sekreterya gideri',
+              budgetCostBase: 190,
+              relationDelta: 12,
+              legitimacyDelta: 3,
+              grantNonAggressionDays: 365,
+              isRecommended: true,
+            },
+            {
+              id: 'treaty_customs_bonus',
+              label: 'Gümrük & Transit Gelir Paylaşımı Maddesi Koy',
+              desc: 'Anlaşmanın yanına doğrudan hazine geliri üretecek ticari madde ekleyin.',
+              proSummary: 'Hazineye gelir, İlişki +5',
+              conSummary: 'Bürokratik yük (Refah -1)',
+              budgetGainBase: 310,
+              relationDelta: 5,
+              stabilityDelta: -1,
+            },
+            {
+              id: 'treaty_resource_clause',
+              label: 'Stratejik Petrol & Gıda Takası Hükmü Ekle',
+              desc: 'Diplomatik anlaşmayı enerji ve gıda stoğu takviyesiyle destekleyin.',
+              proSummary: 'Petrol +25, Gıda +35, İlişki +8',
+              conSummary: 'Lojistik destek maliyeti',
+              budgetCostBase: 260,
+              oilDelta: 25,
+              foodDelta: 35,
+              relationDelta: 8,
+            },
+          ];
+  } else if (kind === 'trade_summit') {
+    tensionScore = Math.max(12, Math.min(68, Math.round(32 - relScore * 0.25)));
+    title =
+      lang === 'en'
+        ? `${targetName} — Trade & Supply Delegation`
+        : `${targetName} — Ticaret & Tedarik Heyeti Görüşmesi`;
+    quote =
+      lang === 'en'
+        ? `"Our commerce chamber welcomes this contract with ${playerName}. Before customs clearance opens, how should our shipping ministries settle auxiliary port privileges?"`
+        : `"${playerName} ile imzalanan ticaret sözleşmesi limanlarımızda büyük ilgi gördü. Sevkiyatlar başlamadan önce ek gümrük ve stok düzenlemesini nasıl bağlayalım?"`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'trade_reserve_build',
+              label: 'Lock In Strategic Oil & Grain Buffer',
+              desc: 'Convert part of the commercial flow into physical reserves for national security.',
+              proSummary: 'Oil +30, Food +30, Relation +7',
+              conSummary: 'Port storage & insurance fee',
+              budgetCostBase: 240,
+              oilDelta: 30,
+              foodDelta: 30,
+              relationDelta: 7,
+              isRecommended: true,
+            },
+            {
+              id: 'trade_export_rebate',
+              label: 'Prioritize Immediate Hard-Currency Settlement',
+              desc: 'Optimize tariff settlements to maximize short-term treasury surplus.',
+              proSummary: 'Immediate treasury revenue, Welfare +1',
+              conSummary: 'No extra commodity stockpile gained',
+              budgetGainBase: 380,
+              stabilityDelta: 1,
+              relationDelta: 3,
+            },
+            {
+              id: 'trade_domestic_tariff',
+              label: 'Protect Domestic Producers with Quotas',
+              desc: 'Cap foreign inflow to shield domestic guilds, though partner merchants may complain.',
+              proSummary: 'Legitimacy +2, Welfare +2',
+              conSummary: 'Partner Relation -6',
+              legitimacyDelta: 2,
+              stabilityDelta: 2,
+              relationDelta: -6,
+            },
+          ]
+        : [
+            {
+              id: 'trade_reserve_build',
+              label: 'Sevkiyata Ek Petrol & Tahıl Tamponu Bağla',
+              desc: 'Ticari anlaşma çerçevesinde ulusal stokları doğrudan güçlendirin.',
+              proSummary: 'Petrol +30, Gıda +30, İlişki +7',
+              conSummary: 'Liman depolama & sigorta gideri',
+              budgetCostBase: 240,
+              oilDelta: 30,
+              foodDelta: 30,
+              relationDelta: 7,
+              isRecommended: true,
+            },
+            {
+              id: 'trade_export_rebate',
+              label: 'Hızlı Döviz & Gümrük Tahsilatı Protokolü Yap',
+              desc: 'Kısa vadeli hazine gelirini en üst düzeye çıkarın.',
+              proSummary: 'Hazineye yüksek gelir, Refah +1',
+              conSummary: 'Ek fiziki emtia stoğu alınmaz',
+              budgetGainBase: 380,
+              stabilityDelta: 1,
+              relationDelta: 3,
+            },
+            {
+              id: 'trade_domestic_tariff',
+              label: 'Yerli Üreticiyi Koru & Kota Sınırı Getir',
+              desc: 'İç piyasayı koruyun; ancak ortak ülke tüccarları tepki gösterebilir.',
+              proSummary: 'Meşruiyet +2, Refah +2',
+              conSummary: 'Ortak ile ilişki -6',
+              legitimacyDelta: 2,
+              stabilityDelta: 2,
+              relationDelta: -6,
+            },
+          ];
+  } else {
+    // 'diplomatic_action'
+    title =
+      lang === 'en'
+        ? `${targetName} — Bilateral Envoy Consultation`
+        : `${targetName} — İkili Diplomasi Görüşmesi`;
+    quote =
+      lang === 'en'
+        ? `"Your diplomatic initiative has prompted direct talks in ${targetName}. Our leadership wants to know how far ${playerName} is willing to take bilateral cooperation."`
+        : `"Attığınız diplomatik adım ${targetName} başkentinde doğrudan karşılık buldu. Hükümetimiz ${playerName} ile ilişkileri hangi zeminde derinleştirmek istediğinizi öğrenmek istiyor."`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'dip_warm_embassy',
+              label: 'Expand Cultural & Trade Attachés',
+              desc: 'Invest in sustained bilateral goodwill and public confidence.',
+              proSummary: 'Relation +11, Welfare +2, Legitimacy +2',
+              conSummary: 'Embassy expansion budget',
+              budgetCostBase: 200,
+              relationDelta: 11,
+              stabilityDelta: 2,
+              legitimacyDelta: 2,
+              isRecommended: relScore >= -10,
+            },
+            {
+              id: 'dip_pragmatic_trade',
+              label: 'Keep Relations Pragmatic & Revenue-Focused',
+              desc: 'Avoid heavy political commitments while securing favorable commerce terms.',
+              proSummary: 'Treasury inflow, Relation +4',
+              conSummary: 'Limited long-term strategic trust',
+              budgetGainBase: 290,
+              relationDelta: 4,
+            },
+            {
+              id: 'dip_firm_redlines',
+              label: 'Set Clear Red Lines from a Position of Strength',
+              desc: 'Signal that cooperation will proceed strictly on your national terms.',
+              proSummary: 'Army Morale +4, Legitimacy +2',
+              conSummary: 'Relation -9',
+              moraleDelta: 4,
+              legitimacyDelta: 2,
+              relationDelta: -9,
+            },
+          ]
+        : [
+            {
+              id: 'dip_warm_embassy',
+              label: 'Kültür & Ticaret Ataşeliklerini Genişlet',
+              desc: 'İki başkent arasındaki güveni ve karşılıklı itibarı kalıcı biçimde güçlendirin.',
+              proSummary: 'İlişki +11, Refah +2, Meşruiyet +2',
+              conSummary: 'Elçilik genişleme bütçesi',
+              budgetCostBase: 200,
+              relationDelta: 11,
+              stabilityDelta: 2,
+              legitimacyDelta: 2,
+              isRecommended: relScore >= -10,
+            },
+            {
+              id: 'dip_pragmatic_trade',
+              label: 'Pragmatik & Ticari Kazanç Odaklı Çizgide Kal',
+              desc: 'Siyasi taahhüt almadan hazineye katkı sağlayacak çerçeveyi seçin.',
+              proSummary: 'Hazineye gelir, İlişki +4',
+              conSummary: 'Uzun vadeli stratejik bağ sınırlı kalır',
+              budgetGainBase: 290,
+              relationDelta: 4,
+            },
+            {
+              id: 'dip_firm_redlines',
+              label: 'Ulusal Kırmızı Çizgileri Güçlü Biçimde Hatırlat',
+              desc: 'Diplomasinin yalnızca eşit ve tavizsiz şartlarla yürüyeceğini vurgulayın.',
+              proSummary: 'Ordu Morali +4, Meşruiyet +2',
+              conSummary: 'İlişki -9',
+              moraleDelta: 4,
+              legitimacyDelta: 2,
+              relationDelta: -9,
+            },
+          ];
+  }
+
+  state.contextualDialogueCooldowns[cooldownKey] = state.day;
+  state.lastLeaderDialogueDay = state.day;
+  state.pendingModals.leaderDialogue = {
+    id: `DLG_CTX_${kind}_${state.day}_${targetC.id}`,
+    kind,
+    countryId: targetC.id,
+    speakerCharId: speaker.charId,
+    speakerName: speaker.name,
+    speakerTitle: speaker.title,
+    speakerDna: speaker.dna,
+    speakerAge: speaker.age,
+    tensionScore,
+    title,
+    quote,
+    options,
+  };
+  return true;
+}
+
+export function processLeaderDialoguesDaily(state: GameState, freq: EventFrequency = 'normal'): NewsItem[] {
+  const news: NewsItem[] = [];
+  if (state.pendingModals.leaderDialogue || state.pendingModals.decisionEvent || state.pendingModals.policyDecision) {
+    return news;
+  }
+
+  const playerC = state.countries[state.playerCountryId];
+  if (!playerC || playerC.isExileMode) return news;
+
+  if (freq === 'off') return news;
+  const minCooldown = freq === 'frequent' ? 18 : freq === 'rare' ? 52 : 30;
+  const lastDay = state.lastLeaderDialogueDay ?? -10;
+  if (state.day < 10 || state.day - lastDay < minCooldown) {
+    return news;
+  }
+
+  const lang = getUiLang();
+
+  // Periodically surface an urgent domestic cabinet / military briefing when economic/internal pressures build or on alternating cycles
+  const domesticPressure =
+    (playerC.economy.inflation || 0) >= 15 ||
+    (playerC.unrest || 0) >= 32 ||
+    (playerC.economy.resources.oil || 0) < 35;
+  if (domesticPressure || state.day % 2 === 0) {
+    if (triggerContextualLeaderDialogue(state, 'domestic_cabinet', playerC.id, { cooldownDays: minCooldown, lang })) {
+      return news;
+    }
+  }
+
+  const neighborIds = new Set<string>();
+  for (const p of Object.values(state.provinces)) {
+    if (p.owner !== playerC.id) continue;
+    for (const nId of p.neighbors) {
+      const np = state.provinces[nId];
+      if (np && np.owner !== playerC.id && !np.owner.startsWith('REB_')) {
+        neighborIds.add(np.owner);
+      }
+    }
+  }
+
+  const candidates = Object.values(state.countries).filter(
+    (c) =>
+      c.id !== playerC.id &&
+      !c.isPlayer &&
+      !c.isExileMode &&
+      !c.id.startsWith('REB_') &&
+      !playerC.relations[c.id]?.atWar &&
+      (neighborIds.has(c.id) || c.globalRank <= 30 || (playerC.relations[c.id]?.allianceUntilDay || 0) > state.day)
+  );
+  if (candidates.length === 0) return news;
+
+  const prioritized = candidates.filter((c) => neighborIds.has(c.id) || c.globalRank <= 22);
+  const pool = prioritized.length > 0 ? prioritized : candidates;
+  const targetC = pool[(state.day * 7 + playerC.id.charCodeAt(0)) % pool.length];
+  const rel = playerC.relations[targetC.id]?.score ?? 0;
+  const targetName = getCountryLabel(targetC, lang);
+
+  const useFigure = state.day % 3 === 0;
+  const speaker = getSpeakerForCountry(state, targetC, useFigure, lang);
+  const isWarm = rel >= 25;
+  const isTense = rel <= -25;
+
+  let title = '';
+  let quote = '';
+  let options: LeaderDialogueChoiceSpec[] = [];
+
+  if (isTense) {
+    title = lang === 'en' ? `${targetName} Tension Summit` : `${targetName} ile Gerilim Zirvesi`;
+    quote =
+      lang === 'en'
+        ? `"Mistrust between our capitals has reached a dangerous threshold. Speaking plainly for ${targetName}: either we agree on mutual red lines, or diplomatic and trade channels close completely."`
+        : `"İki başkent arasındaki güvensizlik tehlikeli bir eşiğe ulaştı. ${targetName} adına açık konuşuyorum: ya karşılıklı kırmızı çizgilerde uzlaşırız ya da diplomatik ve ticari kanallar tamamen kapanır."`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'deescalate_pact',
+              label: 'Establish De-escalation & Dialogue Table',
+              desc: `Sign a diplomatic reassurance package with ${targetName} to ease tensions.`,
+              proSummary: 'Relation +12, Legitimacy +2, stability preserved',
+              conSummary: 'Treasury outlay, military hawks displeased (Morale -2)',
+              budgetCostBase: 260,
+              relationDelta: 12,
+              legitimacyDelta: 2,
+              moraleDelta: -2,
+              isRecommended: true,
+            },
+            {
+              id: 'economic_leverage',
+              label: 'Seek Trade Concessions for Political Settlement',
+              desc: 'Keep trade doors open and secure direct treasury proceeds at the summit.',
+              proSummary: 'Treasury inflow, Relation +5',
+              conSummary: 'Domestic criticism over concessions (Legitimacy -2)',
+              budgetGainBase: 320,
+              relationDelta: 5,
+              legitimacyDelta: -2,
+            },
+            {
+              id: 'hardline_response',
+              label: 'Hold Hardline Stance & Signal Deterrence',
+              desc: 'Declare we will never yield under pressure or retreat from national interests.',
+              proSummary: 'Welfare +2, Army Morale +4',
+              conSummary: 'Relation -14, risk of diplomatic isolation',
+              relationDelta: -14,
+              stabilityDelta: 2,
+              moraleDelta: 4,
+            },
+          ]
+        : [
+            {
+              id: 'deescalate_pact',
+              label: 'Karşılıklı Yumuşama & Diyalog Masası Kur',
+              desc: `${targetName} heyetiyle tansiyonu düşürecek diplomatik güvence paketi imzalayın.`,
+              proSummary: 'İlişki +12, Meşruiyet +2, iç refah korunur',
+              conSummary: 'Hazine gideri, ordu şahinleri rahatsız olabilir (Moral -2)',
+              budgetCostBase: 260,
+              relationDelta: 12,
+              legitimacyDelta: 2,
+              moraleDelta: -2,
+              isRecommended: true,
+            },
+            {
+              id: 'economic_leverage',
+              label: 'Ticari Taviz Karşılığı Siyasi Uzlaşma İste',
+              desc: 'Ekonomik işbirliği kapısını açık bırakıp masadan hazineye katkı sağlayacak bir düzenleme çıkarın.',
+              proSummary: 'Hazineye gelir, İlişki +5',
+              conSummary: 'İç kamuoyunda taviz eleştirisi (Meşruiyet -2)',
+              budgetGainBase: 320,
+              relationDelta: 5,
+              legitimacyDelta: -2,
+            },
+            {
+              id: 'hardline_response',
+              label: 'Tavizsiz Tutum & Caydırıcılık Mesajı Ver',
+              desc: 'Baskılara boyun eğmeyeceğimizi ve ulusal çıkarlarımızdan tek adım geri atmayacağımızı ilan edin.',
+              proSummary: 'İç İstikrar +2, Ordu Morali +4',
+              conSummary: 'İlişki -14, diplomatik izolasyon riski',
+              relationDelta: -14,
+              stabilityDelta: 2,
+              moraleDelta: 4,
+            },
+          ];
+  } else if (isWarm) {
+    title = lang === 'en' ? `${targetName} Strategic Cooperation Talks` : `${targetName} Stratejik İşbirliği Görüşmesi`;
+    quote =
+      lang === 'en'
+        ? `"Now is the moment to turn friendly ties into concrete gains. If we coordinate on energy, food, and defense supply, both nations become far more resilient to global shocks."`
+        : `"Dostane ilişkilerimizi somut bir kazanıma dönüştürmenin tam zamanı. Enerji, gıda ve savunma tedarikinde ortak hareket edersek iki ülke de dış şoklara karşı çok daha dirençli hale gelir."`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'energy_food_corridor',
+              label: 'Sign Joint Energy & Food Corridor Deal',
+              desc: 'Launch customs relief and strategic commodity swaps.',
+              proSummary: 'Oil +25, Food +35, Relation +9',
+              conSummary: 'Infrastructure investment outlay',
+              budgetCostBase: 280,
+              oilDelta: 25,
+              foodDelta: 35,
+              relationDelta: 9,
+              isRecommended: true,
+            },
+            {
+              id: 'joint_military_exercise',
+              label: 'Joint Military Drills & Officer Exchange',
+              desc: 'Raise combat coordination and readiness across both armed forces.',
+              proSummary: 'Army Morale +6, Relation +7, 1-yr Non-Aggression',
+              conSummary: 'Exercise logistics & fuel cost',
+              budgetCostBase: 210,
+              moraleDelta: 6,
+              relationDelta: 7,
+              grantNonAggressionDays: 365,
+            },
+            {
+              id: 'trade_surplus_focus',
+              label: 'Sign Cash Customs & Tariff Protocol Only',
+              desc: 'Capture immediate fiscal proceeds without taking on new supply obligations.',
+              proSummary: 'Treasury inflow, Relation +3',
+              conSummary: 'No strategic stockpile increase',
+              budgetGainBase: 420,
+              relationDelta: 3,
+            },
+          ]
+        : [
+            {
+              id: 'energy_food_corridor',
+              label: 'Ortak Enerji & Gıda Tedarik Anlaşması İmzala',
+              desc: 'Karşılıklı gümrük kolaylığı ve stratejik stok takası başlatın.',
+              proSummary: 'Petrol +25, Gıda +35, İlişki +9',
+              conSummary: 'Altyapı yatırım maliyeti',
+              budgetCostBase: 280,
+              oilDelta: 25,
+              foodDelta: 35,
+              relationDelta: 9,
+              isRecommended: true,
+            },
+            {
+              id: 'joint_military_exercise',
+              label: 'Ortak Askerî Tatbikat & Subay Değişimi',
+              desc: 'İki ülke kuvvetlerinin koordinasyonunu ve muharebe hazırlığını artırın.',
+              proSummary: 'Ordu Morali +6, İlişki +7, 1 yıl saldırmazlık',
+              conSummary: 'Tatbikat yakıt & lojistik gideri',
+              budgetCostBase: 210,
+              moraleDelta: 6,
+              relationDelta: 7,
+              grantNonAggressionDays: 365,
+            },
+            {
+              id: 'trade_surplus_focus',
+              label: 'Sadece Gümrük & Ticaret Geliri Protokolü Yap',
+              desc: 'Yeni yükümlülük almadan mevcut ticaret hacminden nakit gelir elde edin.',
+              proSummary: 'Hazineye nakit katkı, İlişki +3',
+              conSummary: 'Stratejik stok artışı sağlanmaz',
+              budgetGainBase: 420,
+              relationDelta: 3,
+            },
+          ];
+  } else {
+    title = lang === 'en' ? `${targetName} Bilateral Diplomacy & Trade Talks` : `${targetName} İkili Diplomasi & Denge Görüşmesi`;
+    quote =
+      lang === 'en'
+        ? `"Regional power balances are shifting fast. ${targetName} seeks a clear framework with you on border security and trade corridors. Which path do you prefer?"`
+        : `"Bölgedeki güç dengeleri hızla değişiyor. ${targetName} olarak sizinle hem sınır güvenliği hem de ticaret hatları konusunda net bir çerçeve çizmek istiyoruz. Hangi yönde ilerlemek istersiniz?"`;
+    options =
+      lang === 'en'
+        ? [
+            {
+              id: 'balanced_commerce',
+              label: 'Approve Trade & Border Customs Accord',
+              desc: 'Speed up cross-border commerce to lift treasury revenue and living standards.',
+              proSummary: 'Treasury inflow, Welfare +2, Relation +7',
+              conSummary: 'Lighter customs checks (Unrest +1)',
+              budgetGainBase: 340,
+              stabilityDelta: 2,
+              relationDelta: 7,
+              unrestDelta: 1,
+              isRecommended: true,
+            },
+            {
+              id: 'intel_security_channel',
+              label: 'Open Security & Intelligence Sharing Hotline',
+              desc: 'Coordinate quietly against smuggling and cross-border militant activity.',
+              proSummary: 'Unrest -3, Legitimacy +2, Relation +5',
+              conSummary: 'Operational security budget',
+              budgetCostBase: 240,
+              unrestDelta: -3,
+              legitimacyDelta: 2,
+              relationDelta: 5,
+            },
+            {
+              id: 'tariff_protection',
+              label: 'Protect Domestic Industry & Raise Tariffs',
+              desc: 'Shield home production with customs surcharges, accepting foreign pushback.',
+              proSummary: 'Treasury inflow, Legitimacy +1',
+              conSummary: 'Relation -9',
+              budgetGainBase: 260,
+              legitimacyDelta: 1,
+              relationDelta: -9,
+            },
+          ]
+        : [
+            {
+              id: 'balanced_commerce',
+              label: 'Ticaret & Sınır Gümrük Anlaşmasını Onayla',
+              desc: 'Karşılıklı geçişleri hızlandırıp hazine ve halk refahına doğrudan katkı sağlayın.',
+              proSummary: 'Hazine geliri, Refah +2, İlişki +7',
+              conSummary: 'Gümrük denetimi hafifler (Huzursuzluk +1)',
+              budgetGainBase: 340,
+              stabilityDelta: 2,
+              relationDelta: 7,
+              unrestDelta: 1,
+              isRecommended: true,
+            },
+            {
+              id: 'intel_security_channel',
+              label: 'Güvenlik & İstihbarat Bilgi Paylaşım Hattı Kur',
+              desc: 'Sınır ötesi kaçakçılık ve silahlı gruplara karşı sessiz koordinasyon başlatın.',
+              proSummary: 'Huzursuzluk -3, Meşruiyet +2, İlişki +5',
+              conSummary: 'Operasyonel bütçe gideri',
+              budgetCostBase: 240,
+              unrestDelta: -3,
+              legitimacyDelta: 2,
+              relationDelta: 5,
+            },
+            {
+              id: 'tariff_protection',
+              label: 'Yerli Üretimi Koru & Ek Gümrük Vergisi Koy',
+              desc: 'İthalatı frenleyip yerli sanayiye alan açın, ancak karşı taraftan tepki bekleyin.',
+              proSummary: 'Hazine geliri, Meşruiyet +1',
+              conSummary: 'İlişki -9, tüketim dengesi hafif geriler',
+              budgetGainBase: 260,
+              legitimacyDelta: 1,
+              relationDelta: -9,
+            },
+          ];
+  }
+
+  state.lastLeaderDialogueDay = state.day;
+  state.pendingModals.leaderDialogue = {
+    id: `DLG_LEADER_${state.day}_${targetC.id}`,
+    kind: 'diplomatic_encounter',
+    countryId: targetC.id,
+    speakerCharId: speaker.charId,
+    speakerName: speaker.name,
+    speakerTitle: speaker.title,
+    speakerDna: speaker.dna,
+    speakerAge: speaker.age,
+    tensionScore: Math.max(10, Math.min(95, Math.round(50 - rel * 0.4))),
+    title,
+    quote,
+    options,
+  };
+
+  return news;
+}
+
+export function resolveLeaderDialogue(state: GameState, optionId: string): { ok: boolean; msg: string } {
+  const dlg = state.pendingModals.leaderDialogue;
+  if (!dlg) return { ok: false, msg: 'Aktif diplomatik görüşme yok.' };
+  const opt = dlg.options.find((o) => o.id === optionId);
+  if (!opt) return { ok: false, msg: 'Seçenek bulunamadı.' };
+
+  const lang = getUiLang();
+  const playerC = state.countries[state.playerCountryId];
+  const partnerC = state.countries[dlg.countryId];
+  if (!playerC) {
+    delete state.pendingModals.leaderDialogue;
+    return { ok: false, msg: 'Ülke bulunamadı.' };
+  }
+
+  const isDomestic = !partnerC || partnerC.id === playerC.id || dlg.kind === 'domestic_cabinet';
+
+  if (opt.budgetCostBase && opt.budgetCostBase > 0) {
+    if (!spendMoney(state, playerC.id, opt.budgetCostBase).ok) {
+      addMoney(state, playerC.id, -opt.budgetCostBase);
+    }
+  }
+  if (opt.budgetGainBase && opt.budgetGainBase > 0) {
+    addMoney(state, playerC.id, opt.budgetGainBase);
+  }
+  if (opt.stabilityDelta) {
+    playerC.stability = Math.max(0, Math.min(100, playerC.stability + opt.stabilityDelta));
+  }
+  if (opt.legitimacyDelta) {
+    playerC.legitimacy = Math.max(0, Math.min(100, playerC.legitimacy + opt.legitimacyDelta));
+  }
+  if (opt.unrestDelta) {
+    playerC.unrest = Math.max(0, Math.min(100, playerC.unrest + opt.unrestDelta));
+  }
+  if (opt.warExhaustionDelta) {
+    playerC.warExhaustion = Math.max(0, Math.min(100, (playerC.warExhaustion || 0) + opt.warExhaustionDelta));
+  }
+  if (opt.oilDelta) {
+    playerC.economy.resources.oil = Math.max(0, (playerC.economy.resources.oil || 0) + opt.oilDelta);
+    playerC.economy.fuelReserve = Math.round(playerC.economy.resources.oil);
+  }
+  if (opt.foodDelta) {
+    playerC.economy.resources.food = Math.max(0, (playerC.economy.resources.food || 0) + opt.foodDelta);
+  }
+  if (opt.moraleDelta) {
+    for (const army of Object.values(state.armies)) {
+      if (army.ownerId === playerC.id) {
+        army.morale = Math.max(10, Math.min(100, army.morale + opt.moraleDelta));
+      }
+    }
+  }
+
+  if (isDomestic) {
+    const advisor = state.characters[dlg.speakerCharId];
+    if (advisor && opt.relationDelta) {
+      advisor.opinionOfLeader = Math.max(-100, Math.min(100, (advisor.opinionOfLeader ?? 50) + opt.relationDelta));
+    }
+  } else if (partnerC && opt.relationDelta) {
+    adjustCountryPairRelation(state, playerC.id, partnerC.id, opt.relationDelta);
+    const pLeader = state.characters[playerC.leaderId];
+    const tLeader = state.characters[partnerC.leaderId];
+    if (pLeader && tLeader) {
+      adjustCharacterRelation(
+        pLeader,
+        tLeader,
+        Math.round(opt.relationDelta * 0.7),
+        lang === 'en' ? 'Diplomatic summit' : 'Diplomatik görüşme',
+        getCurrentYear(state) + 4
+      );
+    }
+  }
+
+  if (!isDomestic && partnerC && opt.grantNonAggressionDays) {
+    adjustCountryPairRelation(state, playerC.id, partnerC.id, 0);
+    const until = state.day + opt.grantNonAggressionDays;
+    playerC.relations[partnerC.id].nonAggressionUntilDay = Math.max(
+      playerC.relations[partnerC.id].nonAggressionUntilDay || 0,
+      until
+    );
+    partnerC.relations[playerC.id].nonAggressionUntilDay = Math.max(
+      partnerC.relations[playerC.id].nonAggressionUntilDay || 0,
+      until
+    );
+  }
+
+  if (!isDomestic && partnerC && opt.grantCasusBelli) {
+    adjustCountryPairRelation(state, playerC.id, partnerC.id, 0);
+    playerC.relations[partnerC.id].casusBelliUntilDay = Math.max(
+      playerC.relations[partnerC.id].casusBelliUntilDay || 0,
+      state.day + 180
+    );
+  }
+
+  let pulledBackCount = 0;
+  if (!isDomestic && opt.pullBackArmiesFromProvId !== undefined && partnerC) {
+    const borderProv = state.provinces[opt.pullBackArmiesFromProvId];
+    if (borderProv) {
+      const safeInterior =
+        borderProv.neighbors
+          .map((nid) => state.provinces[nid])
+          .filter((np) => {
+            if (!np || (np.owner !== playerC.id && np.occupiedBy !== playerC.id)) return false;
+            return !np.neighbors.some((nnId) => {
+              const nnp = state.provinces[nnId];
+              return nnp && (nnp.occupiedBy || nnp.owner) === partnerC.id;
+            });
+          })[0] ||
+        borderProv.neighbors
+          .map((nid) => state.provinces[nid])
+          .find((np) => np && (np.owner === playerC.id || np.occupiedBy === playerC.id));
+
+      for (const a of Object.values(state.armies)) {
+        if (a.ownerId !== playerC.id) continue;
+        const movingToBorder =
+          a.provinceId === borderProv.id ||
+          a.targetProvinceId === borderProv.id ||
+          a.destinationProvinceId === borderProv.id;
+        if (!movingToBorder) continue;
+        if (safeInterior) {
+          a.provinceId = safeInterior.id;
+          a.targetProvinceId = null;
+          a.destinationProvinceId = null;
+          a.routeQueue = [];
+          a.moveProgress = 0;
+          pulledBackCount++;
+        } else {
+          a.targetProvinceId = null;
+          a.destinationProvinceId = null;
+          a.routeQueue = [];
+          a.moveProgress = 0;
+        }
+      }
+    }
+  }
+
+  let warTriggered = false;
+  if (!isDomestic && opt.riskWar && partnerC && !playerC.relations[partnerC.id]?.atWar) {
+    const relAfter = playerC.relations[partnerC.id]?.score ?? 0;
+    const riskChance = relAfter <= -60 ? 0.55 : relAfter <= -30 ? 0.35 : 0.18;
+    if (Math.random() < riskChance) {
+      declareWar(state, partnerC.id, playerC.id, 'border_dispute');
+      warTriggered = true;
+    }
+  }
+
+  if (!isDomestic && partnerC) {
+    recordDiplomaticHistory(
+      state,
+      playerC.id,
+      partnerC.id,
+      dlg.kind === 'border_tension' ? 'border_dialogue' : 'leader_dialogue',
+      `${dlg.title}: ${opt.label}${warTriggered ? (lang === 'en' ? ' (WAR ERUPTED)' : ' (SAVAŞ PATLAK VERDİ)') : ''}`
+    );
+  }
+
+  const dateStr = formatGameDate(state);
+  const partnerLabel = partnerC ? getCountryLabel(partnerC, lang) : dlg.countryId;
+  const summaryNote = warTriggered
+    ? lang === 'en'
+      ? `${partnerLabel} treated the ultimatum as a casus belli and opened hostilities!`
+      : `${partnerLabel} sert ültimatomu savaş ilanı saydı ve cephe açıldı!`
+    : pulledBackCount > 0
+    ? lang === 'en'
+      ? `${opt.label} selected — ${pulledBackCount} unit(s) pulled inland.`
+      : `${opt.label} seçildi — ${pulledBackCount} birlik sınır gerisine çekildi.`
+    : lang === 'en'
+    ? `${opt.label} enacted.`
+    : `${opt.label} uygulandı.`;
+
+  state.news = [
+    {
+      id: `n_dlg_${state.day}_${dlg.countryId}`,
+      day: state.day,
+      dateStr,
+      category: (warTriggered ? 'war' : isDomestic ? 'politics' : 'diplomacy') as NewsItem['category'],
+      isHeadline: true,
+      title: `${dlg.title}`,
+      body:
+        lang === 'en'
+          ? `Decision with ${dlg.speakerName}: "${opt.label}". ${summaryNote}`
+          : `${dlg.speakerName} ile görüşmede "${opt.label}" kararı alındı. ${summaryNote}`,
+      countryId: dlg.countryId,
+    },
+    ...state.news,
+  ].slice(0, 60);
+
+  delete state.pendingModals.leaderDialogue;
+  return { ok: true, msg: summaryNote };
+}

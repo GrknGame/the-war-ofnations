@@ -25,30 +25,6 @@ export const BUILDING_CATEGORY_LABELS: Record<Language, Record<BuildingCategory 
     science: 'Science & Tech',
     intel_security: 'Intel & Security',
   },
-  fr: {
-    all: 'Tout',
-    social: 'Social & Civique',
-    food: 'Alimentation',
-    mining_energy: 'Mines & Énergie',
-    industry: 'Industrie',
-    military: 'Militaire',
-    infrastructure: 'Infrastructure',
-    finance: 'Finance & Commerce',
-    science: 'Science & Tech',
-    intel_security: 'Renseignement',
-  },
-  ja: {
-    all: 'すべて',
-    social: '社会・福祉',
-    food: '食料・農業',
-    mining_energy: '鉱業・エネルギー',
-    industry: '工業',
-    military: '軍事',
-    infrastructure: 'インフラ・交通',
-    finance: '金融・貿易',
-    science: '科学技術',
-    intel_security: '諜報・治安',
-  },
 };
 
 export const GLOSSARY_ITEMS: Record<Language, Array<{ term: string; desc: string }>> = {
@@ -67,21 +43,5 @@ export const GLOSSARY_ITEMS: Record<Language, Array<{ term: string; desc: string
     { term: 'Construction Queue', desc: 'Buildings take real campaign days based on size class. Sieges pause work; occupation cancels it.' },
     { term: 'False Spring Effect', desc: 'High media control masks discontent until food hits zero or inflation crosses 150%.' },
     { term: 'Water Wars (Dam Control)', desc: 'Upstream provinces on Euphrates-Tigris, Nile, or Danube can cut downstream flow.' },
-  ],
-  fr: [
-    { term: 'Légitimité', desc: 'Sous 32, crise majeure ; sous 20, chute du régime ou coup d’État.' },
-    { term: 'Banque Centrale & Obligations', desc: 'Financez les déficits par obligations ou ventes d’or. Le défaut réduit la note à D.' },
-    { term: 'Brouillard de Guerre', desc: 'Les données étrangères restent floues sans budget de renseignement ou opération d’espionnage.' },
-    { term: 'File de Construction', desc: 'Les bâtiments prennent plusieurs jours selon leur taille. Les sièges mettent le chantier en pause.' },
-    { term: 'Effet Faux Printemps', desc: 'La censure masque le mécontentement jusqu’à la pénurie alimentaire ou 150% d’inflation.' },
-    { term: 'Guerres de l’Eau', desc: 'Le contrôle des barrages en amont permet de couper le débit vers les voisins.' },
-  ],
-  ja: [
-    { term: '正統性 (Legitimacy)', desc: '32未満で国家危機、20未満で政権崩壊やクーデターが発生します。' },
-    { term: '中央銀行と国債', desc: '財政赤字は国債発行や金準備売却で補填できます。デフォルトすると信用格付けがDに低下します。' },
-    { term: '戦場の霧 (Fog of War)', desc: '他国の正確な軍事・経済情報は諜報予算や偵察工作なしでは隠蔽されます。' },
-    { term: '建設キュー', desc: '施設は規模に応じた日数がかかります。包囲中は停止し、占領で中止されます。' },
-    { term: '偽りの春効果', desc: '高いメディア統制は不満を隠しますが、食料枯渇や150%超のインフレで崩壊します。' },
-    { term: '水資源戦争', desc: '上流州のダムを制御して下流国への水供給を制限できます。' },
   ],
 };

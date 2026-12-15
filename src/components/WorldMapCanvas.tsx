@@ -783,6 +783,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
 
   const [hoveredProv, setHoveredProv] = useState<Province | null>(null);
   const hoveredProvRef = useRef<Province | null>(null);
@@ -1546,16 +1547,28 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
 
     const capitalProvIds: number[] = [];
+    const capitalProvIdByCountry: Record<string, number> = {};
+    const ownerStats: Record<
+      string,
+      { sumX: number; sumY: number; count: number; minX: number; maxX: number; minY: number; maxY: number }
+    > = {};
     const airbaseProvIds: number[] = [];
     const damProvIds: number[] = [];
     const siegeProvIds: number[] = [];
     const damagedOrFloodedProvIds: number[] = [];
     const modifiedCores = new Set<string>();
     const changedOwnerIds = new Set<string>();
-    let ownershipHashParts: string[] = [];
+    const ownershipHashParts: string[] = [];
 
     for (const p of Object.values(state.provinces)) {
-      if (p.isCapital) capitalProvIds.push(p.id);
+      if (p.isCapital) {
+        capitalProvIds.push(p.id);
+        if (!p.occupiedBy || !capitalProvIdByCountry[p.owner]) {
+          capitalProvIdByCountry[p.owner] = p.id;
+        }
+      } else if (!capitalProvIdByCountry[p.owner]) {
+        capitalProvIdByCountry[p.owner] = p.id;
+      }
       if ((p.buildings?.airbase || 0) > 0) airbaseProvIds.push(p.id);
       if (p.riverRole || (p.buildings?.dam || 0) > 0) damProvIds.push(p.id);
       if (p.occupationProgress && p.occupationProgress > 0) siegeProvIds.push(p.id);
@@ -1568,8 +1581,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
       } else if (!vectorCache.countryGeo[p.owner]) {
         changedOwnerIds.add(p.owner);
         ownershipHashParts.push(`${p.id}:${p.owner}`);
-      } else if (p.occupiedBy && p.occupiedBy !== p.owner) {
-        ownershipHashParts.push(`${p.id}~${p.occupiedBy}`);
       }
       const pGeo = vectorCache.provGeo[p.id];
       const [bx1, by1, bx2, by2] = pGeo ? pGeo.bbox : [p.cx - 3, p.cy - 3, p.cx + 3, p.cy + 3];
@@ -1653,9 +1664,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
         }
       }
 
-      // Spatial polygon-probe border extraction: detects 100% of live split/annexation boundaries regardless of map vertex rounding
+      // Fast spatial-grid border extraction: O(1) candidate lookup per edge prevents 1914/1920/1939 colonial stalls
       for (const pEntry of affectedProvs) {
-        const ownerPeers = provsByChangedOwner[pEntry.owner] || [];
         const isModifiedProv = modifiedCores.has(pEntry.core) || changedOwnerIds.has(pEntry.owner);
         if (!isModifiedProv) continue;
 
@@ -1683,13 +1693,22 @@ export const WorldMapCanvas: React.FC<Props> = ({
               if (pointInRings(qx, qy, pEntry.rings)) continue;
             }
 
+            const nearbyIds = vectorCache.getVisibleProvIds(qx - 0.55, qx + 0.55, qy - 0.55, qy + 0.55);
             let sameOwnerNeighbor = false;
-            for (const peer of ownerPeers) {
-              if (peer.id === pEntry.id) continue;
-              const [bx1, by1, bx2, by2] = peer.bbox;
+            let adjOwner: string | null = null;
+            for (const candId of nearbyIds) {
+              if (candId === pEntry.id) continue;
+              const candProv = state.provinces[candId];
+              const candGeo = vectorCache.provGeo[candId];
+              if (!candProv || !candGeo) continue;
+              const [bx1, by1, bx2, by2] = candGeo.bbox;
               if (qx < bx1 || qx > bx2 || qy < by1 || qy > by2) continue;
-              if (pointInRings(qx, qy, peer.rings)) {
+              if (!pointInRings(qx, qy, candGeo.rings)) continue;
+              if (candProv.owner === pEntry.owner) {
                 sameOwnerNeighbor = true;
+                break;
+              } else {
+                adjOwner = candProv.owner;
                 break;
               }
             }
@@ -1699,18 +1718,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
             if (ownerBorderPathById[pEntry.owner]) {
               ownerBorderPathById[pEntry.owner].moveTo(a[0], a[1]);
               ownerBorderPathById[pEntry.owner].lineTo(b[0], b[1]);
-            }
-
-            // Check if adjacent side belongs to another country inside an affected/split region
-            let adjOwner: string | null = null;
-            for (const other of affectedProvs) {
-              if (other.owner === pEntry.owner) continue;
-              const [bx1, by1, bx2, by2] = other.bbox;
-              if (qx < bx1 || qx > bx2 || qy < by1 || qy > by2) continue;
-              if (pointInRings(qx, qy, other.rings)) {
-                adjOwner = other.owner;
-                break;
-              }
             }
 
             if (adjOwner !== null || pEntry.owner !== pEntry.core) {
@@ -1782,6 +1789,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       playerEnemySet,
       warSet,
       capitalProvIds,
+      capitalProvIdByCountry,
       airbaseProvIds,
       damProvIds,
       siegeProvIds,
@@ -2050,6 +2058,51 @@ export const WorldMapCanvas: React.FC<Props> = ({
     }
 
     const px = (cssPx: number) => (cssPx * dpr) / scale;
+    const drawPixelText = (
+      text: string,
+      wx: number,
+      wy: number,
+      fontSpec: string,
+      worldFontSize: number,
+      fillStyle: string,
+      opts?: {
+        align?: CanvasTextAlign;
+        baseline?: CanvasTextBaseline;
+        shadowStyle?: string;
+        shadowDxWorld?: number;
+        shadowDyWorld?: number;
+        angleDeg?: number;
+      }
+    ) => {
+      const sx = (wx - camX) * scale + cw / 2;
+      const sy = (wy - camY) * scale + ch / 2;
+      const pixelFont = Math.max(5.5, worldFontSize * scale);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.translate(sx, sy);
+      if (opts?.angleDeg) ctx.rotate((opts.angleDeg * Math.PI) / 180);
+      ctx.font = fontSpec.replace('__SIZE__', pixelFont.toFixed(2));
+      ctx.textAlign = opts?.align ?? 'center';
+      ctx.textBaseline = opts?.baseline ?? 'middle';
+      if (opts?.shadowStyle) {
+        ctx.fillStyle = opts.shadowStyle;
+        const sdx = (opts.shadowDxWorld ?? 0) * scale;
+        const sdy = (opts.shadowDyWorld ?? 0) * scale;
+        ctx.fillText(text, sdx, sdy);
+      }
+      ctx.fillStyle = fillStyle;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+    const measureWorldText = (text: string, fontSpec: string, worldFontSize: number) => {
+      const pixelFont = Math.max(5.5, worldFontSize * scale);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.font = fontSpec.replace('__SIZE__', pixelFont.toFixed(2));
+      const wPx = ctx.measureText(text).width;
+      ctx.restore();
+      return wPx / scale;
+    };
     const provBorderWidth = px(0.38);
     const coastBorderWidth = px(0.55);
     const hov = hoveredProvRef.current;
@@ -2167,19 +2220,29 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.fillStyle = summary.dominantFillByCore[cGeo.iso3] || '#475569';
         ctx.fill(cGeo.path);
 
-        // Draw permanently annexed or currently occupied provinces cleanly
+        // Draw permanently annexed or currently occupied provinces cleanly (viewport-culled!)
         const occ = summary.occupiedByCore[cGeo.iso3];
         if (occ && occ.length > 0) {
-          ctx.save();
-          ctx.clip(cGeo.path);
+          let didClip = false;
           for (const p of occ) {
             const pGeo = vc.provGeo[p.id];
             if (!pGeo) continue;
+            const [px1, py1, px2, py2] = pGeo.bbox;
+            if (px2 < vMinX || px1 > vMaxX || py2 < vMinY || py1 > vMaxY) continue;
+            if (!didClip) {
+              ctx.save();
+              ctx.clip(cGeo.path);
+              didClip = true;
+            }
             ctx.fillStyle = provFill(p);
             ctx.fill(pGeo.path);
-            drawOccupiedVisual(p, pGeo.path);
+            if (!isInteracting) {
+              drawOccupiedVisual(p, pGeo.path);
+            }
           }
-          ctx.restore();
+          if (didClip) {
+            ctx.restore();
+          }
         }
       }
 
@@ -2216,13 +2279,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (isWaterMode && zoom >= 2.4) {
           if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
             const rFont = Math.max(1.7 * curFontScale, Math.min(3.8 * curFontScale, (5.2 * curFontScale) / scale));
-            ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.75)';
-            ctx.fillText(rv.nameTR, rv.midX + 0.2 / scale, rv.midY - 0.8 / scale);
-            ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
-            ctx.fillText(rv.nameTR, rv.midX, rv.midY - 1.0 / scale);
+            drawPixelText(
+              rv.nameTR,
+              rv.midX,
+              rv.midY - 1.0 / scale,
+              'italic 600 __SIZE__px "Plus Jakarta Sans", sans-serif',
+              rFont,
+              'rgba(186, 230, 253, 0.85)',
+              {
+                baseline: 'bottom',
+                shadowStyle: 'rgba(2, 6, 23, 0.75)',
+                shadowDxWorld: 0.2 / scale,
+                shadowDyWorld: 0.2 / scale,
+              }
+            );
           }
         }
       }
@@ -2391,7 +2461,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.fillStyle = provFill(p);
           ctx.fill(pGeo.path);
 
-          drawOccupiedVisual(p, pGeo.path);
+          if (!isInteracting) {
+            drawOccupiedVisual(p, pGeo.path);
+          }
 
           if (hov?.id === p.id) {
             ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
@@ -2448,13 +2520,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (isWaterClose || zoom >= 9.0) {
           if (rv.midX >= vMinX && rv.midX <= vMaxX && rv.midY >= vMinY && rv.midY <= vMaxY) {
             const rFont = Math.max(1.5 * curFontScale, Math.min(3.5 * curFontScale, (5.0 * curFontScale) / scale));
-            ctx.font = `italic 600 ${rFont}px "Plus Jakarta Sans", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
-            ctx.fillText(rv.nameTR, rv.midX + 0.2 / scale, rv.midY - 0.8 / scale);
-            ctx.fillStyle = isWaterClose ? 'rgba(186, 230, 253, 0.92)' : 'rgba(148, 163, 184, 0.82)';
-            ctx.fillText(rv.nameTR, rv.midX, rv.midY - 1.0 / scale);
+            drawPixelText(
+              rv.nameTR,
+              rv.midX,
+              rv.midY - 1.0 / scale,
+              'italic 600 __SIZE__px "Plus Jakarta Sans", sans-serif',
+              rFont,
+              isWaterClose ? 'rgba(186, 230, 253, 0.92)' : 'rgba(148, 163, 184, 0.82)',
+              {
+                baseline: 'bottom',
+                shadowStyle: 'rgba(2, 6, 23, 0.78)',
+                shadowDxWorld: 0.2 / scale,
+                shadowDyWorld: 0.2 / scale,
+              }
+            );
           }
         }
       }
@@ -2494,13 +2573,19 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.stroke(activePath);
         if (isWaterClose || zoom >= 9.0) {
           const lFont = Math.max(1.7 * curFontScale, Math.min(3.8 * curFontScale, (5.4 * curFontScale) / scale));
-          ctx.font = `italic 600 ${lFont}px "Plus Jakarta Sans", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
-          ctx.fillText(lk.nameTR, lk.cx + 0.2 / scale, lk.cy + 0.2 / scale);
-          ctx.fillStyle = isWaterClose ? 'rgba(224, 242, 254, 0.92)' : 'rgba(203, 213, 225, 0.85)';
-          ctx.fillText(lk.nameTR, lk.cx, lk.cy);
+          drawPixelText(
+            lk.nameTR,
+            lk.cx,
+            lk.cy,
+            'italic 600 __SIZE__px "Plus Jakarta Sans", sans-serif',
+            lFont,
+            isWaterClose ? 'rgba(224, 242, 254, 0.92)' : 'rgba(203, 213, 225, 0.85)',
+            {
+              shadowStyle: 'rgba(2, 6, 23, 0.82)',
+              shadowDxWorld: 0.2 / scale,
+              shadowDyWorld: 0.2 / scale,
+            }
+          );
         }
       }
       ctx.restore();
@@ -2744,13 +2829,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
           if (zoom >= 2.2) {
             const label = info.count > 1 ? `${info.name} (${info.count})` : info.name;
             const fSz = Math.max(2.0, Math.min(4.2, 6.2 / scale));
-            ctx.font = `700 ${fSz}px "Plus Jakarta Sans", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
-            ctx.fillText(label, p.cx + 0.3 / scale, p.cy - r - 1 / scale);
-            ctx.fillStyle = '#fda4af';
-            ctx.fillText(label, p.cx, p.cy - r - 1.2 / scale);
+            drawPixelText(
+              label,
+              p.cx,
+              p.cy - r - 1.2 / scale,
+              '700 __SIZE__px "Plus Jakarta Sans", sans-serif',
+              fSz,
+              '#fda4af',
+              {
+                baseline: 'bottom',
+                shadowStyle: 'rgba(2, 6, 23, 0.85)',
+                shadowDxWorld: 0.3 / scale,
+                shadowDyWorld: 0.2 / scale,
+              }
+            );
           }
         }
         ctx.restore();
@@ -2760,9 +2852,10 @@ export const WorldMapCanvas: React.FC<Props> = ({
     // 1e. Active Bilateral Agreements Map Arcs (toggled from AgreementsPanel)
     if (curShowAgreements && curState.agreements && curState.agreements.length > 0) {
       const pCountry = curState.countries[curState.playerCountryId];
-      const allProvs = Object.values(curState.provinces);
-      const findCap = (cid: string) =>
-        allProvs.find((pr) => pr.owner === cid && pr.isCapital) || allProvs.find((pr) => pr.owner === cid);
+      const findCap = (cid: string) => {
+        const capId = summary.capitalProvIdByCountry[cid];
+        return capId !== undefined ? curState.provinces[capId] : undefined;
+      };
       const pCap = pCountry ? findCap(pCountry.id) : undefined;
       if (pCountry && pCap) {
         ctx.save();
@@ -2805,9 +2898,10 @@ export const WorldMapCanvas: React.FC<Props> = ({
     // 1f. Highlighted Country Relations Overlay ("Haritada Göster" inside Ülke Bilgileri)
     if (curHighlightedRelCountryId && curState.countries[curHighlightedRelCountryId]) {
       const relSummary = computeCountryRelationsSummary(curState, curHighlightedRelCountryId);
-      const allProvs = Object.values(curState.provinces);
-      const findCap = (cid: string) =>
-        allProvs.find((pr) => pr.owner === cid && pr.isCapital) || allProvs.find((pr) => pr.owner === cid);
+      const findCap = (cid: string) => {
+        const capId = summary.capitalProvIdByCountry[cid];
+        return capId !== undefined ? curState.provinces[capId] : undefined;
+      };
       const originCap = findCap(curHighlightedRelCountryId);
       if (originCap && relSummary.mapArcs.length > 0) {
         const arcColor: Record<string, string> = {
@@ -2851,9 +2945,10 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
     // 1g. Active Natural Disaster Rings & In-Transit Humanitarian Aid Shipments
     if ((curState.activeDisasters && curState.activeDisasters.length > 0) || (curState.aidShipments && curState.aidShipments.length > 0)) {
-      const allProvsForAid = Object.values(curState.provinces);
-      const findCapAid = (cid: string) =>
-        allProvsForAid.find((pr) => pr.owner === cid && pr.isCapital) || allProvsForAid.find((pr) => pr.owner === cid);
+      const findCapAid = (cid: string) => {
+        const capId = summary.capitalProvIdByCountry[cid];
+        return capId !== undefined ? curState.provinces[capId] : undefined;
+      };
 
       if (curState.activeDisasters) {
         const pulse = 0.6 + 0.4 * Math.sin(wavePhase * 1.3);
@@ -2868,12 +2963,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.arc(dp.cx, dp.cy, ringR, 0, Math.PI * 2);
           ctx.stroke();
           if (zoom >= 2.0) {
-            ctx.fillStyle = 'rgba(124, 45, 18, 0.9)';
-            ctx.font = `700 ${Math.max(2.0, Math.min(4.2, 6.2 / scale))}px "Plus Jakarta Sans", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillStyle = '#fdba74';
-            ctx.fillText(`⚠ ${dis.nameTR}`, dp.cx, dp.cy - ringR - 1.2 / scale);
+            drawPixelText(
+              `⚠ ${dis.nameTR}`,
+              dp.cx,
+              dp.cy - ringR - 1.2 / scale,
+              '700 __SIZE__px "Plus Jakarta Sans", sans-serif',
+              Math.max(2.0, Math.min(4.2, 6.2 / scale)),
+              '#fdba74',
+              { baseline: 'bottom' }
+            );
           }
         }
         ctx.restore();
@@ -2969,16 +3067,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const targetCssPx = Math.max(LABEL_COUNTRY_PX_MIN * 0.85, Math.min(LABEL_COUNTRY_PX_MAX, zoomCssCountry * spanBoost));
         const baseSize = px(targetCssPx);
         const maxWidthAllowed = Math.max(effLabelW * 0.86, effLabelR * 2.6);
-        ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
-        const measured = ctx.measureText(rawLabel).width;
+        const cFontSpec = '600 __SIZE__px "Plus Jakarta Sans", sans-serif';
+        const measured = measureWorldText(rawLabel, cFontSpec, baseSize);
         const fontSize =
           measured > maxWidthAllowed && measured > 0
             ? Math.max(px(LABEL_COUNTRY_PX_MIN * 0.72), baseSize * (maxWidthAllowed / measured))
             : baseSize;
         if ((fontSize * scale) / dpr < 7.2 && !edActive) continue;
 
-        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-        const textW = ctx.measureText(rawLabel).width;
+        const textW = measureWorldText(rawLabel, cFontSpec, fontSize);
 
         if (edActive && edFilter !== 'provinces') {
           const isEdSel = edSelected?.kind === 'country' && edSelected.id === cGeo.iso3;
@@ -3008,13 +3105,21 @@ export const WorldMapCanvas: React.FC<Props> = ({
           nextEditBoxes.push({ kind: 'country', id: cGeo.iso3, x: lx, y: ly, hw: boxW / 2, hh: boxH / 2 });
         }
 
-        ctx.fillStyle = `rgba(15, 23, 42, ${countryAlpha * 0.88})`;
-        ctx.fillText(rawLabel, lx + px(0.5), ly + px(0.5));
-        ctx.fillStyle =
+        drawPixelText(
+          rawLabel,
+          lx,
+          ly,
+          cFontSpec,
+          fontSize,
           edActive && edSelected?.kind === 'country' && edSelected.id === cGeo.iso3
             ? '#fde047'
-            : `rgba(248, 250, 252, ${countryAlpha})`;
-        ctx.fillText(rawLabel, lx, ly);
+            : `rgba(248, 250, 252, ${countryAlpha})`,
+          {
+            shadowStyle: `rgba(15, 23, 42, ${countryAlpha * 0.88})`,
+            shadowDxWorld: px(0.5),
+            shadowDyWorld: px(0.5),
+          }
+        );
       }
 
       // Dynamic proportional labels for newly carved countries (CIV_ / PUP_ / VS_ split states)
@@ -3025,27 +3130,32 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const dynCssPx = Math.max(LABEL_COUNTRY_PX_MIN * 0.85, Math.min(LABEL_COUNTRY_PX_MAX * 0.85, zoomCssCountry * 0.88));
         const baseSize = px(dynCssPx);
         const maxWidthAllowed = Math.max(4, Math.min(dyn.labelW * 0.82, dyn.labelR * 2.45));
-        ctx.font = `600 ${baseSize}px "Plus Jakarta Sans", sans-serif`;
-        const measured = ctx.measureText(dyn.label).width;
+        const dFontSpec = '600 __SIZE__px "Plus Jakarta Sans", sans-serif';
+        const measured = measureWorldText(dyn.label, dFontSpec, baseSize);
         const fontSize =
           measured > maxWidthAllowed && measured > 0
             ? Math.max(px(LABEL_COUNTRY_PX_MIN * 0.7), baseSize * (maxWidthAllowed / measured))
             : baseSize;
         if ((fontSize * scale) / dpr < 7.0) continue;
 
-        ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = `rgba(15, 23, 42, ${countryAlpha * 0.9})`;
-        ctx.fillText(dyn.label, dyn.x + px(0.45), dyn.y + px(0.45));
-        ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(1, countryAlpha + 0.08)})`;
-        ctx.fillText(dyn.label, dyn.x, dyn.y);
+        drawPixelText(
+          dyn.label,
+          dyn.x,
+          dyn.y,
+          dFontSpec,
+          fontSize,
+          `rgba(254, 240, 138, ${Math.min(1, countryAlpha + 0.08)})`,
+          {
+            shadowStyle: `rgba(15, 23, 42, ${countryAlpha * 0.9})`,
+            shadowDxWorld: px(0.45),
+            shadowDyWorld: px(0.45),
+          }
+        );
       }
     }
 
     // 2b. Geographic Cartographic Labels (Oceans, Seas, Straits, Mountain Ranges, Islands - italic water labels)
     if (!edActive) {
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       for (const gl of WORLD_GEO_LABELS) {
         if (zoom < gl.minZoom || (gl.maxZoom && zoom > gl.maxZoom)) continue;
         if (gl.x < vMinX - 25 || gl.x > vMaxX + 25 || gl.y < vMinY - 25 || gl.y > vMaxY + 25) continue;
@@ -3060,17 +3170,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const fSize = px(
           Math.max(8.5, Math.min(16, baseGeoCss * Math.pow(Math.max(0.8, zoom), -0.18))) * curFontScale
         );
-
-        ctx.save();
-        ctx.translate(gl.x, gl.y);
-        if (gl.angleDeg) ctx.rotate((gl.angleDeg * Math.PI) / 180);
-        ctx.font =
+        const gFontSpec =
           gl.kind === 'ocean'
-            ? `italic 600 ${fSize}px "Plus Jakarta Sans", sans-serif`
+            ? 'italic 600 __SIZE__px "Plus Jakarta Sans", sans-serif'
             : gl.kind === 'sea' || gl.kind === 'strait'
-            ? `italic 500 ${fSize}px "Plus Jakarta Sans", sans-serif`
-            : `600 ${fSize}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle =
+            ? 'italic 500 __SIZE__px "Plus Jakarta Sans", sans-serif'
+            : '600 __SIZE__px "Plus Jakarta Sans", sans-serif';
+        const gColor =
           gl.kind === 'ocean'
             ? 'rgba(148, 184, 224, 0.34)'
             : gl.kind === 'sea'
@@ -3080,17 +3186,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
             : gl.kind === 'mountain'
             ? 'rgba(214, 204, 188, 0.54)'
             : 'rgba(226, 232, 240, 0.54)';
-        ctx.fillText(gl.nameTR, 0, 0);
-        ctx.restore();
+        drawPixelText(gl.nameTR, gl.x, gl.y, gFontSpec, fSize, gColor, { angleDeg: gl.angleDeg });
       }
-      ctx.restore();
     }
 
     if (edActive && edFilter !== 'countries' && zoom >= 2.6) {
       // Show all visible province labels in viewport for drag-and-drop editing
       let renderedCount = 0;
       const tagFont = px(11 * curFontScale);
-      ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
+      const edTagFontSpec = '700 __SIZE__px "Plus Jakarta Sans", sans-serif';
       for (const p of Object.values(curState.provinces)) {
         const ov = edProvOv?.[p.id];
         const lx = ov ? ov.x : p.labelX ?? p.cx;
@@ -3101,7 +3205,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const isEdSel = edSelected?.kind === 'province' && edSelected.id === p.id;
         const hasCustom = Boolean(ov || (p.labelX !== undefined && Math.hypot(lx - p.cx, ly - p.cy) > 0.5));
         const label = `${p.isCapital ? '★ ' : ''}${formatProvinceDisplayName(p.name)}`;
-        const textW = ctx.measureText(label).width;
+        const textW = measureWorldText(label, edTagFontSpec, tagFont);
         const padX = tagFont * 0.45;
         const boxW = textW + padX * 2;
         const boxH = tagFont * 1.5;
@@ -3126,8 +3230,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = isEdSel ? '#fde047' : hasCustom ? '#7dd3fc' : '#f1f5f9';
-        ctx.fillText(label, lx, ly);
+        drawPixelText(
+          label,
+          lx,
+          ly,
+          edTagFontSpec,
+          tagFont,
+          isEdSel ? '#fde047' : hasCustom ? '#7dd3fc' : '#f1f5f9'
+        );
 
         nextEditBoxes.push({ kind: 'province', id: p.id, x: lx, y: ly, hw: boxW / 2, hh: boxH / 2 });
       }
@@ -3144,7 +3254,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
             )
           ) * curFontScale;
         const intFont = px(provCssPx);
-        ctx.font = `600 ${intFont}px "Plus Jakarta Sans", sans-serif`;
+        const intFontSpec = '600 __SIZE__px "Plus Jakarta Sans", sans-serif';
         for (const pid of visProvIds) {
           const p = curState.provinces[pid];
           if (!p || p.id === selId || p.id === hov?.id) continue;
@@ -3155,15 +3265,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
           const [px1, , px2] = pGeo.bbox;
           const boxWidth = px2 - px1;
           const displayName = formatProvinceDisplayName(p.name);
-          const tw = ctx.measureText(displayName).width;
+          const tw = measureWorldText(displayName, intFontSpec, intFont);
           if (tw > boxWidth * 1.1 && zoom < 24) continue;
           if (interiorRendered++ > 140) break;
           const tx = edProvOv?.[p.id]?.x ?? p.labelX ?? p.cx;
           const ty = (edProvOv?.[p.id]?.y ?? p.labelY ?? p.cy) + (p.isCapital ? intFont * 1.35 : 0);
-          ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
-          ctx.fillText(displayName, tx + px(0.4), ty + px(0.4));
-          ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
-          ctx.fillText(displayName, tx, ty);
+          drawPixelText(displayName, tx, ty, intFontSpec, intFont, 'rgba(241, 245, 249, 0.92)', {
+            shadowStyle: 'rgba(2, 6, 23, 0.8)',
+            shadowDxWorld: px(0.4),
+            shadowDyWorld: px(0.4),
+          });
         }
       }
 
@@ -3178,9 +3289,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
       for (const { prov, isSelected } of taggedProvs) {
         const tagCssPx = Math.max(LABEL_PROVINCE_PX_MIN + 1, Math.min(LABEL_PROVINCE_PX_MAX, 12.5)) * curFontScale;
         const tagFont = px(tagCssPx);
-        ctx.font = `700 ${tagFont}px "Plus Jakarta Sans", sans-serif`;
+        const tagFontSpec = '700 __SIZE__px "Plus Jakarta Sans", sans-serif';
         const label = `${prov.isCapital ? '★ ' : ''}${formatProvinceDisplayName(prov.name)}`;
-        const textW = ctx.measureText(label).width;
+        const textW = measureWorldText(label, tagFontSpec, tagFont);
         const padX = tagFont * 0.55;
         const boxW = textW + padX * 2;
         const boxH = tagFont * 1.65;
@@ -3199,8 +3310,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = isSelected ? '#fde047' : '#f8fafc';
-        ctx.fillText(label, tx, ty);
+        drawPixelText(label, tx, ty, tagFontSpec, tagFont, isSelected ? '#fde047' : '#f8fafc');
       }
     }
     visibleLabelBoxesRef.current = nextEditBoxes;
@@ -3241,13 +3351,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
           const capLabel = ownerCountry?.capital || formatProvinceDisplayName(p.name);
           const capCss = Math.max(8.5, Math.min(12.5, 10.5 * Math.pow(Math.max(1, zoom / 2), -0.18))) * curFontScale;
           const capFont = px(capCss);
-          ctx.font = `700 ${capFont}px "Plus Jakarta Sans", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
-          ctx.fillText(capLabel, pxPos + px(0.4), pyPos + outerR * 1.35 + px(0.4));
-          ctx.fillStyle = isPlayerCap ? '#fde047' : '#e2e8f0';
-          ctx.fillText(capLabel, pxPos, pyPos + outerR * 1.35);
+          drawPixelText(
+            capLabel,
+            pxPos,
+            pyPos + outerR * 1.35,
+            '700 __SIZE__px "Plus Jakarta Sans", sans-serif',
+            capFont,
+            isPlayerCap ? '#fde047' : '#e2e8f0',
+            {
+              baseline: 'top',
+              shadowStyle: 'rgba(2, 6, 23, 0.9)',
+              shadowDxWorld: px(0.4),
+              shadowDyWorld: px(0.4),
+            }
+          );
         }
         ctx.restore();
       }
@@ -3292,13 +3409,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
           if (zoom >= 2.2) {
             const damLabel = getProvinceDamName(p);
             const dFont = Math.max(2.1 * curFontScale, Math.min(4.8 * curFontScale, (7.2 * curFontScale) / scale));
-            ctx.font = `600 ${dFont}px "Plus Jakarta Sans", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
-            ctx.fillText(damLabel, dx + 0.3 / scale, dy + r + 1.5 / scale);
-            ctx.fillStyle = isCutoff ? '#fca5a5' : '#bae6fd';
-            ctx.fillText(damLabel, dx, dy + r + 1.2 / scale);
+            drawPixelText(
+              damLabel,
+              dx,
+              dy + r + 1.2 / scale,
+              '600 __SIZE__px "Plus Jakarta Sans", sans-serif',
+              dFont,
+              isCutoff ? '#fca5a5' : '#bae6fd',
+              {
+                baseline: 'top',
+                shadowStyle: 'rgba(2, 6, 23, 0.88)',
+                shadowDxWorld: 0.3 / scale,
+                shadowDyWorld: 0.3 / scale,
+              }
+            );
           }
           ctx.restore();
         }
@@ -3390,11 +3514,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.roundRect(tx, ty, tagW, tagH, 1.8 / scale);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = `700 ${5.6 / scale}px "JetBrains Mono", monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`🏗 %${pct}`, p.cx, ty + tagH / 2);
+        drawPixelText(
+          `🏗 %${pct}`,
+          p.cx,
+          ty + tagH / 2,
+          '700 __SIZE__px "JetBrains Mono", monospace',
+          5.6 / scale,
+          '#fbbf24'
+        );
       }
       ctx.restore();
     }
@@ -3453,7 +3580,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
     };
 
     const unitAlphaById = new Map<string, number>();
+    const allArmiesByProv = new Map<number, ArmyUnit[]>();
     const armiesByProv = new Map<number, ArmyUnit[]>();
+    for (const a of Object.values(curState.armies)) {
+      if (!allArmiesByProv.has(a.provinceId)) allArmiesByProv.set(a.provinceId, []);
+      allArmiesByProv.get(a.provinceId)!.push(a);
+    }
     if (curArmyDisplayMode !== 'off') {
       for (const a of Object.values(curState.armies)) {
         const visAlpha = getUnitFadeAlpha(a);
@@ -3502,11 +3634,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
               const etaDays = Math.max(1, (a.moveDaysRemaining || 2) + (a.routeQueue?.length || 0) * 3);
               const midX = (ptFrom.x + ptTo.x) / 2;
               const midY = (ptFrom.y + ptTo.y) / 2 - 4 / scale;
-              ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
-              ctx.font = `bold ${6.2 / scale}px "JetBrains Mono", monospace`;
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(`ETA ${etaDays}g`, midX, midY);
+              drawPixelText(
+                `ETA ${etaDays}g`,
+                midX,
+                midY,
+                'bold __SIZE__px "JetBrains Mono", monospace',
+                6.2 / scale,
+                'rgba(2, 6, 23, 0.88)'
+              );
             }
             ctx.restore();
           }
@@ -3621,11 +3756,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
 
       if (!compact) {
-        ctx.fillStyle = fogVis.isQuestionMarker ? '#fbbf24' : '#ffffff';
-        ctx.font = `bold ${((visibility === 'estimate' ? 6.8 : 8.0) * fontMult) / scale}px "JetBrains Mono", monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(manpowerText, bx + iconW + (bw - iconW) / 2, cy);
+        drawPixelText(
+          manpowerText,
+          bx + iconW + (bw - iconW) / 2,
+          cy,
+          'bold __SIZE__px "JetBrains Mono", monospace',
+          ((visibility === 'estimate' ? 6.8 : 8.0) * fontMult) / scale,
+          fogVis.isQuestionMarker ? '#fbbf24' : '#ffffff'
+        );
       }
 
       if (isPlayerUnit) {
@@ -3640,8 +3778,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
         });
         if (isSelected) {
           const btnLabel = inspectorOpen ? 'Detayları Gizle' : 'Detayları Göster';
-          ctx.font = `600 ${(7.4 * fontMult) / scale}px "Plus Jakarta Sans", system-ui, sans-serif`;
-          const textW = ctx.measureText(btnLabel).width;
+          const btnFontSpec = '600 __SIZE__px "Plus Jakarta Sans", system-ui, sans-serif';
+          const btnWorldFont = (7.4 * fontMult) / scale;
+          const textW = measureWorldText(btnLabel, btnFontSpec, btnWorldFont);
           const btnW = Math.max((54 * badgeScaleMult) / scale, textW + (9 * badgeScaleMult) / scale);
           const btnH = bh;
           const btnX = bx + bw + (3 * badgeScaleMult) / scale;
@@ -3655,10 +3794,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
           ctx.fill();
           ctx.stroke();
 
-          ctx.fillStyle = inspectorOpen ? '#0f172a' : '#fde68a';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(btnLabel, btnX + btnW / 2, btnY + btnH / 2 + 0.3 / scale);
+          drawPixelText(
+            btnLabel,
+            btnX + btnW / 2,
+            btnY + btnH / 2 + 0.3 / scale,
+            btnFontSpec,
+            btnWorldFont,
+            inspectorOpen ? '#0f172a' : '#fde68a'
+          );
 
           nextDetailBoxes.push({
             provId: pid,
@@ -3782,11 +3925,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ctx.roundRect(p.cx - tagW / 2, p.cy - 22 / scale, tagW, tagH, 2 / scale);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#fed7aa';
-      ctx.font = `bold ${6.5 / scale}px "JetBrains Mono", monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`UYARI · ${rem}g`, p.cx, p.cy - 16.5 / scale);
+      drawPixelText(
+        `UYARI · ${rem}g`,
+        p.cx,
+        p.cy - 16.5 / scale,
+        'bold __SIZE__px "JetBrains Mono", monospace',
+        6.5 / scale,
+        '#fed7aa'
+      );
       ctx.restore();
     }
 
@@ -3796,11 +3942,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const p = curState.provinces[bat.provinceId];
       if (!p || p.cx < vMinX || p.cx > vMaxX || p.cy < vMinY || p.cy > vMaxY) continue;
 
-      const atkRemaining = Object.values(curState.armies)
-        .filter((a) => a.provinceId === bat.provinceId && (a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id)))
+      const provArmies = allArmiesByProv.get(bat.provinceId) || [];
+      const atkRemaining = provArmies
+        .filter((a) => a.ownerId === bat.attackerCountryId || bat.attackerArmyIds.includes(a.id))
         .reduce((s, a) => s + a.manpower, 0);
-      const defRemaining = Object.values(curState.armies)
-        .filter((a) => a.provinceId === bat.provinceId && (a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id)))
+      const defRemaining = provArmies
+        .filter((a) => a.ownerId === bat.defenderCountryId || bat.defenderArmyIds.includes(a.id))
         .reduce((s, a) => s + a.manpower, 0);
 
       const boxW = 78 / scale;
@@ -3817,14 +3964,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ctx.fill();
       ctx.stroke();
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `bold ${6.8 / scale}px "JetBrains Mono", monospace`;
-      ctx.fillText(
+      drawPixelText(
         `⚔ ${(atkRemaining / 1000).toFixed(1)}K vs ${(defRemaining / 1000).toFixed(1)}K`,
         cx,
-        cy - 6.5 / scale
+        cy - 6.5 / scale,
+        'bold __SIZE__px "JetBrains Mono", monospace',
+        6.8 / scale,
+        '#fbbf24'
       );
 
       // Battle progress bar inside map badge
@@ -3837,12 +3983,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(pbX, pbY, pbW * (progPct / 100), pbH);
 
-      ctx.fillStyle = '#fca5a5';
-      ctx.font = `${6.1 / scale}px "JetBrains Mono", monospace`;
-      ctx.fillText(
+      drawPixelText(
         `Ölü -${bat.attackerCasualties}/-${bat.defenderCasualties} · %${progPct}`,
         cx,
-        cy + 7.2 / scale
+        cy + 7.2 / scale,
+        '__SIZE__px "JetBrains Mono", monospace',
+        6.1 / scale,
+        '#fca5a5'
       );
 
       nextBattleBoxes.push({
@@ -3891,12 +4038,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
     });
   }, [drawNow]);
 
-  const syncZoomBadge = useCallback(() => {
+  const syncZoomBadge = useCallback((forceReactSync = true) => {
     const z = camRef.current.zoom;
+    const rounded = Math.round(z * 10) / 10;
     const detailOn = z >= PROVINCE_DETAIL_ZOOM;
+    if (zoomReadoutRef.current) {
+      zoomReadoutRef.current.textContent = `${rounded}x`;
+    }
     setZoomLabel((prev) => {
-      const rounded = Math.round(z * 10) / 10;
-      if (prev.zoom === rounded && prev.detailOn === detailOn) return prev;
+      if (prev.detailOn === detailOn && (!forceReactSync || prev.zoom === rounded)) return prev;
       return { zoom: rounded, detailOn };
     });
   }, []);
@@ -4041,11 +4191,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
       interactTimerRef.current = window.setTimeout(() => {
         interactTimerRef.current = null;
         isInteractingRef.current = false;
+        syncZoomBadge(true);
         recomputeLabelCollisions();
         scheduleDraw();
       }, durationMs);
     },
-    [recomputeLabelCollisions, scheduleDraw]
+    [recomputeLabelCollisions, scheduleDraw, syncZoomBadge]
   );
 
   const stopMotion = useCallback(() => {
@@ -4112,8 +4263,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const curY = anim.startY + (anim.targetY - anim.startY) * ease;
         const prevDetail = camRef.current.zoom >= PROVINCE_DETAIL_ZOOM;
         camRef.current = clampCamera(curX, curY, curZ);
+        syncZoomBadge(false);
         if ((camRef.current.zoom >= PROVINCE_DETAIL_ZOOM) !== prevDetail) {
-          syncZoomBadge();
+          syncZoomBadge(true);
         }
         drawNow();
         if (t < 1) {
@@ -4122,7 +4274,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
           anim.active = false;
           anim.rafId = null;
           isInteractingRef.current = false;
-          syncZoomBadge();
+          syncZoomBadge(true);
           recomputeLabelCollisions();
           scheduleDraw();
         }
@@ -4327,6 +4479,26 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
   const pickProvinceAtWorld = useCallback(
     (wx: number, wy: number): Province | null => {
+      // Fast O(1) spatial grid probe first (prevents hovering across 250+ RUS/GBR provinces on mousemove)
+      const gridCandidates = vectorCache.getVisibleProvIds(wx - 0.35, wx + 0.35, wy - 0.35, wy + 0.35);
+      if (gridCandidates.length > 0) {
+        // Check micro-enclaves first so VAT/SMR/LSO/MCO always win over enclosing countries
+        for (let pass = 0; pass < 2; pass++) {
+          for (const pid of gridCandidates) {
+            const p = state.provinces[pid];
+            const pGeo = vectorCache.provGeo[pid];
+            if (!p || !pGeo) continue;
+            const isEnclave = ENCLAVE_TOP_ISOS.has(p.core);
+            if ((pass === 0 && !isEnclave) || (pass === 1 && isEnclave)) continue;
+            const [px1, py1, px2, py2] = pGeo.bbox;
+            if (wx < px1 || wx > px2 || wy < py1 || wy > py2) continue;
+            if (pointInRings(wx, wy, pGeo.rings)) {
+              return p;
+            }
+          }
+        }
+      }
+
       // Iterate in REVERSE painter order so top-rendered micro-enclaves (VAT, SMR, LSO, MCO) match BEFORE enclosing countries (ITA, ZAF)
       for (let i = vectorCache.countryEntries.length - 1; i >= 0; i--) {
         const cGeo = vectorCache.countryEntries[i];
@@ -4335,17 +4507,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
         if (!pointInRings(wx, wy, cGeo.rings)) continue;
 
         const pids = vectorCache.provIdsByCore[cGeo.iso3] || [];
-        for (const pid of pids) {
-          const p = state.provinces[pid];
-          const pGeo = vectorCache.provGeo[pid];
-          if (!p || !pGeo) continue;
-          const [px1, py1, px2, py2] = pGeo.bbox;
-          if (wx < px1 || wx > px2 || wy < py1 || wy > py2) continue;
-          if (pointInRings(wx, wy, p.polys && p.polys.length > 0 ? p.polys : [p.poly])) {
-            return p;
-          }
-        }
-
         let bestInCountry: Province | null = null;
         let bestDist = Infinity;
         for (const pid of pids) {
@@ -4392,10 +4553,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
         focusSelectedTarget();
       } else if (e.key === '+' || e.key === '=') {
         const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
-        flyTo(camRef.current.x, camRef.current.y, baseZ * 1.28, 150);
+        const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
+        const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
+        flyTo(tx, ty, baseZ * 1.28, 150);
       } else if (e.key === '-' || e.key === '_') {
         const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
-        flyTo(camRef.current.x, camRef.current.y, baseZ / 1.28, 150);
+        const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
+        const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
+        flyTo(tx, ty, baseZ / 1.28, 150);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -4408,24 +4573,47 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) {
+        dy *= 34;
+      } else if (e.deltaMode === 2) {
+        dy *= Math.max(240, rect.height * 0.6);
+      }
+      if (!Number.isFinite(dy) || dy === 0) return;
+      if (e.ctrlKey) {
+        dy *= 2.4;
+      }
+
+      stopMotion();
+
       const dpr = lowSpecMode ? 1 : Math.min(window.devicePixelRatio || 1, 2.25);
       const cw = Math.max(300, Math.floor(rect.width * dpr));
       const ch = Math.max(200, Math.floor(rect.height * dpr));
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
 
-      // Anchor world point under cursor so cursor-targeted zoom never drifts
-      const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+      // Anchor world point directly under cursor using live camera coordinates
+      const { x: curX, y: curY, zoom: curZoom } = camRef.current;
+      const curScale = curZoom * (cw / 1600);
+      const wx = (sx * dpr - cw / 2) / curScale + curX;
+      const wy = (sy * dpr - ch / 2) / curScale + curY;
+
       const sens = Math.max(0.4, Math.min(2.2, zoomSensitivity));
-      const rawStep = Math.exp((-Math.sign(e.deltaY) * Math.min(180, Math.abs(e.deltaY)) / 100) * 0.22 * sens);
-      const baseZoom = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
-      const targetZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, baseZoom * rawStep));
-      const targetScale = targetZoom * (cw / 1600);
-      const targetCamX = wx - (sx * dpr - cw / 2) / targetScale;
-      const targetCamY = wy - (sy * dpr - ch / 2) / targetScale;
-      flyTo(targetCamX, targetCamY, targetZoom, 145);
+      const clampedDy = Math.max(-240, Math.min(240, dy));
+      const zoomFactor = Math.exp((-clampedDy / 120) * 0.18 * sens);
+      const nextZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, curZoom * zoomFactor));
+      const nextScale = nextZoom * (cw / 1600);
+      const nextCamX = wx - (sx * dpr - cw / 2) / nextScale;
+      const nextCamY = wy - (sy * dpr - ch / 2) / nextScale;
+
+      camRef.current = clampCamera(nextCamX, nextCamY, nextZoom);
+      syncZoomBadge(false);
+      markInteracting(140);
+      scheduleDraw();
     },
-    [flyTo, lowSpecMode, screenToWorld, zoomSensitivity]
+    [clampCamera, lowSpecMode, markInteracting, scheduleDraw, stopMotion, syncZoomBadge, zoomSensitivity]
   );
 
   const handleWheelRef = useRef(handleWheelNative);
@@ -4924,7 +5112,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       camRef.current = clampCamera(nextCamX, nextCamY, nextZoom);
       pinchRef.current = { dist, midX: midClientX, midY: midClientY };
-      syncZoomBadge();
+      syncZoomBadge(false);
       scheduleDraw();
     }
   };
@@ -5133,18 +5321,25 @@ export const WorldMapCanvas: React.FC<Props> = ({
           });
         })()}
         <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[10px] font-mono-num text-slate-300">
-          {zoomLabel.zoom}x · {zoomLabel.detailOn ? 'İl Sınırları Açık' : 'Ülke Sınırları (7x+ İl)'}
+          <span ref={zoomReadoutRef}>{zoomLabel.zoom}x</span> ·{' '}
+          {zoomLabel.detailOn
+            ? lang === 'en'
+              ? 'Provinces On'
+              : 'İl Sınırları Açık'
+            : lang === 'en'
+            ? 'Country Borders (7x+ Prov)'
+            : 'Ülke Sınırları (7x+ İl)'}
         </div>
         <button
           onClick={focusSelectedTarget}
-          title="Seçili Bölgeye Odaklan (F)"
+          title={lang === 'en' ? 'Focus Selected Target (F)' : 'Seçili Bölgeye Odaklan (F)'}
           className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-sky-400 hover:bg-slate-800 text-xs font-bold flex items-center justify-center"
         >
           ⌖
         </button>
         <button
           onClick={centerOnCapital}
-          title="Başkente Odaklan (Home / K)"
+          title={lang === 'en' ? 'Focus Capital (Home / K)' : 'Başkente Odaklan (Home / K)'}
           className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-amber-400 hover:bg-slate-800 text-xs font-bold flex items-center justify-center"
         >
           ★
@@ -5152,9 +5347,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
         <button
           onClick={() => {
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
-            flyTo(camRef.current.x, camRef.current.y, baseZ * 1.3, 150);
+            const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
+            const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
+            flyTo(tx, ty, baseZ * 1.3, 150);
           }}
-          title="Yakınlaştır (+)"
+          title={lang === 'en' ? 'Zoom In (+)' : 'Yakınlaştır (+)'}
           className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
         >
           +
@@ -5162,9 +5359,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
         <button
           onClick={() => {
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
-            flyTo(camRef.current.x, camRef.current.y, baseZ / 1.3, 150);
+            const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
+            const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
+            flyTo(tx, ty, baseZ / 1.3, 150);
           }}
-          title="Uzaklaştır (-)"
+          title={lang === 'en' ? 'Zoom Out (-)' : 'Uzaklaştır (-)'}
           className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"
         >
           −
@@ -5183,7 +5382,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
               <span className="truncate">
                 {zoomLabel.detailOn
                   ? `${hoveredProv.isCapital ? '★ ' : ''}${formatProvinceDisplayName(hoveredProv.name)}`
-                  : hoveredOwner?.nameTR || hoveredProv.owner}
+                  : (lang === 'en' ? hoveredOwner?.nameEN : hoveredOwner?.nameTR) || hoveredProv.owner}
               </span>
               <span className="text-[10px] font-mono-num text-amber-400 shrink-0">
                 {hoveredOwner?.iso2 || hoveredProv.owner}
@@ -5191,7 +5390,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
             </div>
             <div className="text-[11px] text-slate-400 font-mono-num truncate">
               {zoomLabel.detailOn
-                ? `${hoveredOwner?.nameTR || hoveredProv.owner} · ${hoveredProv.resource.toUpperCase()} · %${Math.round(hoveredProv.loyalty)}`
+                ? `${(lang === 'en' ? hoveredOwner?.nameEN : hoveredOwner?.nameTR) || hoveredProv.owner} · ${hoveredProv.resource.toUpperCase()} · %${Math.round(hoveredProv.loyalty)}`
+                : lang === 'en'
+                ? `Rank #${hoveredOwner?.globalRank || '?'} · Click: Nation Info`
                 : `Sıra #${hoveredOwner?.globalRank || '?'} · Tıkla: Ülke Bilgileri`}
             </div>
             {(hoveredOccupier ||
@@ -5199,11 +5400,17 @@ export const WorldMapCanvas: React.FC<Props> = ({
               selectedArmyIds.length > 0) && (
               <div className="text-[10px] mt-0.5 truncate text-amber-300">
                 {hoveredOccupier
-                  ? `İşgal: ${hoveredOccupier.nameTR}`
+                  ? `${lang === 'en' ? 'Occupied:' : 'İşgal:'} ${lang === 'en' ? hoveredOccupier.nameEN : hoveredOccupier.nameTR}`
                   : hoveredProv.disasterUntilDay && hoveredProv.disasterUntilDay > state.day
-                  ? 'Aktif Doğal Afet Bölgesi'
+                  ? lang === 'en'
+                    ? 'Active Natural Disaster'
+                    : 'Aktif Doğal Afet Bölgesi'
                   : armyMoveTargetMode
-                  ? 'Sol Tık: Birlikleri Sevk Et'
+                  ? lang === 'en'
+                    ? 'Left Click: Deploy Units'
+                    : 'Sol Tık: Birlikleri Sevk Et'
+                  : lang === 'en'
+                  ? 'Right Click: Deploy Units'
                   : 'Sağ Tık: Birlikleri Sevk Et'}
               </div>
             )}

@@ -3,6 +3,7 @@ import { formatGameDate, processDynastyYearly } from './dynasty';
 import { constructBuilding, processEconomyMonthly } from './economy';
 import { processConstructionDaily } from './construction';
 import { processDecisionEventsDaily } from './decisionEvents';
+import { processLeaderDialoguesDaily } from './leaderDialogues';
 import { processIntelFogPeriodic } from './intelFog';
 import {
   createPlayerFaction,
@@ -247,6 +248,11 @@ export function advanceGameDay(
   dailyNews.push(
     ...measureSync('tick', 'processDecisionEventsDaily', () =>
       processDecisionEventsDaily(state, opts?.eventFrequency || 'normal')
+    )
+  );
+  dailyNews.push(
+    ...measureSync('tick', 'processLeaderDialoguesDaily', () =>
+      processLeaderDialoguesDaily(state, opts?.eventFrequency || 'normal')
     )
   );
   if (state.day % 10 === 0) {
@@ -506,6 +512,26 @@ function runAiWartimeTactics(state: GameState) {
 
 function runAiMonthlyDecisions(state: GameState) {
   const activeWars = Object.values(state.wars);
+  const provsByOwner: Record<string, typeof state.provinces[number][]> = {};
+  const capByController: Record<string, typeof state.provinces[number]> = {};
+  for (const p of Object.values(state.provinces)) {
+    (provsByOwner[p.owner] ||= []).push(p);
+    if (p.isCapital && !p.occupiedBy) {
+      capByController[p.owner] = p;
+    } else {
+      const ctrl = getProvinceController(p);
+      if (ctrl && !capByController[ctrl]) capByController[ctrl] = p;
+    }
+  }
+  const armiesByOwner: Record<string, typeof state.armies[string][]> = {};
+  for (const a of Object.values(state.armies)) {
+    (armiesByOwner[a.ownerId] ||= []).push(a);
+  }
+  const warCountriesSet = new Set<string>();
+  for (const w of activeWars) {
+    for (const id of w.attackers) warCountriesSet.add(id);
+    for (const id of w.defenders) warCountriesSet.add(id);
+  }
 
   // 1. Wartime AI recruitment & AI-to-AI peace evaluations
   for (const war of activeWars) {
@@ -514,12 +540,10 @@ function runAiMonthlyDecisions(state: GameState) {
       const c = state.countries[cId];
       if (!c || c.isPlayer || c.isExileMode) continue;
 
-      const myArmies = Object.values(state.armies).filter((a) => a.ownerId === cId);
+      const myArmies = armiesByOwner[cId] || [];
       const notDemil = !c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day;
       if (notDemil && myArmies.length < 6 && c.economy.treasury > 1800) {
-        const cap =
-          Object.values(state.provinces).find((p) => p.owner === cId && !p.occupiedBy && p.isCapital) ||
-          Object.values(state.provinces).find((p) => getProvinceController(p) === cId);
+        const cap = capByController[cId];
         if (cap) {
           const canUseFuel = (c.economy.resources.oil || 0) > 15;
           recruitUnit(
@@ -567,16 +591,7 @@ function runAiMonthlyDecisions(state: GameState) {
   }
 
   // 2. Realistic AI Economy, Research, Military Buildup & Border Garrisoning (non-human countries only)
-  const provsByOwner: Record<string, typeof state.provinces[number][]> = {};
-  for (const p of Object.values(state.provinces)) {
-    if (!provsByOwner[p.owner]) provsByOwner[p.owner] = [];
-    provsByOwner[p.owner].push(p);
-  }
-  const armiesByOwner: Record<string, typeof state.armies[string][]> = {};
-  for (const a of Object.values(state.armies)) {
-    if (!armiesByOwner[a.ownerId]) armiesByOwner[a.ownerId] = [];
-    armiesByOwner[a.ownerId].push(a);
-  }
+  const activeConstructionCountries = new Set((state.constructionQueue || []).map((q) => q.countryId));
 
   for (const c of Object.values(state.countries)) {
     if (c.isPlayer || c.isExileMode || c.isOppositionMode || c.id.startsWith('REB_')) continue;
@@ -586,7 +601,7 @@ function runAiMonthlyDecisions(state: GameState) {
     const myArmies = armiesByOwner[c.id] || [];
     const capProv = myProvs.find((p) => !p.occupiedBy && p.isCapital) || myProvs.find((p) => !p.occupiedBy) || myProvs[0];
     const coastalProv = myProvs.find((p) => !p.occupiedBy && isCoastalWatersProvince(p));
-    const atWar = activeWars.some((w) => w.attackers.includes(c.id) || w.defenders.includes(c.id));
+    const atWar = warCountriesSet.has(c.id);
     const notDemil = !c.demilitarizedUntilDay || c.demilitarizedUntilDay <= state.day;
 
     // 2a. Auto-select next research tech strictly within current historical unlock year & treasury/infra
@@ -603,7 +618,7 @@ function runAiMonthlyDecisions(state: GameState) {
     }
 
     // 2b. Realistic Infrastructure Construction (rebalanced for 10,000 start treasury & timed queue)
-    const hasActiveQueue = (state.constructionQueue || []).some((q) => q.countryId === c.id);
+    const hasActiveQueue = activeConstructionCountries.has(c.id);
     if (!hasActiveQueue && capProv && c.economy.treasury > 2800 && (c.globalRank <= 60 || Math.random() < 0.45)) {
       if (c.economy.resources.food < 75 && c.economy.treasury > 2200) {
         constructBuilding(state, c.id, capProv.id, 'farm');

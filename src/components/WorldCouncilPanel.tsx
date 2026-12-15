@@ -116,35 +116,35 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
   const innerContent = (
     <div className="space-y-2.5 text-xs">
       {/* Summary Strip */}
-      <div className="grid grid-cols-4 gap-1 p-2 rounded bg-slate-900/90 border border-slate-800 text-center font-mono-num text-[10px]">
-        <div className="bg-slate-950/70 rounded p-1.5 border border-slate-800/70">
-          <div className="text-slate-400">Aktif Oylama</div>
-          <div className={`font-bold text-xs ${activeResolutions.length > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
+      <div className="grid grid-cols-4 gap-1.5 text-center font-mono-num text-[10px]">
+        <div className="cmd-kpi-cell">
+          <div className="cmd-section-label">Aktif Oy</div>
+          <div className={`font-bold text-xs mt-0.5 ${activeResolutions.length > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
             {activeResolutions.length}
           </div>
         </div>
-        <div className="bg-slate-950/70 rounded p-1.5 border border-slate-800/70">
-          <div className="text-slate-400">Üyeliğim</div>
-          <div className={`font-bold text-[10px] truncate ${myRole === 'permanent' ? 'text-amber-300' : myRole === 'term' ? 'text-sky-300' : 'text-slate-300'}`}>
+        <div className="cmd-kpi-cell">
+          <div className="cmd-section-label">Üyeliğim</div>
+          <div className={`font-bold text-[10px] truncate mt-0.5 ${myRole === 'permanent' ? 'text-amber-300' : myRole === 'term' ? 'text-sky-300' : 'text-slate-300'}`}>
             {myRole === 'permanent' ? 'Daimi Üye' : myRole === 'term' ? 'Dönem Üyesi' : 'Gözlemci'}
           </div>
         </div>
-        <div className="bg-slate-950/70 rounded p-1.5 border border-slate-800/70">
-          <div className="text-slate-400">Oy Hakkım</div>
-          <div className="font-bold text-[10px] text-emerald-300">
+        <div className="cmd-kpi-cell">
+          <div className="cmd-section-label">Oy Hakkı</div>
+          <div className="font-bold text-[10px] text-emerald-300 mt-0.5">
             {myRole === 'permanent' ? 'Oy + Veto' : myRole === 'term' ? 'Tam Oy' : 'Yok'}
           </div>
         </div>
-        <div className="bg-slate-950/70 rounded p-1.5 border border-slate-800/70">
-          <div className="text-slate-400">Nüfuz / Seçim</div>
-          <div className="font-bold text-[10px] text-sky-300">
+        <div className="cmd-kpi-cell">
+          <div className="cmd-section-label">Nüfuz</div>
+          <div className="font-bold text-[10px] text-sky-300 mt-0.5">
             {myInfluence} · {daysToElection}g
           </div>
         </div>
       </div>
 
       {/* 3 Simple Sections: Aktif Oylamalar / Üyeler / Geçmiş Kararlar */}
-      <div className="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
+      <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
         {([
           ['votes', `Aktif Oylamalar (${activeResolutions.length})`],
           ['members', 'Üyeler (15)'],
@@ -154,7 +154,7 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
             key={id}
             type="button"
             onClick={() => setSubTab(id)}
-            className={`relative py-1.5 px-1 rounded font-semibold truncate transition ${
+            className={`relative py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap truncate transition ${
               subTab === id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
@@ -164,7 +164,7 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="px-2.5 py-2 rounded bg-slate-900 border border-amber-500/40 text-amber-200 flex items-center justify-between gap-2 text-[11px]">
+        <div className="px-2.5 py-2 cmd-inset border-amber-500/40 text-amber-200 flex items-center justify-between gap-2 text-[11px]">
           <span>{statusMsg}</span>
           <button type="button" onClick={() => setStatusMsg(null)} className="text-slate-400 hover:text-white shrink-0">
             <X className="w-3.5 h-3.5" />
@@ -176,7 +176,7 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
       {subTab === 'votes' && (
         <div className="space-y-2.5">
           {/* Collapsible Propose Resolution drawer inside Active Votes */}
-          <div className="rounded bg-slate-900 border border-slate-800 overflow-hidden">
+          <div className="cmd-surface overflow-hidden">
             <button
               type="button"
               onClick={() => setProposeOpen((v) => !v)}

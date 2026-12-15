@@ -156,14 +156,16 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
       className={
         embedded
           ? 'flex flex-col space-y-2.5 text-xs'
-          : 'w-[450px] max-w-[90vw] max-h-full flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden'
+          : 'w-[450px] max-w-[90vw] max-h-full flex flex-col cmd-drawer rounded-xl text-xs overflow-hidden'
       }
     >
       {/* Header */}
       {!embedded ? (
-        <div className="shrink-0 px-4 py-3 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 py-3 border-b border-slate-800/80 bg-slate-900/85 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
             <div className="min-w-0">
               <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider truncate">
                 Devlet Dışı Silahlı Örgütler
@@ -177,7 +179,7 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
             <button
               type="button"
               onClick={onToggleArmedGroupsOverlay}
-              className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+              className={`px-2 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
                 showArmedGroupsOverlay
                   ? 'bg-rose-600 text-white border-rose-400'
                   : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
@@ -185,13 +187,13 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
             >
               <Eye className="w-3 h-3" /> Harita Katmanı
             </button>
-            <button onClick={() => onClose?.()} className="text-slate-400 hover:text-white p-1 rounded" title="Kapat">
+            <button onClick={() => onClose?.()} className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800" title="Kapat">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2 p-2.5 rounded bg-slate-900 border border-slate-800">
+        <div className="flex items-center justify-between gap-2 p-2.5 cmd-surface">
           <div className="min-w-0">
             <div className="font-semibold text-amber-300 flex items-center gap-1.5">
               <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
@@ -206,7 +208,7 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
           <button
             type="button"
             onClick={onToggleArmedGroupsOverlay}
-            className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1 rounded-lg border text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
               showArmedGroupsOverlay
                 ? 'bg-rose-600 text-white border-rose-400'
                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
@@ -218,7 +220,7 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
       )}
 
       {/* Filters */}
-      <div className={embedded ? 'p-2.5 rounded bg-slate-900/60 border border-slate-800 space-y-1.5' : 'shrink-0 px-4 py-2 border-b border-slate-800 bg-slate-900/40 space-y-1.5'}>
+      <div className={embedded ? 'p-2.5 cmd-surface space-y-1.5' : 'shrink-0 px-4 py-2 border-b border-slate-800 bg-slate-900/40 space-y-1.5'}>
         <div className="flex gap-1.5">
           <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />

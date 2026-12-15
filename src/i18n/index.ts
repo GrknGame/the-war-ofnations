@@ -6,8 +6,6 @@ import { BUILDING_CATEGORY_LABELS, GLOSSARY_ITEMS } from './sections/buildingsAn
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   tr: { ...UI_TRANSLATIONS.tr, ...PANEL_TRANSLATIONS.tr },
   en: { ...UI_TRANSLATIONS.en, ...PANEL_TRANSLATIONS.en },
-  fr: { ...UI_TRANSLATIONS.fr, ...PANEL_TRANSLATIONS.fr },
-  ja: { ...UI_TRANSLATIONS.ja, ...PANEL_TRANSLATIONS.ja },
 };
 
 export { BUILDING_CATEGORY_LABELS, GLOSSARY_ITEMS };
@@ -36,8 +34,6 @@ export function useTranslation(lang: Language = 'tr') {
 const LOCALE_MAP: Record<Language, string> = {
   tr: 'tr-TR',
   en: 'en-US',
-  fr: 'fr-FR',
-  ja: 'ja-JP',
 };
 
 export function formatNumberIntl(
@@ -66,8 +62,6 @@ export function formatDateIntl(day: number, scenarioStartYear: number, lang: Lan
   }
 }
 
-const regionNameCache: Partial<Record<Language, Intl.DisplayNames>> = {};
-
 export function getCountryNameIntl(
   country: Pick<Country, 'id' | 'iso2' | 'iso3' | 'nameTR' | 'nameEN' | 'customName'> | undefined,
   lang: Language = 'tr'
@@ -75,18 +69,6 @@ export function getCountryNameIntl(
   if (!country) return '';
   if (country.customName) return country.customName;
   if (lang === 'tr') return country.nameTR || country.nameEN || country.id;
-  if (lang === 'en') return country.nameEN || country.nameTR || country.id;
-
-  const iso2 = (country.iso2 || '').trim().toUpperCase();
-  if (/^[A-Z]{2}$/.test(iso2) && typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
-    try {
-      if (!regionNameCache[lang]) {
-        regionNameCache[lang] = new Intl.DisplayNames([LOCALE_MAP[lang]], { type: 'region' });
-      }
-      const resolved = regionNameCache[lang]!.of(iso2);
-      if (resolved && resolved !== iso2) return resolved;
-    } catch {}
-  }
   return country.nameEN || country.nameTR || country.id;
 }
 
@@ -104,8 +86,8 @@ export function translateNewsItem(item: NewsItem, lang: Language): { title: stri
 
 export function auditTranslationCoverage(): { totalKeys: number; missingByLang: Record<Language, string[]> } {
   const baseKeys = Object.keys(TRANSLATIONS.tr);
-  const missingByLang: Record<Language, string[]> = { tr: [], en: [], fr: [], ja: [] };
-  for (const lang of ['tr', 'en', 'fr', 'ja'] as Language[]) {
+  const missingByLang: Record<Language, string[]> = { tr: [], en: [] };
+  for (const lang of ['tr', 'en'] as Language[]) {
     for (const k of baseKeys) {
       if (!TRANSLATIONS[lang][k]) missingByLang[lang].push(k);
     }

@@ -30,6 +30,14 @@ function getStore(): PerfStore {
   return window.__TWON_PERF__;
 }
 
+function isPerfConsoleDebugEnabled(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem('twon_debug_perf') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function recordPerfSample(
   category: string,
   name: string,
@@ -100,7 +108,9 @@ export function measureClick<T>(
     if (dur > 200) {
       const rounded = Math.round(dur * 10) / 10;
       getStore().clicks.push({ target: buttonOrPanelName, fnName, durationMs: rounded, ts: Date.now() });
-      console.warn('[PERF-CLICK]', buttonOrPanelName, fnName, `${rounded}ms`);
+      if (isPerfConsoleDebugEnabled()) {
+        console.warn('[PERF-CLICK]', buttonOrPanelName, fnName, `${rounded}ms`);
+      }
     }
   }
 }
@@ -155,7 +165,9 @@ export function installGlobalPerfObservers() {
               source: src,
               ts: Date.now(),
             });
-            console.warn('[PERF-LONG]', `${rounded}ms`, src);
+            if (isPerfConsoleDebugEnabled()) {
+              console.warn('[PERF-LONG]', `${rounded}ms`, src);
+            }
           }
         });
         loafObserver.observe({ type: 'long-animation-frame', buffered: true });
@@ -179,7 +191,7 @@ export function installGlobalPerfObservers() {
               source: src,
               ts: Date.now(),
             });
-            if (!hasLoaf) {
+            if (!hasLoaf && isPerfConsoleDebugEnabled()) {
               console.warn('[PERF-LONG]', `${rounded}ms`, src);
             }
           }
@@ -213,7 +225,9 @@ export function installGlobalPerfObservers() {
         durationMs: rounded,
         ts: Date.now(),
       });
-      console.warn('[PERF-CLICK]', rec.label, `dom.${ev.type}`, `${rounded}ms`);
+      if (isPerfConsoleDebugEnabled()) {
+        console.warn('[PERF-CLICK]', rec.label, `dom.${ev.type}`, `${rounded}ms`);
+      }
     }
   };
 

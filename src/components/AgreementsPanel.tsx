@@ -20,6 +20,7 @@ import {
   AgreementProposal,
   AgreementType,
   GameState,
+  Language,
   MarketCommodityId,
   ResourceType,
   RiverBasinId,
@@ -46,7 +47,7 @@ type SortMode = 'expiring' | 'impact' | 'partner';
 
 interface AgreementsPanelProps {
   state: GameState;
-  lang?: 'tr' | 'en' | 'fr' | 'ja';
+  lang?: Language;
   showAgreementsOnMap?: boolean;
   onToggleShowOnMap?: () => void;
   onClose: () => void;
@@ -488,9 +489,9 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   };
 
   return (
-    <aside className="relative w-full md:w-[548px] max-w-[94vw] max-h-full bg-[#0f172a] border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200">
+    <aside className="relative w-full md:w-[548px] max-w-[94vw] max-h-full cmd-drawer rounded-xl flex flex-col overflow-hidden text-xs text-slate-200">
       {/* Header */}
-      <div className="px-4 py-3.5 bg-[#131c31] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 py-3.5 bg-slate-900/80 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
             <FileSignature className="w-4 h-4" />

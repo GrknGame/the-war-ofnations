@@ -343,11 +343,11 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             </div>
             <div className="flex flex-wrap gap-1">
               {[
-                ['all', 'Tümü'],
+                ['all', lang === 'en' ? 'All' : 'Tümü'],
                 ['mena', 'MENA'],
-                ['west', 'Avrupa/Batı'],
-                ['asia', 'Asya'],
-                ['africa', 'Afrika'],
+                ['west', lang === 'en' ? 'Europe/West' : 'Avrupa/Batı'],
+                ['asia', lang === 'en' ? 'Asia' : 'Asya'],
+                ['africa', lang === 'en' ? 'Africa' : 'Afrika'],
                 ['latam', 'Latin Am.'],
               ].map(([k, lbl]) => (
                 <button
@@ -390,14 +390,16 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">Lider & Devlet Kimliği</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                {lang === 'en' ? 'Leader & State Identity' : 'Lider & Devlet Kimliği'}
+              </span>
               <div className="flex rounded overflow-hidden border border-slate-700 text-[11px] shrink-0">
                 <button
                   type="button"
                   onClick={() => setUseHistoricalLeader(true)}
                   className={`px-2 py-1 whitespace-nowrap shrink-0 ${useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
                 >
-                  {scenarioId === '2026' ? 'Gerçek Lider' : t.historicalLeader}
+                  {scenarioId === '2026' ? (lang === 'en' ? 'Real Leader' : 'Gerçek Lider') : t.historicalLeader}
                 </button>
                 <button
                   type="button"
@@ -416,15 +418,24 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-100 truncate">{realLeaderName}</div>
                     <div className="text-xs text-slate-400">
-                      Yaş {realLeaderAge} · {scenarioId} Dönemi Gerçek Lideri
+                      {lang === 'en'
+                        ? `Age ${realLeaderAge} · ${scenarioId} Era Historical Leader`
+                        : `Yaş ${realLeaderAge} · ${scenarioId} Dönemi Gerçek Lideri`}
                     </div>
                     <div className="text-[11px] text-amber-400 mt-1 truncate">
-                      İktidar: {scenarioParties[0]?.name}
+                      {lang === 'en' ? 'Ruling:' : 'İktidar:'} {scenarioParties[0]?.name}
                     </div>
                     {realFamilyPreview && (
                       <div className="text-[10px] text-emerald-400 mt-0.5 truncate">
-                        Aile: {realFamilyPreview.spouse ? `Eş (${realFamilyPreview.spouse.name})` : 'Aile kayıtlı'}
-                        {realFamilyPreview.children?.length ? ` · ${realFamilyPreview.children.length} Çocuk` : ''}
+                        {lang === 'en' ? 'Family:' : 'Aile:'}{' '}
+                        {realFamilyPreview.spouse
+                          ? `${lang === 'en' ? 'Spouse' : 'Eş'} (${realFamilyPreview.spouse.name})`
+                          : lang === 'en'
+                          ? 'Dynasty recorded'
+                          : 'Aile kayıtlı'}
+                        {realFamilyPreview.children?.length
+                          ? ` · ${realFamilyPreview.children.length} ${lang === 'en' ? 'Children' : 'Çocuk'}`
+                          : ''}
                       </div>
                     )}
                   </div>
@@ -432,7 +443,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
                 <div className="p-2.5 rounded bg-slate-950/70 border border-slate-800 space-y-1">
                   <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    {scenarioId} Dönemi Muhalefet & Partiler
+                    {lang === 'en' ? `${scenarioId} Era Opposition & Parties` : `${scenarioId} Dönemi Muhalefet & Partiler`}
                   </div>
                   {scenarioParties.slice(1).map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
@@ -874,11 +885,11 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                  Halk / Etnik Köken (38 Seçenek)
+                  {lang === 'en' ? 'People / Ethnicity (38 Options)' : 'Halk / Etnik Köken (38 Seçenek)'}
                 </label>
                 {isAltHistory && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-semibold whitespace-nowrap shrink-0">
-                    Alternatif Tarih
+                    {lang === 'en' ? 'Alternate History' : 'Alternatif Tarih'}
                   </span>
                 )}
               </div>
@@ -887,7 +898,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <input
                   value={peopleSearch}
                   onChange={(e) => setPeopleSearch(e.target.value)}
-                  placeholder="Halk / dil ailesi ara..."
+                  placeholder={lang === 'en' ? 'Search people / language...' : 'Halk / dil ailesi ara...'}
                   className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
                 />
                 <select
@@ -895,7 +906,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   onChange={(e) => setPeopleGroupFilter(e.target.value)}
                   className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
                 >
-                  <option value="all">Tüm Bölgeler (6 Grup)</option>
+                  <option value="all">{lang === 'en' ? 'All Regions (6 Groups)' : 'Tüm Bölgeler (6 Grup)'}</option>
                   {PEOPLE_GROUPS.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.nameTR}
@@ -954,7 +965,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
             <div>
               <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1.5">
-                {t.religion} (10 Seçenek)
+                {t.religion} ({lang === 'en' ? '10 Options' : '10 Seçenek'})
               </label>
               <select
                 value={religionId}
@@ -977,7 +988,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
             <div>
               <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1.5">
-                {t.government} (5 Sistem)
+                {t.government} ({lang === 'en' ? '5 Systems' : '5 Sistem'})
               </label>
               <div className="space-y-1.5">
                 {GOVERNMENTS.map((g) => (
@@ -998,7 +1009,13 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
               {activeGov && (
                 <div className="mt-2 text-[11px] text-slate-400">
-                  {activeGov.hasElections ? '5 yılda bir meclis/başkanlık seçimi yapılır.' : 'Seçimsiz otoriter yönetim; darbe ve yaptırım riski.'}
+                  {activeGov.hasElections
+                    ? lang === 'en'
+                      ? 'Parliamentary/presidential elections are held every 5 years.'
+                      : '5 yılda bir meclis/başkanlık seçimi yapılır.'
+                    : lang === 'en'
+                    ? 'Authoritarian rule without elections; carries coup and sanction risk.'
+                    : 'Seçimsiz otoriter yönetim; darbe ve yaptırım riski.'}
                 </div>
               )}
             </div>

@@ -109,7 +109,7 @@ export const NewspaperOverlay: React.FC<Props> = ({
     <>
       {/* Compact Map Press Bar + Collapsible Breaking Broadsheet Alert */}
       {state.tutorialStep < 0 && (
-      <div className="pointer-events-none fixed top-[60px] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[92vw]">
+      <div className="pointer-events-none fixed top-[64px] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[92vw]">
         <div className="pointer-events-auto flex items-center gap-1.5 bg-[#12161f]/95 border border-stone-700/80 rounded-lg px-2.5 py-1 shadow-xl">
           <button
             type="button"

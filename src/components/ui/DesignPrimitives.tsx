@@ -16,14 +16,50 @@ export const PanelCard: React.FC<PanelCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`rounded-xl bg-[#131c31] border border-slate-800 ${
-        interactive ? 'hover:border-slate-600 cursor-pointer transition-colors' : ''
+      className={`cmd-surface ${
+        interactive ? 'hover:border-slate-500/60 hover:bg-slate-900/90 cursor-pointer transition-colors' : ''
       } ${className}`}
     >
       {children}
     </div>
   );
 };
+
+export interface KpiStripItem {
+  label: string;
+  value: React.ReactNode;
+  tone?: 'emerald' | 'amber' | 'rose' | 'sky' | 'neutral';
+  hint?: string;
+}
+
+const KPI_TONE: Record<NonNullable<KpiStripItem['tone']>, string> = {
+  emerald: 'text-emerald-400',
+  amber: 'text-amber-300',
+  rose: 'text-rose-400',
+  sky: 'text-sky-300',
+  neutral: 'text-slate-100',
+};
+
+export const KpiStrip: React.FC<{ items: KpiStripItem[]; className?: string }> = ({
+  items,
+  className = '',
+}) => (
+  <div
+    className={`grid gap-1.5 ${items.length === 4 ? 'grid-cols-4' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-3'} ${className}`}
+  >
+    {items.map((item, idx) => (
+      <div key={idx} className="cmd-kpi-cell min-w-0">
+        <div className="cmd-section-label truncate">{item.label}</div>
+        <div className={`font-mono-num text-xs font-bold truncate mt-0.5 ${KPI_TONE[item.tone || 'neutral']}`}>
+          {item.value}
+        </div>
+        {item.hint && (
+          <div className="text-[9px] text-slate-400 font-mono-num truncate mt-0.5">{item.hint}</div>
+        )}
+      </div>
+    ))}
+  </div>
+);
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
@@ -109,7 +145,7 @@ export function PillTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`flex items-center gap-1 p-1 rounded-xl bg-[#0b1220] border border-slate-800 overflow-x-auto ${className}`}
+      className={`cmd-subtabs flex items-center gap-1 overflow-x-auto ${className}`}
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -121,7 +157,7 @@ export function PillTabs<T extends string>({
             aria-selected={active}
             type="button"
             onClick={() => onSelect(item.id)}
-            className={`flex-1 min-w-fit px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`flex-1 min-w-fit px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               active
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/70'

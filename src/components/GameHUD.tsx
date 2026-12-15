@@ -443,7 +443,7 @@ const TUTORIAL_STEPS = [
   '18/18 İstihbarat & Entrika: Karalama, suikast veya gizli aşklarla siyaseti şekillendirin. İyi seferler!',
 ];
 
-export const GameHUD: React.FC<Props> = ({
+const GameHUDInner: React.FC<Props> = ({
   state,
   lang,
   activeTab,
@@ -669,6 +669,8 @@ export const GameHUD: React.FC<Props> = ({
                 resProd: {},
                 oilNeed: 0,
                 foodNeed: 0,
+                taxEvasionPct: 0,
+                collectionEfficiencyPct: 100,
                 breakdown: {
                   taxIncome: 0,
                   buildingAndStraitRev: 0,
@@ -722,8 +724,8 @@ export const GameHUD: React.FC<Props> = ({
   );
 
   const assignableFactionChars = useMemo(
-    () => (playerC ? getLivingFamilyCandidates(state, playerC.id) : []),
-    [state, playerC]
+    () => (activeTab === 'politics' && playerC ? getLivingFamilyCandidates(state, playerC.id) : []),
+    [activeTab, state, playerC]
   );
 
   const coupRisk = useMemo(
@@ -731,30 +733,38 @@ export const GameHUD: React.FC<Props> = ({
     [state, playerC]
   );
 
+  const dipTabOpen =
+    activeTab === 'diplomacy' || activeTab === 'dynasty' || activeTab === 'intrigue' || activeTab === 'politics' || activeTab === 'research';
+
   const filteredDipCountries = useMemo(() => {
+    if (!dipTabOpen) return [];
     const q = dipSearch.toLowerCase();
     return Object.values(state.countries)
       .filter((c) => c.id !== state.playerCountryId && !c.id.startsWith('REB_'))
       .filter((c) => !q || c.nameTR.toLowerCase().includes(q) || c.nameEN.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
       .sort((a, b) => a.globalRank - b.globalRank)
       .slice(0, 80);
-  }, [state.countries, state.playerCountryId, dipSearch]);
+  }, [dipTabOpen, state.countries, state.playerCountryId, dipSearch]);
 
   const activeOwnerIds = useMemo(() => {
+    if (!dipTabOpen) return new Set<string>();
     const ids = new Set<string>();
     for (const p of Object.values(state.provinces)) ids.add(p.owner);
     return ids;
-  }, [state.provinces]);
+  }, [dipTabOpen, state.provinces]);
 
   const foreignTargetCountries = useMemo(
     () =>
-      Object.values(state.countries)
-        .filter((c) => c.id !== state.playerCountryId && activeOwnerIds.has(c.id) && !c.id.startsWith('REB_'))
-        .sort((a, b) => a.globalRank - b.globalRank),
-    [state.countries, state.playerCountryId, activeOwnerIds]
+      dipTabOpen
+        ? Object.values(state.countries)
+            .filter((c) => c.id !== state.playerCountryId && activeOwnerIds.has(c.id) && !c.id.startsWith('REB_'))
+            .sort((a, b) => a.globalRank - b.globalRank)
+        : [],
+    [dipTabOpen, state.countries, state.playerCountryId, activeOwnerIds]
   );
 
   const foreignSponsoredFactions = useMemo(() => {
+    if (activeTab !== 'diplomacy' && activeTab !== 'intrigue') return [];
     const list: { country: typeof playerC; faction: Faction }[] = [];
     for (const c of Object.values(state.countries)) {
       if (c.id === state.playerCountryId || !activeOwnerIds.has(c.id)) continue;
@@ -765,14 +775,16 @@ export const GameHUD: React.FC<Props> = ({
       }
     }
     return list;
-  }, [state.countries, state.playerCountryId, activeOwnerIds]);
+  }, [activeTab, state.countries, state.playerCountryId, activeOwnerIds]);
 
   const sponsoredCivilWars = useMemo(
     () =>
-      Object.values(state.wars).filter(
-        (w) => w.isFactionCivilWar && w.sponsorCountryId === state.playerCountryId
-      ),
-    [state.wars, state.playerCountryId]
+      activeTab === 'diplomacy' || activeTab === 'intrigue'
+        ? Object.values(state.wars).filter(
+            (w) => w.isFactionCivilWar && w.sponsorCountryId === state.playerCountryId
+          )
+        : [],
+    [activeTab, state.wars, state.playerCountryId]
   );
 
   const myNavalWarnings = useMemo(
@@ -784,11 +796,12 @@ export const GameHUD: React.FC<Props> = ({
   );
 
   const playerFirstCoastalProv = useMemo(() => {
+    if (activeTab !== 'military') return null;
     const owned = Object.values(state.provinces).filter(
       (p) => p.owner === state.playerCountryId && hasWaterPortCapability(p)
     );
     return owned.find((p) => (p.buildings?.port || 0) > 0) || owned[0] || null;
-  }, [state.provinces, state.playerCountryId]);
+  }, [activeTab, state.provinces, state.playerCountryId]);
 
   const selectedCountryRelations = useMemo(() => {
     if (!selectedCountryId || !state.countries[selectedCountryId]) return null;
@@ -800,8 +813,9 @@ export const GameHUD: React.FC<Props> = ({
     : selectedCountryId
     ? state.countries[selectedCountryId] || playerC
     : playerC;
+  const provInspectorOpen = provStatsPanelOpen || selectedProv !== null || selectedCountryId !== null;
   const statsCountryProvs = useMemo(() => {
-    if (!statsCountry) return [];
+    if (!provInspectorOpen || !statsCountry) return [];
     const list = Object.values(state.provinces).filter((p) => p.owner === statsCountry.id);
     const q = provSearch.trim().toLowerCase();
     const filtered = q
@@ -813,10 +827,10 @@ export const GameHUD: React.FC<Props> = ({
       if (provSortBy === 'loyalty') return b.loyalty - a.loyalty;
       return a.name.localeCompare(b.name, 'tr');
     });
-  }, [state.provinces, statsCountry, provSearch, provSortBy]);
+  }, [provInspectorOpen, state.provinces, statsCountry, provSearch, provSortBy]);
 
   const countryProvTotals = useMemo(() => {
-    if (!statsCountry) return { count: 0, pop: 0, tax: 0, avgLoyalty: 0, mountains: 0, coast: 0 };
+    if (!provInspectorOpen || !statsCountry) return { count: 0, pop: 0, tax: 0, avgLoyalty: 0, mountains: 0, coast: 0 };
     const all = Object.values(state.provinces).filter((p) => p.owner === statsCountry.id);
     const count = all.length;
     const pop = all.reduce((s, p) => s + p.population, 0);
@@ -825,7 +839,7 @@ export const GameHUD: React.FC<Props> = ({
     const mountains = all.filter((p) => p.terrain === 'mountain').length;
     const coast = all.filter((p) => p.terrain === 'coastal').length;
     return { count, pop, tax, avgLoyalty, mountains, coast };
-  }, [state.provinces, statsCountry]);
+  }, [provInspectorOpen, state.provinces, statsCountry]);
 
   if (!playerC) return null;
 
@@ -834,9 +848,9 @@ export const GameHUD: React.FC<Props> = ({
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between">
       {/* TOP BAR */}
-      <header className="pointer-events-auto bg-slate-950/95 border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-3">
+      <header className="pointer-events-auto bg-slate-950/95 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2.5">
         {/* Identity + Rank */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-[200px] max-w-[265px] overflow-hidden shrink">
           <div className="hidden sm:block w-9 h-9 rounded bg-[#091322] border border-amber-500/40 overflow-hidden shrink-0">
             <img
               src="/assets/aistudio/Logo_865b8c78.jpg"
@@ -844,79 +858,79 @@ export const GameHUD: React.FC<Props> = ({
               className="w-full h-full object-cover"
             />
           </div>
-          {leader && <PortraitAvatar character={leader} size={38} />}
-          <div className="leading-tight truncate">
-            <div className="flex items-center gap-2">
+          {leader && <PortraitAvatar character={leader} size={36} />}
+          <div className="leading-tight min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-display font-bold text-sm text-amber-400 truncate">
                 {getCountryNameIntl(playerC, lang)}
               </span>
-              <span className="text-[11px] font-mono-num text-slate-400">#{playerC.globalRank}</span>
+              <span className="text-[11px] font-mono-num text-slate-400 shrink-0">#{playerC.globalRank}</span>
             </div>
             <div className="text-[11px] text-slate-400 truncate">
-              {leader?.name} · {playerC.regentId ? 'Naip Konseyi' : playerC.partyName}
+              {leader?.name} · {playerC.regentId ? t(lang, 'regencyCouncil') : playerC.partyName}
             </div>
           </div>
         </div>
 
         {/* Treasury, Secret Vault & Resources */}
-        <div className="hidden xl:flex items-center gap-4 text-xs font-mono-num">
-          <div title={formatDualCurrencyPreview(playerC.economy.treasury, playerC, lang)}>
-            <div className="flex items-center gap-1">
+        <div className="hidden xl:flex items-center gap-2.5 text-[11px] font-mono-num whitespace-nowrap min-w-0 overflow-hidden">
+          <div className="whitespace-nowrap shrink-0" title={formatDualCurrencyPreview(playerC.economy.treasury, playerC, lang)}>
+            <div className="flex items-center gap-1 whitespace-nowrap">
               <span className="text-slate-400">{t(lang, 'treasury')}:</span>
               <span className={`${playerC.economy.treasury < 0 ? 'text-rose-400' : 'text-emerald-400'} font-semibold`}>
                 {formatCurrencyAmount(playerC.economy.treasury, playerC, { lang, compact: true })}
               </span>
-              <span className={`text-[11px] ${budget.net >= 0 ? 'text-emerald-500' : 'text-rose-400'}`}>
+              <span className={`text-[10px] ${budget.net >= 0 ? 'text-emerald-500' : 'text-rose-400'}`}>
                 ({budget.net >= 0 ? '+' : ''}
                 {formatCurrencyAmount(budget.net, playerC, { lang, compact: true })})
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-[10px] text-slate-500 whitespace-nowrap">
               <span>{formatUnitRate(playerC.usdRate, playerC.currencyCode, lang)}</span>
               {onOpenCurrencyTable && (
                 <button
                   type="button"
                   onClick={onOpenCurrencyTable}
-                  className="text-amber-400 hover:text-amber-300 underline font-sans"
+                  className="text-amber-400 hover:text-amber-300 underline font-sans whitespace-nowrap"
                 >
-                  Kur Tablosu
+                  {t(lang, 'currencyTable')}
                 </button>
               )}
             </div>
           </div>
 
-          <div>
+          <div className="whitespace-nowrap shrink-0">
             <span className="text-slate-400 mr-1">{t(lang, 'secretTreasury')}:</span>
             <span className="text-amber-400 font-semibold">
               {formatCurrencyAmount(playerC.economy.secretTreasury, playerC, { lang, compact: true })}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-[11px] text-slate-300 border-l border-slate-800 pl-3">
-            <span className="inline-flex items-center gap-1">
-              Petrol:
+          <div className="flex items-center gap-2 text-[11px] text-slate-300 border-l border-slate-800 pl-2 whitespace-nowrap min-w-0 truncate">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t(lang, 'oil')}:
               <b className={playerC.economy.resources.oil <= 0 ? 'text-rose-400' : fuelProfile && fuelProfile.stockRatio < 0.2 ? 'text-amber-300' : 'text-slate-100'}>
                 {Math.round(playerC.economy.resources.oil)}
               </b>
               {fuelProfile && (
                 <span className="text-[10px] text-slate-400 font-mono-num">
-                  · {fuelProfile.monthsRemaining >= 999 ? '∞' : `${fuelProfile.monthsRemaining} ay`}
+                  · {fuelProfile.monthsRemaining >= 999 ? '∞' : `${fuelProfile.monthsRemaining}${lang === 'en' ? 'm' : 'a'}`}
                 </span>
               )}
               {fuelProfile && (playerC.economy.resources.oil <= 0 || fuelProfile.stockRatio < 0.05) ? (
-                <span className="px-1 py-0.5 rounded bg-rose-600/80 text-white text-[9px] font-bold animate-pulse">
-                  {playerC.economy.resources.oil <= 0 ? 'Yakıt Yok!' : 'KRİTİK!'}
+                <span className="px-1 py-0.5 rounded bg-rose-600/85 border border-rose-400/50 text-white text-[9px] font-bold">
+                  {playerC.economy.resources.oil <= 0 ? t(lang, 'noFuel') : t(lang, 'criticalFuel')}
                 </span>
               ) : fuelProfile && fuelProfile.stockRatio < 0.2 ? (
                 <span className="px-1 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-300 text-[9px] font-semibold">
-                  Düşük
+                  {t(lang, 'lowFuel')}
                 </span>
               ) : null}
             </span>
-            <span>Altın: <b>{playerC.economy.resources.gold}</b></span>
-            <span>Gıda: <b className={playerC.economy.resources.food <= 0 ? 'text-rose-400' : 'text-emerald-300'}>{playerC.economy.resources.food}</b></span>
-            <span>Meşruiyet: <b className={playerC.legitimacy < 32 ? 'text-rose-400' : 'text-sky-300'}>{Math.round(playerC.legitimacy)}%</b></span>
-            <span>Refah: <b className="text-amber-300">{Math.round(playerC.stability)}%</b></span>
+            <span>{t(lang, 'gold')}: <b>{playerC.economy.resources.gold}</b></span>
+            <span>{t(lang, 'food')}: <b className={playerC.economy.resources.food <= 0 ? 'text-rose-400' : 'text-emerald-300'}>{playerC.economy.resources.food}</b></span>
+            <span>{lang === 'en' ? 'Legit' : 'Meşr'}: <b className={playerC.legitimacy < 32 ? 'text-rose-400' : 'text-sky-300'}>{Math.round(playerC.legitimacy)}%</b></span>
+            <span>{lang === 'en' ? 'Welf' : 'Refah'}: <b className="text-amber-300">{Math.round(playerC.stability)}%</b></span>
           </div>
         </div>
 
@@ -941,17 +955,17 @@ export const GameHUD: React.FC<Props> = ({
               }`}
             >
               <Swords className="w-3.5 h-3.5" />
-              <span>Çatışma Modu ({activeBattlesList.length})</span>
+              <span>{t(lang, 'clashMode')} ({activeBattlesList.length})</span>
             </button>
           )}
           {myWars.length > 0 && (
             <button
               onClick={() => onOpenWarScreen(myWars[0].id)}
-              title="Aktif Savaşlar & Cephe Ekranı"
+              title={t(lang, 'warButton')}
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-950/90 border border-rose-500/70 text-[11px] text-rose-100 hover:bg-rose-900 font-semibold"
             >
               <Swords className="w-3.5 h-3.5 text-rose-400" />
-              <span>Savaş ({myWars.length})</span>
+              <span>{t(lang, 'warButton')} ({myWars.length})</span>
               <span className="font-mono-num text-amber-300">
                 {myWars[0].warScore > 0 ? `+${myWars[0].warScore}` : myWars[0].warScore}
               </span>
@@ -968,7 +982,7 @@ export const GameHUD: React.FC<Props> = ({
             <span className="px-2.5 py-1 text-xs font-mono-num text-amber-300 border-r border-slate-800">
               {formatGameDate(state)}
             </span>
-            <button onClick={() => onSetSpeed(0)} title="Duraklat (Space)" className={`p-1.5 ${state.speed === 0 ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>
+            <button onClick={() => onSetSpeed(0)} title={t(lang, 'pauseTooltip')} className={`p-1.5 ${state.speed === 0 ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}>
               <Pause className="w-3.5 h-3.5" />
             </button>
             <button onClick={() => onSetSpeed(1)} title={t(lang, 'speed1')} className={`px-2 py-1 text-[11px] font-mono-num ${state.speed === 1 ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}>
@@ -982,13 +996,13 @@ export const GameHUD: React.FC<Props> = ({
             </button>
           </div>
 
-          <button onClick={onSaveGame} title="Kaydet" className="p-1.5 rounded bg-slate-900 border border-slate-700 text-emerald-400 hover:bg-slate-800">
+          <button onClick={onSaveGame} title={t(lang, 'saveGame')} className="p-1.5 rounded bg-slate-900 border border-slate-700 text-emerald-400 hover:bg-slate-800">
             <Save className="w-4 h-4" />
           </button>
           {onOpenNewspaper && (
             <button
               onClick={onOpenNewspaper}
-              title="Dünya Postası Gazetesi"
+              title={t(lang, 'newspaper')}
               className={`relative p-1.5 rounded bg-slate-900 border hover:bg-slate-800 ${
                 myNavalWarnings.length > 0
                   ? 'border-orange-500/70 text-orange-300'
@@ -1006,10 +1020,10 @@ export const GameHUD: React.FC<Props> = ({
               <History className="w-4 h-4" />
             </button>
           )}
-          <button onClick={onOpenChronicle} title="Tarih Defteri" className="p-1.5 rounded bg-slate-900 border border-slate-700 text-amber-400 hover:bg-slate-800">
+          <button onClick={onOpenChronicle} title={t(lang, 'chronicle')} className="p-1.5 rounded bg-slate-900 border border-slate-700 text-amber-400 hover:bg-slate-800">
             <ScrollText className="w-4 h-4" />
           </button>
-          <button onClick={onOpenGuide} title="Kılavuz & Sözlük (?)" className="p-1.5 rounded bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800">
+          <button onClick={onOpenGuide} title={t(lang, 'guide')} className="p-1.5 rounded bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800">
             <HelpCircle className="w-4 h-4" />
           </button>
           {settings && onUpdateSettings && (
@@ -1022,7 +1036,7 @@ export const GameHUD: React.FC<Props> = ({
               <Settings className="w-4 h-4" />
             </button>
           )}
-          <button onClick={onExitToMenu} title="Ana Menü" className="p-1.5 rounded bg-slate-900 border border-slate-700 text-rose-400 hover:bg-slate-800">
+          <button onClick={onExitToMenu} title={t(lang, 'mainMenu')} className="p-1.5 rounded bg-slate-900 border border-slate-700 text-rose-400 hover:bg-slate-800">
             <LogOut className="w-4 h-4" />
           </button>
         </div>
@@ -1080,19 +1094,19 @@ export const GameHUD: React.FC<Props> = ({
                 label: string;
                 badgeCount?: number;
               }> = [
-                { id: 'economy', icon: Coins, label: 'Ekonomi (E)' },
-                { id: 'politics', icon: Landmark, label: 'Siyaset (H)' },
-                { id: 'military', icon: Swords, label: 'Ordu (Q)' },
+                { id: 'economy', icon: Coins, label: t(lang, 'tabEconomy') },
+                { id: 'politics', icon: Landmark, label: t(lang, 'tabPolitics') },
+                { id: 'military', icon: Swords, label: t(lang, 'tabMilitary') },
                 {
                   id: 'diplomacy',
                   icon: Globe,
-                  label: 'Dışişleri & Dünya Konseyi (D)',
+                  label: t(lang, 'tabDiplomacyCouncil'),
                   badgeCount: activeCouncilCount,
                 },
                 {
                   id: 'agreements',
                   icon: Handshake,
-                  label: 'Anlaşmalar',
+                  label: t(lang, 'tabAgreements'),
                   badgeCount: incomingAgreementsCount,
                 },
                 { id: 'construction', icon: Hammer, label: t(lang, 'tabConstruction') },
@@ -1192,36 +1206,87 @@ export const GameHUD: React.FC<Props> = ({
 
           {/* Active Management Drawer */}
           {activeTab && activeTab !== 'agreements' && activeTab !== 'disasters' && (
-            <aside className="w-[380px] max-w-[85vw] max-h-full overflow-y-auto bg-slate-950/95 border border-slate-800 rounded-lg p-4 space-y-3 text-xs shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider">
-                  {activeTab === 'economy' && 'Ekonomi & Bütçe'}
-                  {activeTab === 'politics' && 'Siyaset, Merkez Bankası & Kabine'}
-                  {activeTab === 'military' && 'Ordu & Cephe Komutanlığı'}
-                  {activeTab === 'diplomacy' && 'Dışişleri, Boğazlar & Su Savaşları'}
-                  {activeTab === 'construction' && 'Şehir İnşaat & Dönüşüm'}
-                  {activeTab === 'research' && 'Bilim & Lider Gelişimi'}
-                  {activeTab === 'dynasty' && 'Kişi, Evlilik & Varisler'}
-                  {activeTab === 'intrigue' && 'İstihbarat & Gizli Operasyonlar'}
-                </h3>
-                <button onClick={() => onSetTab(null)} className="text-slate-400 hover:text-white">
+            <aside className="w-[428px] max-w-[90vw] max-h-full flex flex-col cmd-drawer rounded-xl overflow-hidden text-xs text-slate-200">
+              <div className="px-4 py-3 bg-slate-900/85 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                    {activeTab === 'economy' && <Coins className="w-4 h-4" />}
+                    {activeTab === 'politics' && <Landmark className="w-4 h-4" />}
+                    {activeTab === 'military' && <Swords className="w-4 h-4" />}
+                    {activeTab === 'diplomacy' && <Globe className="w-4 h-4" />}
+                    {activeTab === 'construction' && <Hammer className="w-4 h-4" />}
+                    {activeTab === 'research' && <FlaskConical className="w-4 h-4" />}
+                    {activeTab === 'dynasty' && <Crown className="w-4 h-4" />}
+                    {activeTab === 'intrigue' && <EyeOff className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider truncate">
+                      {activeTab === 'economy' && 'Ekonomi & Bütçe'}
+                      {activeTab === 'politics' && 'Siyaset, Merkez Bankası & Kabine'}
+                      {activeTab === 'military' && 'Ordu & Cephe Komutanlığı'}
+                      {activeTab === 'diplomacy' && 'Dışişleri, Boğazlar & Su Savaşları'}
+                      {activeTab === 'construction' && 'Şehir İnşaat & Dönüşüm'}
+                      {activeTab === 'research' && 'Bilim & Lider Gelişimi'}
+                      {activeTab === 'dynasty' && 'Kişi, Evlilik & Varisler'}
+                      {activeTab === 'intrigue' && 'İstihbarat & Gizli Operasyonlar'}
+                    </h3>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {activeTab === 'economy' && 'Mali Denge · Vergi Verimi · Sanayi & Borsa'}
+                      {activeTab === 'politics' && 'Kabine · Merkez Bankası · Toplumsal Sınıflar'}
+                      {activeTab === 'military' && 'Kuvvet Konuşlanma · Yakıt · Savaş Planları'}
+                      {activeTab === 'diplomacy' && 'İkili İlişkiler · Dünya Konseyi · Stratejik Geçiş'}
+                      {activeTab === 'construction' && 'Bölgesel Altyapı · Üretim & Kentsel Dönüşüm'}
+                      {activeTab === 'research' && 'TRL Ar-Ge · Kurumlar · Bilim İnsanları'}
+                      {activeTab === 'dynasty' && 'Lider Sağlığı · Kişisel Servet · Aile İlişkileri'}
+                      {activeTab === 'intrigue' && 'Gizli Operasyonlar · Siber & Silahlı Örgütler'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSetTab(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
               {/* ECONOMY TAB */}
               {activeTab === 'economy' && (
                 <div className="space-y-3">
+                  {/* 3-KPI Strip */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Aylık Net</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${budget.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {budget.net >= 0 ? '+' : ''}{budget.net.toLocaleString('tr-TR')}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Enflasyon</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${playerC.economy.inflation > 15 ? 'text-rose-400' : 'text-amber-300'}`}>
+                        %{playerC.economy.inflation}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Tahsilat</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'text-rose-400' : 'text-sky-300'}`}>
+                        %{budget.collectionEfficiencyPct ?? 88}
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setShowTradeCenter(true)}
-                    className="w-full py-2 px-3 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-200 font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                    className="w-full py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-200 font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition"
                   >
                     <Ship className="w-4 h-4 text-emerald-400" />
                     <span>Uluslararası Ticaret Merkezini Aç (8 Modül)</span>
                   </button>
                   {/* Economy 4 Sub-Tabs */}
-                  <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
+                  <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
                     {(
                       [
                         ['budget', 'Bütçe'],
@@ -1234,7 +1299,7 @@ export const GameHUD: React.FC<Props> = ({
                         key={id}
                         type="button"
                         onClick={() => setEconSubTab(id)}
-                        className={`py-1 px-1 rounded font-semibold whitespace-nowrap shrink-0 transition ${
+                        className={`py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                           econSubTab === id
                             ? 'bg-amber-500 text-slate-950'
                             : 'text-slate-300 hover:bg-slate-800'
@@ -1247,7 +1312,7 @@ export const GameHUD: React.FC<Props> = ({
 
                   {econSubTab === 'budget' && (
                     <div className="space-y-3">
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1 font-mono-num text-[11px]">
+                  <div className="p-2.5 cmd-surface space-y-1 font-mono-num text-[11px]">
                     <div className="flex justify-between">
                       <span className="text-slate-300">Vergi Geliri:</span>
                       <span className="text-emerald-400">+{budget.breakdown?.taxIncome ?? budget.income}</span>
@@ -1344,10 +1409,16 @@ export const GameHUD: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Tax & Interest */}
-                  <div className="space-y-2">
+                  {/* Tax & Interest (Laffer Efficiency) */}
+                  <div className="p-2.5 cmd-surface space-y-2">
                     <label className="flex justify-between text-slate-300">
-                      <span>Vergi Oranı</span><span className="font-mono-num">%{playerC.economy.taxRate}</span>
+                      <span>Vergi Oranı</span>
+                      <span className="font-mono-num">
+                        %{playerC.economy.taxRate}
+                        <span className={`ml-1.5 text-[10px] ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                          (Verim %{budget.collectionEfficiencyPct ?? 88} · Kaçak %{budget.taxEvasionPct ?? 12})
+                        </span>
+                      </span>
                     </label>
                     <input
                       type="range"
@@ -1358,7 +1429,12 @@ export const GameHUD: React.FC<Props> = ({
                       onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.taxRate = Number(e.target.value); })}
                       className="w-full accent-amber-500"
                     />
-                    <label className="flex justify-between text-slate-300">
+                    {playerC.economy.taxRate > 34 && (
+                      <div className="text-[10px] text-amber-300/90 leading-snug">
+                        Yüksek vergi Laffer eğrisi gereği kayıt dışılığı artırır ve reel tahsilat verimini düşürür.
+                      </div>
+                    )}
+                    <label className="flex justify-between text-slate-300 pt-1">
                       <span>Politika Faizi</span><span className="font-mono-num">%{playerC.economy.interestRate}</span>
                     </label>
                     <input
@@ -1766,8 +1842,30 @@ export const GameHUD: React.FC<Props> = ({
               {/* POLITICS TAB */}
               {activeTab === 'politics' && (
                 <div className="space-y-3">
+                  {/* 3-KPI Strip */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Meşruiyet</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${playerC.legitimacy < 35 ? 'text-rose-400' : 'text-sky-300'}`}>
+                        %{Math.round(playerC.legitimacy)}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Refah</div>
+                      <div className="font-mono-num text-xs font-bold text-amber-300 mt-0.5">
+                        %{Math.round(playerC.stability)}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Darbe Riski</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 truncate ${coupRisk.instabilityScore >= 60 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        {coupRisk.label}
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Politics 7 Sub-Tabs */}
-                  <div className="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
+                  <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
                     {(
                       [
                         ['general', 'Parti & İç Yapılar'],
@@ -1786,7 +1884,7 @@ export const GameHUD: React.FC<Props> = ({
                           key={id}
                           type="button"
                           onClick={() => setPoliticsSubTab(id)}
-                          className={`relative py-1 px-1 rounded font-semibold whitespace-nowrap shrink-0 transition ${
+                          className={`relative py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                             politicsSubTab === id
                               ? 'bg-amber-500 text-slate-950'
                               : 'text-slate-300 hover:bg-slate-800'
@@ -3767,8 +3865,28 @@ export const GameHUD: React.FC<Props> = ({
               {/* MILITARY TAB */}
               {activeTab === 'military' && (
                 <div className="space-y-3">
+                  {/* 3-KPI Strip */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Birlikler</div>
+                      <div className="font-mono-num text-xs font-bold text-amber-300 mt-0.5">{myArmies.length}</div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Toplam Güç</div>
+                      <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">
+                        {myArmies.reduce((s, a) => s + a.manpower, 0).toLocaleString('tr-TR')}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Aktif Cephe</div>
+                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${myWars.length > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
+                        {myWars.length}
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Military 4 Sub-Tabs */}
-                  <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
+                  <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
                     {(
                       [
                         ['forces', 'Kuvvetler'],
@@ -3781,7 +3899,7 @@ export const GameHUD: React.FC<Props> = ({
                         key={id}
                         type="button"
                         onClick={() => setMilSubTab(id)}
-                        className={`py-1 px-1 rounded font-semibold whitespace-nowrap shrink-0 transition ${
+                        className={`py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                           milSubTab === id
                             ? 'bg-amber-500 text-slate-950'
                             : 'text-slate-300 hover:bg-slate-800'
@@ -4878,39 +4996,62 @@ export const GameHUD: React.FC<Props> = ({
               {/* DIPLOMACY TAB */}
               {activeTab === 'diplomacy' && (
                 <div className="space-y-3">
-                  {/* Diplomacy 3 Sub-Tabs */}
+                  {/* Diplomacy 3-KPI Strip + 3 Sub-Tabs */}
                   {(() => {
                     const activeCouncilVotes = (state.worldCouncil?.resolutions || []).filter(
                       (r) => r.status === 'voting'
                     ).length;
+                    const alliesCount = Object.values(playerC.relations || {}).filter(
+                      (r) => (r.allianceUntilDay || 0) > state.day
+                    ).length;
                     return (
-                      <div className="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
-                        {(
-                          [
-                            ['bilateral', 'İkili & Koalisyon'],
-                            ['council', 'Dünya Konseyi'],
-                            ['memory', 'Hafıza & Kişilik'],
-                          ] as const
-                        ).map(([id, lbl]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setDipSubTab(id)}
-                            className={`relative py-1 px-1 rounded font-semibold whitespace-nowrap shrink-0 transition ${
-                              dipSubTab === id
-                                ? 'bg-amber-500 text-slate-950'
-                                : 'text-slate-300 hover:bg-slate-800'
-                            }`}
-                          >
-                            {lbl}
-                            {id === 'council' && activeCouncilVotes > 0 && (
-                              <span className="ml-1 inline-flex items-center justify-center px-1 rounded bg-rose-600 text-white font-mono-num text-[9px] leading-tight">
-                                {activeCouncilVotes}
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
+                      <>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div className="cmd-kpi-cell">
+                            <div className="cmd-section-label">Müttefikler</div>
+                            <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">{alliesCount}</div>
+                          </div>
+                          <div className="cmd-kpi-cell">
+                            <div className="cmd-section-label">Savaşlar</div>
+                            <div className={`font-mono-num text-xs font-bold mt-0.5 ${myWars.length > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
+                              {myWars.length}
+                            </div>
+                          </div>
+                          <div className="cmd-kpi-cell">
+                            <div className="cmd-section-label">Konsey Oy</div>
+                            <div className={`font-mono-num text-xs font-bold mt-0.5 ${activeCouncilVotes > 0 ? 'text-amber-300' : 'text-slate-300'}`}>
+                              {activeCouncilVotes}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
+                          {(
+                            [
+                              ['bilateral', 'İkili & Koalisyon'],
+                              ['council', 'Dünya Konseyi'],
+                              ['memory', 'Hafıza & Kişilik'],
+                            ] as const
+                          ).map(([id, lbl]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setDipSubTab(id)}
+                              className={`relative py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
+                                dipSubTab === id
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              {lbl}
+                              {id === 'council' && activeCouncilVotes > 0 && (
+                                <span className="ml-1 inline-flex items-center justify-center px-1 rounded bg-rose-600 text-white font-mono-num text-[9px] leading-tight">
+                                  {activeCouncilVotes}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </>
                     );
                   })()}
 
@@ -5406,22 +5547,30 @@ export const GameHUD: React.FC<Props> = ({
 
                 return (
                   <div className="space-y-2.5">
-                    <div className="text-slate-400 flex items-center justify-between text-[11px] gap-2">
-                      <span className="truncate">
-                        Hedef İl:{' '}
-                        <strong className="text-amber-300">
-                          {selectedProv?.owner === playerC.id ? selectedProv.name : 'Haritadan kendi ilinizi seçin'}
-                        </strong>
-                      </span>
-                      {selectedProv?.owner === playerC.id && (
-                        <span className="font-mono-num text-slate-400 shrink-0">
-                          {RESOURCE_INFO_TR[selectedProv.resource] || selectedProv.resource} · Slot {provSlotLimit}
-                        </span>
-                      )}
+                    {/* 3-KPI Strip */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Hedef İl</div>
+                        <div className="font-semibold text-[11px] text-amber-300 truncate mt-0.5">
+                          {selectedProv?.owner === playerC.id ? selectedProv.name : 'Haritadan seçin'}
+                        </div>
+                      </div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">İnşaat Kuyruğu</div>
+                        <div className="font-mono-num text-xs font-bold text-sky-300 mt-0.5">
+                          {myQueue.length} / {countryMaxQueue}
+                        </div>
+                      </div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">İl Slot</div>
+                        <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">
+                          {selectedProv?.owner === playerC.id ? `${provSlotLimit} slot` : '—'}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Active Construction Queue */}
-                    <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
+                    <div className="p-2.5 cmd-surface space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-amber-300">
                         <span>{t(lang, 'constQueueTitle')}</span>
                         <span className="font-mono-num text-slate-400">
@@ -5623,36 +5772,29 @@ export const GameHUD: React.FC<Props> = ({
                 return (
                   <div className="space-y-3">
                     {/* Capacity & Historical Year Summary */}
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800 space-y-1.5 text-[11px]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-300">
-                          Tarih: <b className="font-mono-num text-amber-300">{currentYear}</b> · Kapasite:{' '}
-                          <b className="font-mono-num text-sky-300">{apInfo.totalAp} AP/ay</b>
-                        </span>
-                        <span className="text-slate-400 font-mono-num">
-                          Tamamlanan: {playerC.completedTechs.length}/{visibleNodes.length}
-                        </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Dönem / Hız</div>
+                        <div className="font-mono-num text-xs font-bold text-amber-300 mt-0.5">
+                          {currentYear} · {apInfo.totalAp} AP
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-center">
-                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Kurum AP</div>
-                          <div className="text-emerald-300 font-bold">+{apInfo.instAp}</div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Tamamlanan</div>
+                        <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">
+                          {playerC.completedTechs.length}/{visibleNodes.length}
                         </div>
-                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Bilim İnsanı</div>
-                          <div className="text-sky-300 font-bold">+{apInfo.scientistAp}</div>
-                        </div>
-                        <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Yabancı Bağ.</div>
-                          <div className={rs.security.foreignDependencyPct > 50 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>
-                            %{rs.security.foreignDependencyPct}
-                          </div>
+                      </div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Yabancı Bağ.</div>
+                        <div className={`font-mono-num text-xs font-bold mt-0.5 ${rs.security.foreignDependencyPct > 50 ? 'text-rose-400' : 'text-sky-300'}`}>
+                          %{rs.security.foreignDependencyPct}
                         </div>
                       </div>
                     </div>
 
                     {/* Sub-tabs */}
-                    <div className="grid grid-cols-4 gap-1 text-[10px]">
+                    <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
                       {([
                         { id: 'projects', label: 'Projeler & TRL' },
                         { id: 'institutions', label: 'Kurum & Ekip' },
@@ -5663,10 +5805,10 @@ export const GameHUD: React.FC<Props> = ({
                           key={tab.id}
                           type="button"
                           onClick={() => setRdSubTab(tab.id)}
-                          className={`py-1.5 px-1 rounded border font-semibold whitespace-nowrap shrink-0 transition ${
+                          className={`py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                             rdSubTab === tab.id
-                              ? 'bg-amber-500 text-slate-950 border-amber-400'
-                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'text-slate-300 hover:bg-slate-800'
                           }`}
                         >
                           {tab.label}
@@ -6214,6 +6356,24 @@ export const GameHUD: React.FC<Props> = ({
 
                 return (
                   <div className="space-y-3">
+                    {/* 3-KPI Strip */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Lider</div>
+                        <div className="font-semibold text-[11px] text-amber-300 truncate mt-0.5">{leader?.name || 'Yok'}</div>
+                      </div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Aile / Elit</div>
+                        <div className="font-mono-num text-xs font-bold text-sky-300 mt-0.5">{personPool.length}</div>
+                      </div>
+                      <div className="cmd-kpi-cell">
+                        <div className="cmd-section-label">Kişisel Kasa</div>
+                        <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">
+                          {formatCurrencyAmount(playerC.economy.secretTreasury, playerC, { lang, compact: true })}
+                        </div>
+                      </div>
+                    </div>
+
                     {leader && (() => {
                       const psych = ensureLeaderPsych(leader);
                       const retiredChars = Object.values(state.characters).filter(
@@ -6224,7 +6384,7 @@ export const GameHUD: React.FC<Props> = ({
                         .filter((ch) => Boolean(ch && ch.isAlive && ch.age >= 18));
                       return (
                         <div className="space-y-2">
-                          <div className="p-3 rounded bg-slate-900 border border-slate-800 space-y-2.5">
+                          <div className="p-3 cmd-surface space-y-2.5">
                             <div className="flex items-center gap-3">
                               <PortraitAvatar character={leader} size={60} />
                               <div className="min-w-0">
@@ -6650,11 +6810,29 @@ export const GameHUD: React.FC<Props> = ({
               {/* INTRIGUE TAB (with Devlet Dışı Silahlı Örgütler) */}
               {activeTab === 'intrigue' && (
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded border border-slate-800 text-[10px]">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Hedef Ülke</div>
+                      <div className="font-semibold text-[11px] text-amber-300 truncate mt-0.5">{targetC?.nameTR || 'Yok'}</div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Şantaj Dosyası</div>
+                      <div className="font-mono-num text-xs font-bold text-rose-400 mt-0.5">
+                        {Object.keys(playerC.blackmailDossiers || {}).length}
+                      </div>
+                    </div>
+                    <div className="cmd-kpi-cell">
+                      <div className="cmd-section-label">Örtülü Fon</div>
+                      <div className="font-mono-num text-xs font-bold text-sky-300 mt-0.5">
+                        {formatCurrencyAmount(playerC.economy.secretTreasury, playerC, { lang, compact: true })}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="cmd-subtabs grid grid-cols-2 gap-1 text-[10px]">
                     <button
                       type="button"
                       onClick={() => setIntrigueSubTab('ops')}
-                      className={`py-1.5 rounded font-semibold transition ${
+                      className={`py-1.5 rounded-lg font-semibold whitespace-nowrap transition ${
                         intrigueSubTab === 'ops'
                           ? 'bg-amber-500 text-slate-950'
                           : 'text-slate-300 hover:bg-slate-800'
@@ -6665,7 +6843,7 @@ export const GameHUD: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setIntrigueSubTab('armed_groups')}
-                      className={`py-1.5 rounded font-semibold transition ${
+                      className={`py-1.5 rounded-lg font-semibold whitespace-nowrap transition ${
                         intrigueSubTab === 'armed_groups'
                           ? 'bg-rose-600 text-white'
                           : 'text-slate-300 hover:bg-slate-800'
@@ -6773,6 +6951,7 @@ export const GameHUD: React.FC<Props> = ({
                   )}
                 </div>
               )}
+              </div>
             </aside>
           )}
         </div>
@@ -8048,7 +8227,7 @@ export const GameHUD: React.FC<Props> = ({
         {/* Live News & MP Chat */}
         <div className="pointer-events-auto w-80 max-w-[90vw] bg-slate-950/92 border border-slate-800 rounded-lg p-2.5 text-xs space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Dünya Haber Akışı</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">{t(lang, 'worldNewsFeed')}</span>
             {onOpenNewspaper && (
               <button
                 type="button"
@@ -8056,7 +8235,7 @@ export const GameHUD: React.FC<Props> = ({
                 className="text-[10px] text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <Newspaper className="w-3 h-3" />
-                Gazete
+                {t(lang, 'newspaper')}
               </button>
             )}
           </div>
@@ -8110,7 +8289,7 @@ export const GameHUD: React.FC<Props> = ({
                 <input
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Çok oyunculu sohbet..."
+                  placeholder={t(lang, 'mpChatPlaceholder')}
                   className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px]"
                 />
                 <button type="submit" className="px-2 rounded bg-blue-600 text-white">
@@ -8125,15 +8304,15 @@ export const GameHUD: React.FC<Props> = ({
         <div className="pointer-events-auto bg-slate-950/92 border border-slate-800 rounded-lg p-1 flex flex-wrap items-center gap-1">
           {(
             [
-              ['political', 'Siyasi'],
-              ['war', 'Savaş'],
-              ['resources', 'Kaynak'],
-              ['loyalty', 'Sadakat'],
-              ['alliances', 'İttifak'],
-              ['terrain', 'Arazi'],
-              ['water', 'Su & Baraj'],
-              ['religion', 'Din'],
-              ['factions', 'Örgütler'],
+              ['political', t(lang, 'mapPolitical')],
+              ['war', t(lang, 'mapWar')],
+              ['resources', t(lang, 'mapResources')],
+              ['loyalty', t(lang, 'mapLoyalty')],
+              ['alliances', t(lang, 'mapAlliances')],
+              ['terrain', t(lang, 'mapTerrain')],
+              ['water', t(lang, 'mapWater')],
+              ['religion', t(lang, 'mapReligion')],
+              ['factions', t(lang, 'mapFactions')],
             ] as [MapMode, string][]
           ).map(([mode, lbl]) => (
             <button
@@ -8170,6 +8349,29 @@ export const GameHUD: React.FC<Props> = ({
               </button>
             </div>
             <div className="p-4 space-y-3">
+              <div>
+                <div className="text-slate-300 font-medium mb-1">{t(lang, 'language')}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    ['tr', 'Türkçe (TR)'],
+                    ['en', 'English (EN)'],
+                  ] as const).map(([code, lbl]) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, language: code })}
+                      className={`py-1.5 px-2 rounded font-semibold border transition ${
+                        (settings.language || 'tr') === code
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <div className="flex justify-between text-slate-300">
                   <span>{t(lang, 'zoomSensitivity')}</span>
@@ -8278,3 +8480,5 @@ export const GameHUD: React.FC<Props> = ({
     </div>
   );
 };
+
+export const GameHUD = React.memo(GameHUDInner);

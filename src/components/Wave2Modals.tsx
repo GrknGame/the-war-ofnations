@@ -17,6 +17,7 @@ import {
   getCurrencyTableSnapshot,
 } from '../engine/currency';
 import { resolvePlayerDecisionEvent } from '../engine/decisionEvents';
+import { resolveLeaderDialogue } from '../engine/leaderDialogues';
 import { DECISION_EVENT_CATEGORY_META } from '../data/decisionEvents';
 import { issueBond, sellGoldReserve } from '../engine/centralBank';
 import { PEOPLES_CATALOG } from '../data/peoplesCatalog';
@@ -231,6 +232,142 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                           <span>{opt.lockedReason}</span>
                         </div>
                       )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 1b. Leader Dialogue & Border Buildup Meeting Modal */}
+      {state.pendingModals.leaderDialogue && playerC && (() => {
+        const dlg = state.pendingModals.leaderDialogue;
+        const partnerC = state.countries[dlg.countryId];
+        const isBorderAlarm = dlg.kind === 'border_tension' || dlg.kind === 'war_crisis';
+        const kindBadge =
+          dlg.kind === 'border_tension'
+            ? lang === 'en' ? 'Border Alert & Urgent Summit' : 'Sınır Alarmı & Acil Görüşme'
+            : dlg.kind === 'war_crisis'
+            ? lang === 'en' ? 'Hot-Line Crisis Summit' : 'Kriz & Sıcak Hat Görüşmesi'
+            : dlg.kind === 'treaty_summit'
+            ? lang === 'en' ? 'Treaty Implementation Summit' : 'Anlaşma Protokolü Görüşmesi'
+            : dlg.kind === 'trade_summit'
+            ? lang === 'en' ? 'Trade & Energy Delegation' : 'Ticaret & Tedarik Heyeti'
+            : dlg.kind === 'intel_crisis'
+            ? lang === 'en' ? 'Covert Operations Channel' : 'Gizli İstihbarat Kanalı'
+            : dlg.kind === 'domestic_cabinet'
+            ? lang === 'en' ? 'Cabinet & Command Briefing' : 'Kabine & Komuta Brifingi'
+            : dlg.kind === 'diplomatic_action'
+            ? lang === 'en' ? 'Bilateral Envoy Summit' : 'İkili Diplomasi Görüşmesi'
+            : lang === 'en' ? 'Diplomatic Leader Summit' : 'Diplomatik Lider Görüşmesi';
+        const isDomestic = dlg.kind === 'domestic_cabinet';
+        const relScore = playerC.relations[dlg.countryId]?.score ?? 0;
+        const speakerChar = state.characters[dlg.speakerCharId] || {
+          id: dlg.speakerCharId,
+          name: dlg.speakerName,
+          age: dlg.speakerAge ?? 48,
+          role: 'leader' as const,
+          countryId: dlg.countryId,
+          isAlive: true,
+          fatherId: null,
+          motherId: null,
+          spouseId: null,
+          childrenIds: [],
+          dna: dlg.speakerDna,
+          stats: { management: 50, admin: 50, military: 50, finance: 50, diplomacy: 50, intrigue: 50 },
+          traits: [],
+          ambition: 50,
+          opinionOfLeader: relScore,
+          memories: {},
+        };
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className={`cmd-surface rounded-lg max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl border ${
+              isBorderAlarm ? 'border-amber-500/70' : dlg.kind === 'intel_crisis' ? 'border-purple-500/60' : 'border-sky-500/60'
+            }`}>
+              <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="shrink-0">
+                    <PortraitAvatar character={speakerChar} size={52} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className={`text-[10px] font-semibold uppercase tracking-wider ${
+                      isBorderAlarm ? 'text-amber-300' : dlg.kind === 'intel_crisis' ? 'text-purple-300' : 'text-sky-300'
+                    }`}>
+                      {kindBadge}
+                      {!isDomestic && ` · ${lang === 'en' ? 'Relation' : 'İlişki'} ${relScore > 0 ? `+${relScore}` : relScore}`}
+                    </div>
+                    <h3 className="font-display text-base font-bold text-slate-100 mt-0.5 break-words">{dlg.title}</h3>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {dlg.speakerName} — {dlg.speakerTitle}
+                    </div>
+                  </div>
+                </div>
+                {partnerC && (
+                  <div className="shrink-0 text-right font-mono-num">
+                    <div className="text-xs font-bold text-slate-200">{partnerC.iso2}</div>
+                    <div className="text-[10px] text-amber-300">
+                      {lang === 'en' ? `Tension ${dlg.tensionScore}%` : `Gerilim %${dlg.tensionScore}`}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="cmd-inset p-3.5 text-xs text-slate-200 leading-relaxed italic">
+                {dlg.quote}
+              </div>
+
+              <div className="space-y-2">
+                {dlg.options.map((opt) => {
+                  const costLabel =
+                    opt.budgetCostBase && opt.budgetCostBase > 0
+                      ? `-${formatCurrencyAmount(opt.budgetCostBase, playerC, { lang, compact: true })}`
+                      : opt.budgetGainBase && opt.budgetGainBase > 0
+                      ? `+${formatCurrencyAmount(opt.budgetGainBase, playerC, { lang, compact: true })}`
+                      : lang === 'en'
+                      ? 'Budget Neutral'
+                      : 'Nötr Bütçe';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const next = structuredClone(state);
+                        resolveLeaderDialogue(next, opt.id);
+                        onUpdateState(next);
+                      }}
+                      className={`w-full p-3 rounded border text-left space-y-1.5 transition ${
+                        opt.isRecommended
+                          ? 'bg-slate-950/90 hover:bg-slate-800/90 border-amber-500/60'
+                          : 'bg-slate-950/80 hover:bg-slate-800/80 border-slate-700/80 hover:border-sky-500/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-semibold text-amber-300 break-words">{opt.label}</span>
+                          {opt.isRecommended && (
+                            <span className="text-[9px] font-semibold text-emerald-300 shrink-0 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-2.5 h-2.5" /> {lang === 'en' ? 'Recommended' : 'Önerilen'}
+                            </span>
+                          )}
+                        </div>
+                        <span className={`text-[10px] font-mono-num whitespace-nowrap shrink-0 ${
+                          opt.budgetGainBase ? 'text-emerald-300' : opt.budgetCostBase ? 'text-rose-300' : 'text-slate-400'
+                        }`}>
+                          {costLabel}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300">{opt.desc}</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] pt-0.5">
+                        <div className="px-2 py-1 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-300">
+                          <b>{lang === 'en' ? 'Pro:' : 'Artı:'}</b> {opt.proSummary}
+                        </div>
+                        <div className="px-2 py-1 rounded bg-rose-950/40 border border-rose-500/30 text-rose-300">
+                          <b>{lang === 'en' ? 'Con:' : 'Eksi:'}</b> {opt.conSummary}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}
@@ -459,8 +596,8 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(['tr', 'en', 'fr', 'ja'] as Language[]).map((l) => {
+              <div className="grid grid-cols-2 gap-2">
+                {(['tr', 'en'] as Language[]).map((l) => {
                   const missing = translationAudit.coverage.missingByLang[l] || [];
                   return (
                     <div key={l} className="p-2.5 rounded bg-slate-950 border border-slate-800">
