@@ -837,6 +837,15 @@ export interface CentralBankState {
   isGoldEstimated?: boolean;
 }
 
+export interface TaxBreakdown {
+  incomeTax: number;    // Gelir Vergisi (5-55%)
+  corporateTax: number; // Kurumlar Vergisi (5-50%)
+  vatTax: number;       // KDV / Tüketim Vergisi (0-35%)
+  customsTax: number;   // Gümrük & İthalat Vergisi (0-45%)
+  wealthTax: number;    // Servet & Lüks Vergisi (0-40%)
+  agriTax: number;      // Tarım & Toprak Vergisi (0-35%)
+}
+
 export interface CountryEconomy {
   treasury: number; // Base USD-equivalent internal units (10,000 start across all countries)
   secretTreasury: number;
@@ -849,7 +858,8 @@ export interface CountryEconomy {
   debt: number;
   interestRate: number; // %
   inflation: number;    // %
-  taxRate: number;      // 5 - 55%
+  taxRate: number;      // 5 - 55% (weighted effective rate synced from taxBreakdown)
+  taxBreakdown?: TaxBreakdown;
   spending: {
     military: number;   // 0-100 slider
     welfare: number;

@@ -296,22 +296,26 @@ export async function saveGameOfflineAndCloud(
     console.warn('IndexedDB save fallback:', err);
   }
 
-  // 2. Cloud backup via Express API
+  // 2. Cloud backup via Express API (skipped automatically on static hosts)
   try {
-    await fetch('/api/saves', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: record.id,
-        userId: record.userId,
-        name: record.name,
-        mode: record.mode,
-        countryId: record.countryId,
-        scenarioId: record.scenarioId,
-        dateStr: record.dateStr,
-        payload: { state, playerAssignments },
-      }),
+    const { safeApiFetch } = await import('./apiClient');
+    const serialized = JSON.stringify({
+      id: record.id,
+      userId: record.userId,
+      name: record.name,
+      mode: record.mode,
+      countryId: record.countryId,
+      scenarioId: record.scenarioId,
+      dateStr: record.dateStr,
+      payload: { state, playerAssignments },
     });
+    if (serialized.length < 18_000_000) {
+      await safeApiFetch('/api/saves', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: serialized,
+      });
+    }
   } catch {
     // Offline mode safely keeps local IndexedDB save
   }
@@ -340,8 +344,9 @@ export async function listAllSaves(userId: string): Promise<SaveSlotMeta[]> {
 
   // Cloud saves
   try {
-    const res = await fetch(`/api/saves?userId=${encodeURIComponent(userId)}`);
-    if (res.ok) {
+    const { safeApiFetch } = await import('./apiClient');
+    const res = await safeApiFetch(`/api/saves?userId=${encodeURIComponent(userId)}`);
+    if (res && res.ok) {
       const data = (await res.json()) as { saves: SaveSlotMeta[] };
       for (const s of data.saves || []) {
         if (!map.has(s.id)) map.set(s.id, s);
@@ -368,8 +373,9 @@ export async function loadSaveById(id: string): Promise<SaveRecord | null> {
   } catch {}
 
   try {
-    const res = await fetch(`/api/saves/${encodeURIComponent(id)}`);
-    if (res.ok) {
+    const { safeApiFetch } = await import('./apiClient');
+    const res = await safeApiFetch(`/api/saves/${encodeURIComponent(id)}`);
+    if (res && res.ok) {
       const data = (await res.json()) as {
         save: SaveSlotMeta & { payload: { state: GameState; playerAssignments?: Record<string, string> } };
       };
@@ -400,6 +406,7 @@ export async function deleteSaveById(id: string) {
     });
   } catch {}
   try {
-    await fetch(`/api/saves/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const { safeApiFetch } = await import('./apiClient');
+    await safeApiFetch(`/api/saves/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch {}
 }

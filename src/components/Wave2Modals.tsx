@@ -284,13 +284,13 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
         };
         return (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-4">
-            <div className={`cmd-surface rounded-lg max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl border ${
-              isBorderAlarm ? 'border-amber-500/70' : dlg.kind === 'intel_crisis' ? 'border-purple-500/60' : 'border-sky-500/60'
+            <div className={`cmd-surface rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl border ${
+              isBorderAlarm ? 'border-amber-500/60' : dlg.kind === 'intel_crisis' ? 'border-purple-500/55' : 'border-sky-500/55'
             }`}>
               <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="shrink-0">
-                    <PortraitAvatar character={speakerChar} size={52} />
+                    <PortraitAvatar character={speakerChar} size={56} />
                   </div>
                   <div className="min-w-0">
                     <div className={`text-[10px] font-semibold uppercase tracking-wider flex flex-wrap items-center gap-1.5 ${
@@ -326,19 +326,31 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                         ? `Tension ${dlg.tensionScore}%`
                         : `Gerilim %${dlg.tensionScore}`}
                     </div>
+                    {(dlg.totalStages ?? 1) > 1 && (
+                      <div className="flex items-center justify-end gap-1 mt-1.5">
+                        {Array.from({ length: dlg.totalStages ?? 1 }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`h-1.5 rounded-full transition-all ${
+                              idx + 1 <= (dlg.stage ?? 1) ? 'w-4 bg-amber-400' : 'w-2 bg-slate-700'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
 
               {(dlg.transcript || []).length > 0 && (
-                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                   {(dlg.transcript || []).map((entry, idx) => (
                     <div
                       key={idx}
-                      className={`rounded-lg px-3 py-2 text-[11px] leading-relaxed border ${
+                      className={`rounded-lg px-3.5 py-2.5 text-[11px] leading-relaxed border ${
                         entry.isPlayer
-                          ? 'bg-sky-950/45 border-sky-500/35 text-sky-100 ml-4'
-                          : 'bg-slate-900/80 border-slate-700/70 text-slate-300 mr-4'
+                          ? 'bg-sky-950/45 border-sky-500/35 text-sky-100 ml-5'
+                          : 'bg-slate-900/80 border-slate-700/70 text-slate-300 mr-5'
                       }`}
                     >
                       <div className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">
@@ -351,7 +363,7 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                 </div>
               )}
 
-              <div className="cmd-inset p-3.5 text-xs text-slate-100 leading-relaxed italic border-l-2 border-amber-400/70">
+              <div className="cmd-inset rounded-lg p-4 text-[13px] text-slate-100 leading-relaxed italic border border-amber-500/25">
                 {dlg.quote}
               </div>
 

@@ -1,3 +1,5 @@
+import { safeApiFetch } from './apiClient';
+
 export interface LabelCoord {
   x: number;
   y: number;
@@ -31,8 +33,8 @@ export async function loadSavedMapLabels(): Promise<MapLabelsPayload> {
   } catch {}
 
   try {
-    const res = await fetch('/api/map-labels', { cache: 'no-store' });
-    if (res.ok) {
+    const res = await safeApiFetch('/api/map-labels', { cache: 'no-store' });
+    if (res && res.ok) {
       const data = (await res.json()) as {
         countries?: Record<string, LabelCoord>;
         provinces?: Record<string, LabelCoord>;
@@ -80,12 +82,12 @@ export async function saveMapLabelsToDatabase(
   }
 
   try {
-    const res = await fetch('/api/map-labels', {
+    const res = await safeApiFetch('/api/map-labels', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ countries, provinces: provRecord }),
     });
-    if (res.ok) {
+    if (res && res.ok) {
       const data = (await res.json()) as {
         ok: boolean;
         countCountries: number;
@@ -116,6 +118,6 @@ export async function resetAllMapLabelsInDatabase(): Promise<void> {
     localStorage.removeItem(LOCAL_LABELS_KEY);
   } catch {}
   try {
-    await fetch('/api/map-labels', { method: 'DELETE' });
+    await safeApiFetch('/api/map-labels', { method: 'DELETE' });
   } catch {}
 }

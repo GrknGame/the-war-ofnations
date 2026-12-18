@@ -69,6 +69,7 @@ import {
   ScientistSpecialty,
   SocialClassId,
   StatBlock,
+  TaxBreakdown,
   UnitType,
 } from '../types/game';
 import { PortraitAvatar } from './PortraitAvatar';
@@ -82,15 +83,20 @@ import { triggerContextualLeaderDialogue } from '../engine/leaderDialogues';
 import { measureClick, measureSync } from '../utils/perfMonitor';
 import { formatGameDate, getCurrentYear } from '../engine/dynasty';
 import {
+  computeDetailedTaxEffects,
   computeMonthlyBudget,
+  computeWeightedTaxRate,
   constructBuilding,
   divertPersonalResource,
   generateAdvisorReport,
+  getEffectiveTaxBreakdown,
   getPersonalDiversionCaps,
   injectPersonalResourceToState,
   printUnbackedMoney,
   repayDebt,
+  setCountryTaxSector,
   takeLoan,
+  TAX_SECTOR_LIMITS,
 } from '../engine/economy';
 import {
   assignScientistToTech,
@@ -712,6 +718,7 @@ const GameHUDInner: React.FC<Props> = ({
                   fuelCost: 0,
                   stateSpendingCost: 0,
                   interestAndVetCost: 0,
+                  buildingUpkeep: 0,
                   armedGroupDragCost: 0,
                 },
               }
@@ -1294,26 +1301,95 @@ const GameHUDInner: React.FC<Props> = ({
 
               <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
               {/* ECONOMY TAB */}
-              {activeTab === 'economy' && (
+              {activeTab === 'economy' && (() => {
+                const isTr = lang !== 'en';
+                const taxBd = getEffectiveTaxBreakdown(playerC);
+                const effTaxRate = playerC.economy.taxBreakdown ? computeWeightedTaxRate(taxBd) : playerC.economy.taxRate;
+                const taxFx = computeDetailedTaxEffects(taxBd);
+                const revTotal = Math.max(1, budget.income);
+                const taxShare = Math.round(((budget.breakdown?.taxIncome ?? 0) / revTotal) * 100);
+                const bldShare = Math.round(((budget.breakdown?.buildingAndStraitRev ?? 0) / revTotal) * 100);
+                const trdShare = Math.max(0, 100 - taxShare - bldShare);
+                const expRatio = Math.min(100, Math.round((budget.expense / Math.max(1, budget.income, budget.expense)) * 100));
+                const incRatio = Math.min(100, Math.round((budget.income / Math.max(1, budget.income, budget.expense)) * 100));
+                const taxSectors: Array<{
+                  key: keyof TaxBreakdown;
+                  label: string;
+                  hint: string;
+                  tone: string;
+                }> = [
+                  {
+                    key: 'incomeTax',
+                    label: isTr ? 'Gelir Vergisi' : 'Income Tax',
+                    hint: taxFx.workerHappinessDelta < 0
+                      ? (isTr ? `Halk memnuniyeti ${taxFx.workerHappinessDelta.toFixed(1)}/ay` : `Mood ${taxFx.workerHappinessDelta.toFixed(1)}/mo`)
+                      : (isTr ? `Dengeli · +${taxFx.workerHappinessDelta.toFixed(1)}/ay` : `Balanced · +${taxFx.workerHappinessDelta.toFixed(1)}/mo`),
+                    tone: taxBd.incomeTax > 30 ? 'text-rose-400' : taxBd.incomeTax > 24 ? 'text-amber-300' : 'text-emerald-400',
+                  },
+                  {
+                    key: 'corporateTax',
+                    label: isTr ? 'Kurumlar Vergisi' : 'Corporate Tax',
+                    hint: isTr
+                      ? `Sanayi verimi %${Math.round(taxFx.corpActivityMult * 100)}`
+                      : `Industry output ${Math.round(taxFx.corpActivityMult * 100)}%`,
+                    tone: taxBd.corporateTax > 28 ? 'text-rose-400' : taxBd.corporateTax > 22 ? 'text-amber-300' : 'text-emerald-400',
+                  },
+                  {
+                    key: 'vatTax',
+                    label: isTr ? 'KDV / Tüketim' : 'VAT / Sales',
+                    hint: isTr
+                      ? `Enflasyon ${taxFx.vatInflationDelta >= 0 ? '+' : ''}%${taxFx.vatInflationDelta.toFixed(2)}/ay`
+                      : `Inflation ${taxFx.vatInflationDelta >= 0 ? '+' : ''}${taxFx.vatInflationDelta.toFixed(2)}%/mo`,
+                    tone: taxBd.vatTax > 22 ? 'text-rose-400' : taxBd.vatTax > 18 ? 'text-amber-300' : 'text-sky-300',
+                  },
+                  {
+                    key: 'customsTax',
+                    label: isTr ? 'Gümrük / İthalat' : 'Customs / Tariffs',
+                    hint: isTr
+                      ? `Tarife x${taxFx.customsRevenueBonus.toFixed(2)} · Hacim %${Math.round(taxFx.customsTradeMult * 100)}`
+                      : `Tariff x${taxFx.customsRevenueBonus.toFixed(2)} · Vol ${Math.round(taxFx.customsTradeMult * 100)}%`,
+                    tone: taxBd.customsTax > 26 ? 'text-amber-300' : 'text-sky-300',
+                  },
+                  {
+                    key: 'wealthTax',
+                    label: isTr ? 'Servet & Lüks' : 'Wealth & Luxury',
+                    hint: taxFx.wealthStabilityDelta < 0
+                      ? (isTr ? `Sermaye tepkisi ${taxFx.wealthStabilityDelta.toFixed(2)}/ay` : `Capital flight ${taxFx.wealthStabilityDelta.toFixed(2)}/mo`)
+                      : (isTr ? `İstikrar +${taxFx.wealthStabilityDelta.toFixed(2)}/ay` : `Stability +${taxFx.wealthStabilityDelta.toFixed(2)}/mo`),
+                    tone: taxBd.wealthTax > 22 ? 'text-rose-400' : 'text-emerald-400',
+                  },
+                  {
+                    key: 'agriTax',
+                    label: isTr ? 'Tarım & Toprak' : 'Agriculture',
+                    hint: isTr
+                      ? `Gıda verimi %${Math.round(taxFx.agriFoodMult * 100)}`
+                      : `Food yield ${Math.round(taxFx.agriFoodMult * 100)}%`,
+                    tone: taxBd.agriTax > 20 ? 'text-rose-400' : taxBd.agriTax > 14 ? 'text-amber-300' : 'text-emerald-400',
+                  },
+                ];
+
+                return (
                 <div className="space-y-3">
-                  {/* 3-KPI Strip */}
-                  <div className="grid grid-cols-3 gap-1.5">
+                  {/* 4-KPI Modern Strip */}
+                  <div className="grid grid-cols-2 gap-1.5">
                     <div className="cmd-kpi-cell">
-                      <div className="cmd-section-label">Aylık Net</div>
-                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${budget.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {budget.net >= 0 ? '+' : ''}{budget.net.toLocaleString('tr-TR')}
+                      <div className="cmd-section-label">{isTr ? 'Aylık Net Bütçe' : 'Monthly Net'}</div>
+                      <div className={`font-mono-num text-sm font-bold mt-0.5 ${budget.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {budget.net >= 0 ? '+' : ''}{budget.net.toLocaleString('tr-TR')} <span className="text-[10px] font-medium text-slate-400">{playerC.currencyCode}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                        {isTr ? 'Gelir' : 'In'}: +{budget.income.toLocaleString('tr-TR')} · {isTr ? 'Gider' : 'Out'}: -{budget.expense.toLocaleString('tr-TR')}
                       </div>
                     </div>
                     <div className="cmd-kpi-cell">
-                      <div className="cmd-section-label">Enflasyon</div>
-                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${playerC.economy.inflation > 15 ? 'text-rose-400' : 'text-amber-300'}`}>
-                        %{playerC.economy.inflation}
+                      <div className="cmd-section-label">{isTr ? 'Enflasyon / Faiz' : 'Inflation / Rate'}</div>
+                      <div className="flex items-baseline gap-1.5 mt-0.5 font-mono-num text-sm font-bold">
+                        <span className={playerC.economy.inflation > 15 ? 'text-rose-400' : 'text-amber-300'}>%{playerC.economy.inflation}</span>
+                        <span className="text-slate-600">/</span>
+                        <span className="text-sky-300">%{playerC.economy.interestRate}</span>
                       </div>
-                    </div>
-                    <div className="cmd-kpi-cell">
-                      <div className="cmd-section-label">Tahsilat</div>
-                      <div className={`font-mono-num text-xs font-bold mt-0.5 ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'text-rose-400' : 'text-sky-300'}`}>
-                        %{budget.collectionEfficiencyPct ?? 88}
+                      <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                        {isTr ? 'Tahsilat' : 'Eff.'}: <span className={(budget.collectionEfficiencyPct ?? 88) < 65 ? 'text-rose-400' : 'text-emerald-400'}>%{budget.collectionEfficiencyPct ?? 88}</span> · {isTr ? 'Borç' : 'Debt'}: {playerC.economy.debt.toLocaleString('tr-TR')}
                       </div>
                     </div>
                   </div>
@@ -1321,19 +1397,20 @@ const GameHUDInner: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setShowTradeCenter(true)}
-                    className="w-full py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-200 font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition"
+                    className="w-full py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/45 text-emerald-200 font-semibold text-xs flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition"
                   >
-                    <Ship className="w-4 h-4 text-emerald-400" />
-                    <span>Uluslararası Ticaret Merkezini Aç (8 Modül)</span>
+                    <Ship className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{isTr ? 'Uluslararası Ticaret Merkezini Aç (8 Modül)' : 'Open Trade Center (8 Modules)'}</span>
                   </button>
+
                   {/* Economy 4 Sub-Tabs */}
                   <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
                     {(
                       [
-                        ['budget', 'Bütçe'],
-                        ['chains', 'Sanayi'],
-                        ['logistics', 'Lojistik'],
-                        ['market', 'Borsa'],
+                        ['budget', isTr ? 'Bütçe & Vergi' : 'Budget'],
+                        ['chains', isTr ? 'Sanayi' : 'Industry'],
+                        ['logistics', isTr ? 'Lojistik' : 'Logistics'],
+                        ['market', isTr ? 'Borsa' : 'Market'],
                       ] as const
                     ).map(([id, lbl]) => (
                       <button
@@ -1353,192 +1430,302 @@ const GameHUDInner: React.FC<Props> = ({
 
                   {econSubTab === 'budget' && (
                     <div className="space-y-3">
-                  <div className="p-2.5 cmd-surface space-y-1 font-mono-num text-[11px]">
-                    <div className="flex justify-between">
-                      <span className="text-slate-300">Vergi Geliri:</span>
-                      <span className="text-emerald-400">+{budget.breakdown?.taxIncome ?? budget.income}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Bina / Boğaz / Ticaret:</span>
-                      <span className="text-emerald-300">+{((budget.breakdown?.buildingAndStraitRev || 0) + (budget.breakdown?.tradeIncome || 0))}</span>
-                    </div>
-                    <div className="border-t border-slate-800/70 my-1" />
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Personel Maaşları:</span>
-                      <span className="text-rose-300">-{budget.breakdown?.personnelCost || 0}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Askerî Bakım:</span>
-                      <span className="text-rose-300">-{budget.breakdown?.milCost || 0}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Yakıt Gideri:</span>
-                      <span className="text-rose-300">-{budget.breakdown?.fuelCost || 0}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Devlet Giderleri & Faiz:</span>
-                      <span className="text-rose-300">-{((budget.breakdown?.stateSpendingCost || 0) + (budget.breakdown?.interestAndVetCost || 0))}</span>
-                    </div>
-                    {(budget.breakdown?.armedGroupDragCost || 0) > 0 && (
-                      <div className="flex justify-between">
-                        <span className="text-rose-300">Örgüt Kaybı:</span>
-                        <span className="text-rose-400">-{budget.breakdown?.armedGroupDragCost}</span>
-                      </div>
-                    )}
-                    <div className="border-t border-slate-800 pt-1 flex justify-between font-bold">
-                      <span>Aylık Net Bütçe:</span>
-                      <span className={budget.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                        {budget.net >= 0 ? '+' : ''}{budget.net} {playerC.currencyCode}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-[10px] pt-0.5 text-slate-400">
-                      <span>Enflasyon / Faiz: <b className="text-amber-300">%{playerC.economy.inflation} / %{playerC.economy.interestRate}</b></span>
-                      <span>Borç: <b className="text-rose-400">{playerC.economy.debt.toLocaleString()}</b></span>
-                    </div>
-                  </div>
-
-                  {/* Quick Emergency Oil Purchase */}
-                  <div className="p-2 rounded bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="min-w-0">
-                      <div className="text-slate-200 font-semibold">
-                        Petrol Stoku: <span className="font-mono-num text-amber-300">{Math.round(playerC.economy.resources.oil)}</span>
-                        {fuelProfile && (
-                          <span className="text-[10px] text-slate-400 ml-1.5 font-mono-num">
-                            ({fuelProfile.monthsRemaining >= 999 ? '∞' : `${fuelProfile.monthsRemaining} ay yeter`})
+                      {/* Visual Income vs Expense Breakdown Card */}
+                      <div className="p-3 cmd-surface space-y-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-200">{isTr ? 'Gelir / Gider Dengesi' : 'Cashflow Balance'}</span>
+                          <span className="text-[10px] font-mono-num text-slate-400">
+                            {isTr ? 'Vergi' : 'Tax'} %{taxShare} · {isTr ? 'Bina/Boğaz' : 'Bld/Str'} %{bldShare} · {isTr ? 'Tic.' : 'Trd'} %{trdShare}
                           </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 text-[10px] font-mono-num">
+                            <span className="w-10 text-emerald-400 shrink-0">{isTr ? 'Gelir' : 'In'}</span>
+                            <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden flex">
+                              <div className="h-full bg-emerald-500" style={{ width: `${Math.round((incRatio * taxShare) / 100)}%` }} />
+                              <div className="h-full bg-sky-500" style={{ width: `${Math.round((incRatio * bldShare) / 100)}%` }} />
+                              <div className="h-full bg-amber-400" style={{ width: `${Math.round((incRatio * trdShare) / 100)}%` }} />
+                            </div>
+                            <span className="w-16 text-right text-emerald-400">+{budget.income.toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] font-mono-num">
+                            <span className="w-10 text-rose-400 shrink-0">{isTr ? 'Gider' : 'Out'}</span>
+                            <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden">
+                              <div className="h-full bg-rose-500/85" style={{ width: `${expRatio}%` }} />
+                            </div>
+                            <span className="w-16 text-right text-rose-300">-{budget.expense.toLocaleString('tr-TR')}</span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-800/80 font-mono-num text-[11px]">
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Vergiler' : 'Taxes'}</span>
+                            <span className="text-emerald-400">+{(budget.breakdown?.taxIncome ?? 0).toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Personel' : 'Personnel'}</span>
+                            <span className="text-rose-300">-{(budget.breakdown?.personnelCost ?? 0).toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Bina / Boğaz' : 'Bld / Strait'}</span>
+                            <span className="text-sky-300">+{(budget.breakdown?.buildingAndStraitRev ?? 0).toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Ordu & Yakıt' : 'Mil & Fuel'}</span>
+                            <span className="text-rose-300">-{((budget.breakdown?.milCost ?? 0) + (budget.breakdown?.fuelCost ?? 0)).toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Tic. / Borsa' : 'Trade / Div'}</span>
+                            <span className="text-amber-300">+{(budget.breakdown?.tradeIncome ?? 0).toLocaleString('tr-TR')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">{isTr ? 'Kamu & Bakım' : 'State & Upkeep'}</span>
+                            <span className="text-rose-300">-{((budget.breakdown?.stateSpendingCost ?? 0) + (budget.breakdown?.buildingUpkeep ?? 0) + (budget.breakdown?.interestAndVetCost ?? 0)).toLocaleString('tr-TR')}</span>
+                          </div>
+                        </div>
+                        {(budget.breakdown?.armedGroupDragCost || 0) > 0 && (
+                          <div className="flex justify-between text-[11px] font-mono-num pt-1 border-t border-rose-900/50 text-rose-300">
+                            <span>{isTr ? 'Silahlı Örgüt Kaybı' : 'Armed Group Drag'}</span>
+                            <span>-{(budget.breakdown?.armedGroupDragCost || 0).toLocaleString('tr-TR')}</span>
+                          </div>
                         )}
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => mutate((d) => buyEmergencyOil(d, playerC.id).msg)}
-                      className="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[10px] whitespace-nowrap shrink-0"
-                    >
-                      Acil Petrol Al (+60)
-                    </button>
-                  </div>
 
-                  {/* Ask Economic Advisor */}
-                  <div className="space-y-2">
-                    <button
-                      onClick={() => setAdvisorOpen(!advisorOpen)}
-                      className="w-full py-2 rounded bg-blue-600/20 border border-blue-500/40 text-blue-200 font-semibold hover:bg-blue-600/30"
-                    >
-                      Danışmana Sor
-                    </button>
-                    {advisor && (
-                      <div className="p-3 rounded bg-slate-900 border border-slate-700 space-y-2">
-                        <div className={advisor.statusColor === 'rose' ? 'text-rose-400 font-semibold' : advisor.statusColor === 'amber' ? 'text-amber-300 font-semibold' : 'text-emerald-400 font-semibold'}>
-                          {advisor.headline}
+                      {/* DETAILED 6-SECTOR TAX SYSTEM */}
+                      <div className="p-3 cmd-surface space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-amber-300">
+                              {isTr ? 'Detaylı Vergi Politikası' : 'Detailed Tax Policy'}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {isTr
+                                ? `Ağırlıklı oran %${effTaxRate} · Tahsilat %${budget.collectionEfficiencyPct ?? 88} · Kayıt dışı %${budget.taxEvasionPct ?? 12}`
+                                : `Effective ${effTaxRate}% · Collection ${budget.collectionEfficiencyPct ?? 88}% · Evasion ${budget.taxEvasionPct ?? 12}%`}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {([
+                              [isTr ? 'Düşük' : 'Low', { incomeTax: 14, corporateTax: 12, vatTax: 10, customsTax: 8, wealthTax: 6, agriTax: 6 }],
+                              [isTr ? 'Dengeli' : 'Bal.', { incomeTax: 22, corporateTax: 20, vatTax: 18, customsTax: 12, wealthTax: 10, agriTax: 10 }],
+                              [isTr ? 'Yüksek' : 'High', { incomeTax: 32, corporateTax: 28, vatTax: 24, customsTax: 20, wealthTax: 20, agriTax: 16 }],
+                            ] as const).map(([lbl, preset]) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                disabled={playerC.isOppositionMode}
+                                onClick={() => mutate((d) => {
+                                  const tc = d.countries[playerC.id];
+                                  if (!tc) return;
+                                  tc.economy.taxBreakdown = { ...preset };
+                                  tc.economy.taxRate = computeWeightedTaxRate(tc.economy.taxBreakdown);
+                                })}
+                                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[9px] font-semibold text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50"
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        {advisor.recommendations.map((rec) => (
-                          <button
-                            key={rec.id}
-                            onClick={() =>
-                              mutate((d) => {
-                                rec.apply(d);
-                                return `Uygulandı: ${rec.label}`;
-                              })
-                            }
-                            className="w-full text-left p-2 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800"
-                          >
-                            <div className="text-slate-100 font-medium">{rec.label}</div>
-                            <div className="text-[11px] text-emerald-400">{rec.impact}</div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
 
-                  {/* Tax & Interest (Laffer Efficiency) */}
-                  <div className="p-2.5 cmd-surface space-y-2">
-                    <label className="flex justify-between text-slate-300">
-                      <span>Vergi Oranı</span>
-                      <span className="font-mono-num">
-                        %{playerC.economy.taxRate}
-                        <span className={`ml-1.5 text-[10px] ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                          (Verim %{budget.collectionEfficiencyPct ?? 88} · Kaçak %{budget.taxEvasionPct ?? 12})
-                        </span>
-                      </span>
-                    </label>
-                    <input
-                      type="range"
-                      min={5}
-                      max={55}
-                      disabled={playerC.isOppositionMode}
-                      value={playerC.economy.taxRate}
-                      onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.taxRate = Number(e.target.value); })}
-                      className="w-full accent-amber-500"
-                    />
-                    {playerC.economy.taxRate > 34 && (
-                      <div className="text-[10px] text-amber-300/90 leading-snug">
-                        Yüksek vergi Laffer eğrisi gereği kayıt dışılığı artırır ve reel tahsilat verimini düşürür.
-                      </div>
-                    )}
-                    <label className="flex justify-between text-slate-300 pt-1">
-                      <span>Politika Faizi</span><span className="font-mono-num">%{playerC.economy.interestRate}</span>
-                    </label>
-                    <input
-                      type="range"
-                      min={2}
-                      max={40}
-                      step={0.5}
-                      disabled={playerC.isOppositionMode}
-                      value={playerC.economy.interestRate}
-                      onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.interestRate = Number(e.target.value); })}
-                      className="w-full accent-amber-500"
-                    />
-                  </div>
+                        {/* Laffer Collection Bar */}
+                        <div className="space-y-1">
+                          <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden flex">
+                            <div
+                              className={`h-full transition-all ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'bg-rose-500' : (budget.collectionEfficiencyPct ?? 88) < 82 ? 'bg-amber-400' : 'bg-emerald-500'}`}
+                              style={{ width: `${Math.max(5, Math.min(100, budget.collectionEfficiencyPct ?? 88))}%` }}
+                            />
+                            <div
+                              className="h-full bg-rose-900/70"
+                              style={{ width: `${Math.max(0, Math.min(95, budget.taxEvasionPct ?? 12))}%` }}
+                            />
+                          </div>
+                        </div>
 
-                  {/* 5 Spending Sliders */}
-                  <div className="space-y-1.5 pt-1 border-t border-slate-800">
-                    {(['military', 'welfare', 'research', 'intel', 'media'] as const).map((sk) => (
-                      <div key={sk}>
-                        <div className="flex justify-between text-[11px] text-slate-400">
-                          <span>{sk === 'military' ? 'Savunma' : sk === 'welfare' ? 'Halk Refahı' : sk === 'research' ? 'Bilim & Ar-Ge' : sk === 'intel' ? 'İstihbarat' : 'Medya İletişim'}</span>
-                          <span className="font-mono-num">%{playerC.economy.spending[sk]}</span>
+                        {/* 6 Sector Sliders */}
+                        <div className="grid grid-cols-1 gap-2 pt-0.5">
+                          {taxSectors.map((sec) => {
+                            const lim = TAX_SECTOR_LIMITS[sec.key];
+                            const val = taxBd[sec.key];
+                            return (
+                              <div key={sec.key} className="p-2 rounded-lg bg-slate-950/75 border border-slate-800/80 space-y-1">
+                                <div className="flex items-center justify-between text-[11px] gap-2">
+                                  <span className="font-medium text-slate-200 truncate">{sec.label}</span>
+                                  <span className={`font-mono-num font-bold shrink-0 ${sec.tone}`}>%{val}</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={lim.min}
+                                  max={lim.max}
+                                  disabled={playerC.isOppositionMode}
+                                  value={val}
+                                  onChange={(e) => mutate((d) => {
+                                    const tc = d.countries[playerC.id];
+                                    if (tc) setCountryTaxSector(tc, sec.key, Number(e.target.value));
+                                  })}
+                                  className="w-full accent-amber-500 h-1.5"
+                                />
+                                <div className="flex justify-between text-[9px] text-slate-400">
+                                  <span>{sec.hint}</span>
+                                  <span className="font-mono-num">%{lim.min}–%{lim.max}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {effTaxRate > 34 && (
+                          <div className="text-[10px] text-amber-300/95 leading-snug bg-amber-500/10 border border-amber-500/25 rounded-lg p-2">
+                            {isTr
+                              ? 'Yüksek vergi Laffer eğrisi gereği kayıt dışılığı büyütür, sermaye çıkışını ve enflasyonu artırır.'
+                              : 'High effective taxes raise evasion, capital flight, and cost-push inflation along the Laffer curve.'}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Policy Interest Rate & 5 Public Spending Sliders */}
+                      <div className="p-3 cmd-surface space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-200">{isTr ? 'Merkez Bankası Politika Faizi' : 'Central Bank Policy Rate'}</span>
+                          <span className="font-mono-num font-bold text-sky-300">%{playerC.economy.interestRate}</span>
                         </div>
                         <input
                           type="range"
-                          min={0}
-                          max={100}
-                          value={playerC.economy.spending[sk]}
-                          onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.spending[sk] = Number(e.target.value); })}
-                          className="w-full accent-blue-500"
+                          min={2}
+                          max={40}
+                          step={0.5}
+                          disabled={playerC.isOppositionMode}
+                          value={playerC.economy.interestRate}
+                          onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.interestRate = Number(e.target.value); })}
+                          className="w-full accent-sky-500 h-1.5"
                         />
+                        <div className="border-t border-slate-800 pt-2 space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            {isTr ? 'Kamu Harcama Dağılımı' : 'Public Spending Mix'}
+                          </div>
+                          {(['military', 'welfare', 'research', 'intel', 'media'] as const).map((sk) => (
+                            <div key={sk}>
+                              <div className="flex justify-between text-[11px] text-slate-300">
+                                <span>
+                                  {sk === 'military' ? (isTr ? 'Savunma' : 'Defense')
+                                    : sk === 'welfare' ? (isTr ? 'Halk Refahı' : 'Welfare')
+                                    : sk === 'research' ? (isTr ? 'Bilim & Ar-Ge' : 'R&D')
+                                    : sk === 'intel' ? (isTr ? 'İstihbarat & Denetim' : 'Intel & Audit')
+                                    : (isTr ? 'Medya & İletişim' : 'Media & Comms')}
+                                </span>
+                                <span className="font-mono-num text-slate-200">%{playerC.economy.spending[sk]}</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={playerC.economy.spending[sk]}
+                                onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.spending[sk] = Number(e.target.value); })}
+                                className="w-full accent-blue-500 h-1.5"
+                              />
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
-                  </div>
 
-                  {/* Treasury Actions (Personal Wealth Diversion moved to Kişi tab) */}
-                  <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px]">
-                    <button onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 12000).msg)} className="p-2 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 hover:bg-rose-500/25">
-                      Para Bas (+12K)
-                    </button>
-                    <button onClick={() => mutate((d) => { takeLoan(d, playerC.id, 10000); return '10.000 Dış Borç Alındı.'; })} className="p-2 rounded bg-slate-900 border border-slate-700 hover:bg-slate-800">
-                      Kredi (+10K)
-                    </button>
-                    <button onClick={() => mutate((d) => { repayDebt(d, playerC.id, 10000); return 'Borç Ödemesi Yapıldı.'; })} className="p-2 rounded bg-slate-900 border border-slate-700 hover:bg-slate-800">
-                      Borç Öde (10K)
-                    </button>
-                  </div>
-
-                  {/* Shortcut to dedicated Agreements Menu */}
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-slate-200">Uluslararası Ticaret, Takas & Anlaşmalar</div>
-                      <div className="text-[10px] text-slate-400">
-                        İthalat, ihracat, mal takası, su ve transit anlaşmaları Anlaşmalar panelinde yönetilir.
+                      {/* Quick Emergency Oil Purchase */}
+                      <div className="p-2.5 cmd-surface flex items-center justify-between gap-2 text-[11px]">
+                        <div className="min-w-0">
+                          <div className="text-slate-200 font-semibold">
+                            {isTr ? 'Petrol Stoku' : 'Oil Reserve'}: <span className="font-mono-num text-amber-300">{Math.round(playerC.economy.resources.oil)}</span>
+                            {fuelProfile && (
+                              <span className="text-[10px] text-slate-400 ml-1.5 font-mono-num">
+                                ({fuelProfile.monthsRemaining >= 999 ? '∞' : isTr ? `${fuelProfile.monthsRemaining} ay yeter` : `${fuelProfile.monthsRemaining} mo`})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => mutate((d) => buyEmergencyOil(d, playerC.id).msg)}
+                          className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[10px] whitespace-nowrap shrink-0 transition"
+                        >
+                          {isTr ? 'Acil Petrol (+60)' : 'Emergency Oil (+60)'}
+                        </button>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onSetTab('agreements')}
-                      className="px-2.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] whitespace-nowrap shrink-0"
-                    >
-                      Anlaşmalar'a Git
-                    </button>
-                  </div>
+
+                      {/* Ask Economic Advisor */}
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setAdvisorOpen(!advisorOpen)}
+                          className="w-full py-2 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-200 font-semibold text-xs hover:bg-blue-600/30 transition"
+                        >
+                          {isTr ? 'Ekonomi Danışmanına Sor' : 'Consult Economic Advisor'}
+                        </button>
+                        {advisor && (
+                          <div className="p-3 cmd-surface space-y-2">
+                            <div className={`text-xs font-semibold ${advisor.statusColor === 'rose' ? 'text-rose-400' : advisor.statusColor === 'amber' ? 'text-amber-300' : 'text-emerald-400'}`}>
+                              {advisor.headline}
+                            </div>
+                            {advisor.recommendations.map((rec) => (
+                              <button
+                                key={rec.id}
+                                type="button"
+                                onClick={() =>
+                                  mutate((d) => {
+                                    rec.apply(d);
+                                    return isTr ? `Uygulandı: ${rec.label}` : `Applied: ${rec.label}`;
+                                  })
+                                }
+                                className="w-full text-left p-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 transition"
+                              >
+                                <div className="text-slate-100 text-[11px] font-medium">{rec.label}</div>
+                                <div className="text-[10px] text-emerald-400">{rec.impact}</div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Treasury Actions */}
+                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 12000).msg)}
+                          className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 hover:bg-rose-500/25 font-semibold whitespace-nowrap shrink-0 transition"
+                        >
+                          {isTr ? 'Para Bas (+12K)' : 'Print (+12K)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => mutate((d) => { takeLoan(d, playerC.id, 10000); return isTr ? '10.000 Dış Borç Alındı.' : '10,000 loan taken.'; })}
+                          className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
+                        >
+                          {isTr ? 'Kredi (+10K)' : 'Loan (+10K)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => mutate((d) => { repayDebt(d, playerC.id, 10000); return isTr ? 'Borç Ödemesi Yapıldı.' : 'Debt repaid.'; })}
+                          className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
+                        >
+                          {isTr ? 'Borç Öde (10K)' : 'Repay (10K)'}
+                        </button>
+                      </div>
+
+                      {/* Shortcut to dedicated Agreements Menu */}
+                      <div className="p-2.5 cmd-surface flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-slate-200">
+                            {isTr ? 'Uluslararası Ticaret & Anlaşmalar' : 'Trade, Barter & Treaties'}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {isTr ? 'İthalat, ihracat, takas ve transit anlaşmaları Anlaşmalar panelinde yönetilir.' : 'Manage imports, exports, barter, and transit agreements.'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onSetTab('agreements')}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] whitespace-nowrap shrink-0 transition"
+                        >
+                          {isTr ? "Anlaşmalar'a Git" : 'Agreements'}
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1878,7 +2065,8 @@ const GameHUDInner: React.FC<Props> = ({
                   })()}
 
                 </div>
-              )}
+                );
+              })()}
 
               {/* POLITICS TAB */}
               {activeTab === 'politics' && (
@@ -5458,9 +5646,11 @@ const GameHUDInner: React.FC<Props> = ({
                         )}
                       </div>
 
-                      {/* Straits & Water Wars (Filterable + Searchable + Clean Control Badges) */}
+                      {/* Straits & Water Wars (Modern Hydrological Control & Basin Monitor) */}
                       {(() => {
+                        const isTr = lang !== 'en';
                         const waterQ = dipWaterSearch.trim().toLowerCase();
+                        const allDamsList = Object.values(state.damStates || {});
                         const filteredStraits = STRATEGIC_STRAITS.filter((stDef) => {
                           const ctrl = canControl(state, playerC.id, 'strait', stDef.id);
                           const isMine = ctrl.izinVar && ctrl.seviye === 'full';
@@ -5471,7 +5661,7 @@ const GameHUDInner: React.FC<Props> = ({
                           }
                           return true;
                         });
-                        const filteredDams = Object.values(state.damStates || {})
+                        const filteredDams = allDamsList
                           .filter((dam) => {
                             const dCtrl = canControl(state, playerC.id, 'dam', dam.damId);
                             const isMine = dCtrl.izinVar && dCtrl.seviye === 'full';
@@ -5489,15 +5679,54 @@ const GameHUDInner: React.FC<Props> = ({
                           })
                           .slice(0, 18);
 
+                        const myStraitsCount = STRATEGIC_STRAITS.filter((st) => {
+                          const ctrl = canControl(state, playerC.id, 'strait', st.id);
+                          return ctrl.izinVar && ctrl.seviye === 'full';
+                        }).length;
+                        const myDamsCount = allDamsList.filter((d) => {
+                          const ctrl = canControl(state, playerC.id, 'dam', d.damId);
+                          return ctrl.izinVar && ctrl.seviye === 'full';
+                        }).length;
+                        const restrictedAlerts = allDamsList.filter((d) => d.flowMode !== 'open').length +
+                          STRATEGIC_STRAITS.filter((st) => {
+                            const ss = state.straitStates?.[st.id];
+                            return ss?.policy === 'closed' || Boolean(ss?.blockadedByCountryId);
+                          }).length;
+                        const avgFlowPct = allDamsList.length > 0
+                          ? Math.round(
+                              allDamsList.reduce((acc, d) => acc + (d.flowMode === 'closed' ? 15 : d.flowMode === 'restricted' ? 55 : 100), 0) /
+                              allDamsList.length
+                            )
+                          : 100;
+
                         return (
-                          <div className="p-2.5 cmd-surface space-y-2.5">
+                          <div className="p-3 cmd-surface space-y-3">
                             <div className="flex items-center justify-between gap-2">
-                              <div className="font-semibold text-cyan-300 flex items-center gap-1.5 text-[11px]">
+                              <div className="font-bold text-cyan-300 flex items-center gap-1.5 text-xs">
                                 <Anchor className="w-3.5 h-3.5 shrink-0" />
                                 <span>
-                                  {lang === 'en' ? 'Strategic Straits & Water Wars' : 'Stratejik Boğazlar & Su Savaşları'}
+                                  {isTr ? 'Boğazlar, Barajlar & Su Savaşları' : 'Straits, Dams & Water Wars'}
                                 </span>
-                                <Droplets className="w-3.5 h-3.5 shrink-0" />
+                                <Droplets className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                              </div>
+                            </div>
+
+                            {/* Hydrological KPI Strip */}
+                            <div className="grid grid-cols-3 gap-1.5 font-mono-num">
+                              <div className="cmd-kpi-cell">
+                                <div className="cmd-section-label">{isTr ? 'Kontrolümde' : 'Controlled'}</div>
+                                <div className="text-xs font-bold text-emerald-400 mt-0.5">{myStraitsCount + myDamsCount}</div>
+                                <div className="text-[9px] text-slate-400">{myStraitsCount} {isTr ? 'Boğ.' : 'Str.'} · {myDamsCount} {isTr ? 'Brj.' : 'Dam'}</div>
+                              </div>
+                              <div className="cmd-kpi-cell">
+                                <div className="cmd-section-label">{isTr ? 'Ort. Debi' : 'Avg Flow'}</div>
+                                <div className={`text-xs font-bold mt-0.5 ${avgFlowPct < 60 ? 'text-rose-400' : avgFlowPct < 85 ? 'text-amber-300' : 'text-cyan-300'}`}>%{avgFlowPct}</div>
+                                <div className="text-[9px] text-slate-400">{isTr ? 'Havza Akışı' : 'Basin Flow'}</div>
+                              </div>
+                              <div className="cmd-kpi-cell">
+                                <div className="cmd-section-label">{isTr ? 'Kriz Alarmı' : 'Alerts'}</div>
+                                <div className={`text-xs font-bold mt-0.5 ${restrictedAlerts > 0 ? 'text-rose-400' : 'text-slate-300'}`}>{restrictedAlerts}</div>
+                                <div className="text-[9px] text-slate-400">{isTr ? 'Kısıt/Abluka' : 'Active'}</div>
                               </div>
                             </div>
 
@@ -5509,23 +5738,23 @@ const GameHUDInner: React.FC<Props> = ({
                                   type="text"
                                   value={dipWaterSearch}
                                   onChange={(e) => setDipWaterSearch(e.target.value)}
-                                  placeholder={lang === 'en' ? 'Filter straits or dams...' : 'Boğaz veya baraj ara...'}
-                                  className="w-full bg-slate-950 border border-slate-700 rounded pl-7 pr-2.5 py-1 text-[10px] text-slate-100"
+                                  placeholder={isTr ? 'Boğaz veya baraj ara...' : 'Filter straits or dams...'}
+                                  className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-7 pr-2.5 py-1.5 text-[10px] text-slate-100"
                                 />
                               </div>
                               <div className="grid grid-cols-3 gap-1 text-[10px]">
                                 {(
                                   [
-                                    ['all', lang === 'en' ? 'All' : 'Tümü'],
-                                    ['mine', lang === 'en' ? 'Controlled' : 'Kontrolümde'],
-                                    ['foreign', lang === 'en' ? 'Foreign' : 'Yabancı'],
+                                    ['all', isTr ? 'Tümü' : 'All'],
+                                    ['mine', isTr ? 'Kontrolümde' : 'Controlled'],
+                                    ['foreign', isTr ? 'Yabancı' : 'Foreign'],
                                   ] as const
                                 ).map(([fId, fLbl]) => (
                                   <button
                                     key={fId}
                                     type="button"
                                     onClick={() => setDipWaterFilter(fId)}
-                                    className={`py-1 rounded font-semibold whitespace-nowrap shrink-0 transition ${
+                                    className={`py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                                       dipWaterFilter === fId
                                         ? 'bg-cyan-500 text-slate-950'
                                         : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -5538,180 +5767,219 @@ const GameHUDInner: React.FC<Props> = ({
                             </div>
 
                             {/* Strategic Straits */}
-                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-                              {filteredStraits.length === 0 ? (
-                                <div className="text-[10px] text-slate-500">
-                                  {lang === 'en' ? 'No matching straits.' : 'Eşleşen boğaz bulunamadı.'}
-                                </div>
-                              ) : (
-                                filteredStraits.map((stDef) => {
-                                  const stState = state.straitStates?.[stDef.id];
-                                  const ctrl = canControl(state, playerC.id, 'strait', stDef.id);
-                                  return (
-                                    <div key={stDef.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-[10px]">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="font-semibold text-slate-100 truncate">{stDef.nameTR}</span>
-                                        <span
-                                          className={`px-1.5 py-0.5 rounded font-mono-num shrink-0 ${
-                                            ctrl.seviye === 'full'
-                                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                              : ctrl.seviye === 'treaty'
-                                              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                                              : 'bg-slate-800 text-slate-400'
-                                          }`}
-                                        >
-                                          {stState?.policy === 'closed'
-                                            ? lang === 'en'
-                                              ? 'CLOSED'
-                                              : 'KAPALI'
-                                            : stState?.blockadedByCountryId
-                                            ? lang === 'en'
-                                              ? 'BLOCKADE'
-                                              : 'ABLUKA'
-                                            : `${stState?.tollMultiplier ?? 1}x`}
-                                        </span>
-                                      </div>
-                                      <div className="text-slate-400">{ctrl.sebep}</div>
-                                      {ctrl.izinVar && ctrl.seviye === 'full' ? (
-                                        <div className="grid grid-cols-4 gap-1 pt-0.5">
-                                          {([
-                                            ['open', 1, lang === 'en' ? 'Open' : 'Açık'],
-                                            ['toll', 2, '2x'],
-                                            ['toll', 3.5, '3.5x'],
-                                            ['closed', 1, lang === 'en' ? 'Close' : 'Kapat'],
-                                          ] as const).map(([pol, mult, lbl], idx) => (
-                                            <button
-                                              key={idx}
-                                              type="button"
-                                              onClick={() => mutate((d) => setStraitPolicyAction(d, playerC.id, stDef.id, pol, mult).msg)}
-                                              className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold whitespace-nowrap"
-                                            >
-                                              {lbl}
-                                            </button>
-                                          ))}
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                                <span>{isTr ? 'Stratejik Boğazlar' : 'Strategic Straits'}</span>
+                                <span className="font-mono-num text-cyan-300">{filteredStraits.length}</span>
+                              </div>
+                              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                                {filteredStraits.length === 0 ? (
+                                  <div className="text-[10px] text-slate-500">
+                                    {isTr ? 'Eşleşen boğaz bulunamadı.' : 'No matching straits.'}
+                                  </div>
+                                ) : (
+                                  filteredStraits.map((stDef) => {
+                                    const stState = state.straitStates?.[stDef.id];
+                                    const ctrl = canControl(state, playerC.id, 'strait', stDef.id);
+                                    const statusText = stState?.policy === 'closed'
+                                      ? (isTr ? 'KAPALI' : 'CLOSED')
+                                      : stState?.blockadedByCountryId
+                                      ? (isTr ? 'ABLUKA' : 'BLOCKADE')
+                                      : `${stState?.tollMultiplier ?? 1}x`;
+                                    const statusTone = stState?.policy === 'closed' || stState?.blockadedByCountryId
+                                      ? 'text-rose-400'
+                                      : ctrl.seviye === 'full'
+                                      ? 'text-emerald-400'
+                                      : ctrl.seviye === 'treaty'
+                                      ? 'text-sky-300'
+                                      : 'text-slate-400';
+                                    return (
+                                      <div key={stDef.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5 text-[10px]">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-semibold text-slate-100 truncate">{stDef.nameTR}</span>
+                                          <span className={`font-mono-num font-bold shrink-0 ${statusTone}`}>
+                                            {statusText}
+                                          </span>
                                         </div>
-                                      ) : (
-                                        <div className="flex flex-wrap gap-1 pt-0.5">
-                                          {ctrl.mümkünEylemler.includes('request_transit') && (
+                                        <div className="text-slate-400 leading-snug">{ctrl.sebep}</div>
+                                        {ctrl.izinVar && ctrl.seviye === 'full' ? (
+                                          <div className="grid grid-cols-4 gap-1 pt-0.5">
+                                            {([
+                                              ['open', 1, isTr ? 'Açık' : 'Open'],
+                                              ['toll', 2, '2x'],
+                                              ['toll', 3.5, '3.5x'],
+                                              ['closed', 1, isTr ? 'Kapat' : 'Close'],
+                                            ] as const).map(([pol, mult, lbl], idx) => {
+                                              const isActive =
+                                                (pol === 'closed' && stState?.policy === 'closed') ||
+                                                (pol === 'open' && stState?.policy !== 'closed' && (stState?.tollMultiplier ?? 1) <= 1) ||
+                                                (pol === 'toll' && stState?.policy !== 'closed' && (stState?.tollMultiplier ?? 1) === mult);
+                                              return (
+                                                <button
+                                                  key={idx}
+                                                  type="button"
+                                                  onClick={() => mutate((d) => setStraitPolicyAction(d, playerC.id, stDef.id, pol, mult).msg)}
+                                                  className={`py-1 rounded font-semibold whitespace-nowrap transition ${
+                                                    isActive
+                                                      ? pol === 'closed' ? 'bg-rose-700 text-white' : 'bg-emerald-600 text-white'
+                                                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                                  }`}
+                                                >
+                                                  {lbl}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        ) : (
+                                          <div className="flex flex-wrap gap-1 pt-0.5">
+                                            {ctrl.mümkünEylemler.includes('request_transit') && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onSetTab('agreements')}
+                                                className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold whitespace-nowrap shrink-0"
+                                              >
+                                                {isTr ? 'Geçiş Hakkı İste' : 'Request Transit'}
+                                              </button>
+                                            )}
+                                            {ctrl.mümkünEylemler.includes('naval_blockade') && (
+                                              <button
+                                                type="button"
+                                                onClick={() => mutate((d) => toggleStraitNavalBlockade(d, playerC.id, stDef.id).msg)}
+                                                className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold whitespace-nowrap shrink-0"
+                                              >
+                                                {isTr ? 'Deniz Ablukası' : 'Naval Blockade'}
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+
+                            {/* River Basins & Dams with Visual Flow & Impact Telemetry */}
+                            <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-200 flex items-center justify-between">
+                                <span>{isTr ? 'Nehir Havzaları & Baraj Kontrolü' : 'River Basins & Dam Control'}</span>
+                                <span className="font-mono-num text-cyan-300">{filteredDams.length}</span>
+                              </div>
+                              <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                                {filteredDams.length === 0 ? (
+                                  <div className="text-[10px] text-slate-500">
+                                    {isTr ? 'Eşleşen baraj bulunamadı.' : 'No matching dams.'}
+                                  </div>
+                                ) : (
+                                  filteredDams.map((dam) => {
+                                    const dCtrl = canControl(state, playerC.id, 'dam', dam.damId);
+                                    const ownerC = dCtrl.ownerCountryId ? state.countries[dCtrl.ownerCountryId] : undefined;
+                                    const flowPct = dam.flowMode === 'closed' ? 15 : dam.flowMode === 'restricted' ? 55 : 100;
+                                    const energyPct = Math.round(((dam.flowMode === 'closed' ? 40 : dam.flowMode === 'restricted' ? 85 : 100) * Math.max(0.25, (dam.integrity ?? 100) / 100)));
+                                    const tensionPct = dam.flowMode === 'closed' ? 85 : dam.flowMode === 'restricted' ? 48 : 12;
+                                    const flowColor = dam.flowMode === 'closed' ? 'bg-rose-500' : dam.flowMode === 'restricted' ? 'bg-amber-400' : 'bg-cyan-400';
+                                    const flowLabel = dam.flowMode === 'closed'
+                                      ? (isTr ? 'KAPALI' : 'CLOSED')
+                                      : dam.flowMode === 'restricted'
+                                      ? (isTr ? 'KISITLI' : 'LIMITED')
+                                      : (isTr ? 'AÇIK' : 'OPEN');
+                                    const roleLabel = dam.upstreamRole === 'up'
+                                      ? (isTr ? 'Memba (Üst)' : 'Upstream')
+                                      : dam.upstreamRole === 'mid'
+                                      ? (isTr ? 'Orta Havza' : 'Midstream')
+                                      : (isTr ? 'Mansap (Alt)' : 'Downstream');
+
+                                    return (
+                                      <div key={dam.damId} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2 text-[10px]">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <div className="font-semibold text-slate-100 truncate">{dam.damName}</div>
+                                            <div className="text-[9px] text-slate-400 mt-0.5">
+                                              {ownerC?.iso2 || dCtrl.ownerCountryId} · {roleLabel} · {isTr ? 'Sağlamlık' : 'Integrity'} %{Math.round(dam.integrity ?? 100)}
+                                            </div>
+                                          </div>
+                                          <span className={`font-mono-num font-bold shrink-0 ${
+                                            dam.flowMode === 'closed' ? 'text-rose-400' : dam.flowMode === 'restricted' ? 'text-amber-300' : 'text-cyan-300'
+                                          }`}>
+                                            %{flowPct} · {flowLabel}
+                                          </span>
+                                        </div>
+
+                                        {/* Hydrological Flow Bar */}
+                                        <div className="space-y-1">
+                                          <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                                            <div className={`h-full transition-all ${flowColor}`} style={{ width: `${flowPct}%` }} />
+                                          </div>
+                                          <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-400">
+                                            <span>{isTr ? 'Sulama/Gıda' : 'Irrigation'}: <b className="text-slate-200">%{flowPct}</b></span>
+                                            <span>{isTr ? 'Hidro Enerji' : 'Power'}: <b className="text-slate-200">%{energyPct}</b></span>
+                                            <span>{isTr ? 'Gerilim' : 'Tension'}: <b className={tensionPct >= 70 ? 'text-rose-400' : tensionPct >= 40 ? 'text-amber-300' : 'text-emerald-400'}>%{tensionPct}</b></span>
+                                          </div>
+                                        </div>
+
+                                        <div className="text-slate-400 leading-snug">{dCtrl.sebep}</div>
+                                        {dCtrl.izinVar && dCtrl.seviye === 'full' ? (
+                                          <div className="grid grid-cols-3 gap-1 pt-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'open').msg)}
+                                              className={`py-1 rounded font-semibold whitespace-nowrap ${
+                                                dam.flowMode === 'open' ? 'bg-emerald-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                              }`}
+                                            >
+                                              {isTr ? 'Açık (%100)' : 'Open (100%)'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'restricted').msg)}
+                                              className={`py-1 rounded font-semibold whitespace-nowrap ${
+                                                dam.flowMode === 'restricted' ? 'bg-amber-600 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                              }`}
+                                            >
+                                              {isTr ? 'Kısıtla (%55)' : 'Limit (55%)'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'closed').msg)}
+                                              className={`py-1 rounded font-semibold whitespace-nowrap ${
+                                                dam.flowMode === 'closed' ? 'bg-rose-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                              }`}
+                                            >
+                                              {isTr ? 'Kes (%15)' : 'Close (15%)'}
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <div className="flex flex-wrap gap-1 pt-0.5">
                                             <button
                                               type="button"
                                               onClick={() => onSetTab('agreements')}
                                               className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold whitespace-nowrap shrink-0"
                                             >
-                                              {lang === 'en' ? 'Request Transit' : 'Geçiş Hakkı İste'}
+                                              {isTr ? 'Su Paylaşım Anlaşması' : 'Water Treaty'}
                                             </button>
-                                          )}
-                                          {ctrl.mümkünEylemler.includes('naval_blockade') && (
                                             <button
                                               type="button"
-                                              onClick={() => mutate((d) => toggleStraitNavalBlockade(d, playerC.id, stDef.id).msg)}
-                                              className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold whitespace-nowrap shrink-0"
+                                              onClick={() => mutate((d) => covertSabotageDam(d, playerC.id, dam.damId).msg)}
+                                              className="px-2 py-1 rounded bg-amber-900/60 hover:bg-amber-800 text-amber-200 font-semibold whitespace-nowrap shrink-0"
                                             >
-                                              {lang === 'en' ? 'Naval Blockade' : 'Deniz Ablukası'}
+                                              {isTr ? 'Gizli Sabotaj' : 'Covert Sabotage'}
                                             </button>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })
-                              )}
-                            </div>
-
-                            {/* River Basins & Dams */}
-                            <div className="pt-2 border-t border-slate-800 space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
-                              <div className="text-[10px] font-semibold text-cyan-200">
-                                {lang === 'en' ? 'River Basins & Dam Control' : 'Nehir Havzaları & Baraj Kontrolü'}
-                              </div>
-                              {filteredDams.length === 0 ? (
-                                <div className="text-[10px] text-slate-500">
-                                  {lang === 'en' ? 'No matching dams.' : 'Eşleşen baraj bulunamadı.'}
-                                </div>
-                              ) : (
-                                filteredDams.map((dam) => {
-                                  const dCtrl = canControl(state, playerC.id, 'dam', dam.damId);
-                                  const ownerC = dCtrl.ownerCountryId ? state.countries[dCtrl.ownerCountryId] : undefined;
-                                  return (
-                                    <div key={dam.damId} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1 text-[10px]">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="font-semibold text-slate-100 truncate">{dam.damName}</span>
-                                        <span className="font-mono-num text-cyan-300 shrink-0">
-                                          {ownerC?.iso2 || dCtrl.ownerCountryId} ·{' '}
-                                          {dam.flowMode === 'closed'
-                                            ? lang === 'en'
-                                              ? 'CLOSED'
-                                              : 'KAPALI'
-                                            : dam.flowMode === 'restricted'
-                                            ? lang === 'en'
-                                              ? 'LIMITED'
-                                              : 'KISITLI'
-                                            : lang === 'en'
-                                            ? 'OPEN'
-                                            : 'AÇIK'}
-                                        </span>
+                                            {dCtrl.mümkünEylemler.includes('airstrike') && (
+                                              <button
+                                                type="button"
+                                                onClick={() => mutate((d) => airstrikeDam(d, playerC.id, dam.damId).msg)}
+                                                className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold whitespace-nowrap shrink-0"
+                                              >
+                                                {isTr ? 'Hava Saldırısı' : 'Airstrike'}
+                                              </button>
+                                            )}
+                                          </div>
+                                        )}
                                       </div>
-                                      <div className="text-slate-400">{dCtrl.sebep}</div>
-                                      {dCtrl.izinVar && dCtrl.seviye === 'full' ? (
-                                        <div className="grid grid-cols-3 gap-1 pt-0.5">
-                                          <button
-                                            type="button"
-                                            onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'open').msg)}
-                                            className={`py-1 rounded font-semibold whitespace-nowrap ${
-                                              dam.flowMode === 'open' ? 'bg-emerald-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                                            }`}
-                                          >
-                                            {lang === 'en' ? 'Open' : 'Açık'}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'restricted').msg)}
-                                            className={`py-1 rounded font-semibold whitespace-nowrap ${
-                                              dam.flowMode === 'restricted' ? 'bg-amber-600 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                                            }`}
-                                          >
-                                            {lang === 'en' ? 'Restrict' : 'Kısıtla'}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => mutate((d) => setDamFlowAction(d, playerC.id, dam.damId, 'closed').msg)}
-                                            className={`py-1 rounded font-semibold whitespace-nowrap ${
-                                              dam.flowMode === 'closed' ? 'bg-rose-700 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                                            }`}
-                                          >
-                                            {lang === 'en' ? 'Close' : 'Kapat'}
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <div className="flex flex-wrap gap-1 pt-0.5">
-                                          <button
-                                            type="button"
-                                            onClick={() => onSetTab('agreements')}
-                                            className="px-2 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 font-semibold whitespace-nowrap shrink-0"
-                                          >
-                                            {lang === 'en' ? 'Water Treaty' : 'Su Paylaşım Anlaşması'}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => mutate((d) => covertSabotageDam(d, playerC.id, dam.damId).msg)}
-                                            className="px-2 py-1 rounded bg-amber-900/60 hover:bg-amber-800 text-amber-200 font-semibold whitespace-nowrap shrink-0"
-                                          >
-                                            {lang === 'en' ? 'Covert Sabotage' : 'Gizli Sabotaj'}
-                                          </button>
-                                          {dCtrl.mümkünEylemler.includes('airstrike') && (
-                                            <button
-                                              type="button"
-                                              onClick={() => mutate((d) => airstrikeDam(d, playerC.id, dam.damId).msg)}
-                                              className="px-2 py-1 rounded bg-rose-800 hover:bg-rose-700 text-white font-semibold whitespace-nowrap shrink-0"
-                                            >
-                                              {lang === 'en' ? 'Airstrike' : 'Hava Saldırısı'}
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })
-                              )}
+                                    );
+                                  })
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -7014,20 +7282,20 @@ const GameHUDInner: React.FC<Props> = ({
                   }
                 }
 
-                return (
+                    return (
                   <div className="space-y-3">
-                    {/* 3-KPI Strip */}
+                    {/* 3-KPI Modern Strip */}
                     <div className="grid grid-cols-3 gap-1.5">
                       <div className="cmd-kpi-cell">
-                        <div className="cmd-section-label">Lider</div>
-                        <div className="font-semibold text-[11px] text-amber-300 truncate mt-0.5">{leader?.name || 'Yok'}</div>
+                        <div className="cmd-section-label">{lang === 'en' ? 'Leader' : 'Lider'}</div>
+                        <div className="font-semibold text-[11px] text-amber-300 truncate mt-0.5">{leader?.name || (lang === 'en' ? 'None' : 'Yok')}</div>
                       </div>
                       <div className="cmd-kpi-cell">
-                        <div className="cmd-section-label">Aile / Elit</div>
+                        <div className="cmd-section-label">{lang === 'en' ? 'Circle' : 'Aile / Elit'}</div>
                         <div className="font-mono-num text-xs font-bold text-sky-300 mt-0.5">{personPool.length}</div>
                       </div>
                       <div className="cmd-kpi-cell">
-                        <div className="cmd-section-label">Kişisel Kasa</div>
+                        <div className="cmd-section-label">{lang === 'en' ? 'Private Vault' : 'Kişisel Kasa'}</div>
                         <div className="font-mono-num text-xs font-bold text-emerald-400 mt-0.5">
                           {formatCurrencyAmount(playerC.economy.secretTreasury, playerC, { lang, compact: true })}
                         </div>
@@ -7042,85 +7310,110 @@ const GameHUDInner: React.FC<Props> = ({
                       const adultChildren = (leader.childrenIds || [])
                         .map((id) => state.characters[id])
                         .filter((ch) => Boolean(ch && ch.isAlive && ch.age >= 18));
+                      const statRows = [
+                        { lbl: lang === 'en' ? 'Mgt' : 'Yön', val: leader.stats.management, cls: 'bg-amber-400' },
+                        { lbl: lang === 'en' ? 'Adm' : 'İda', val: leader.stats.admin, cls: 'bg-sky-400' },
+                        { lbl: lang === 'en' ? 'Mil' : 'Ask', val: leader.stats.military, cls: 'bg-rose-400' },
+                        { lbl: lang === 'en' ? 'Fin' : 'Fin', val: leader.stats.finance, cls: 'bg-emerald-400' },
+                        { lbl: lang === 'en' ? 'Dip' : 'Dip', val: leader.stats.diplomacy, cls: 'bg-indigo-400' },
+                        { lbl: lang === 'en' ? 'Int' : 'Kur', val: leader.stats.intrigue, cls: 'bg-purple-400' },
+                      ];
+                      const psychRows = [
+                        { lbl: lang === 'en' ? 'Stress' : 'Stres', val: psych.stress, barCls: psych.stress >= 70 ? 'bg-rose-500' : 'bg-amber-400', txtCls: psych.stress >= 70 ? 'text-rose-400' : 'text-amber-300' },
+                        { lbl: lang === 'en' ? 'Mood' : 'Mutluluk', val: psych.happiness, barCls: 'bg-emerald-500', txtCls: 'text-emerald-400' },
+                        { lbl: lang === 'en' ? 'Anger' : 'Öfke', val: psych.anger, barCls: 'bg-orange-400', txtCls: 'text-orange-300' },
+                        { lbl: lang === 'en' ? 'Fear' : 'Korku', val: psych.fear, barCls: 'bg-sky-400', txtCls: 'text-sky-300' },
+                      ];
                       return (
-                        <div className="space-y-2">
-                          <div className="p-3 cmd-surface space-y-2.5">
+                        <div className="space-y-2.5">
+                          <div className="p-3 cmd-surface space-y-3">
                             <div className="flex items-center gap-3">
                               <PortraitAvatar character={leader} size={60} />
-                              <div className="min-w-0">
-                                <div className="font-semibold text-amber-300 truncate">{leader.name} ({leader.age} yaş)</div>
-                                <div className="text-[11px] text-slate-400 font-mono-num">
-                                  Yön {leader.stats.management} · İda {leader.stats.admin} · Ask {leader.stats.military} · Fin {leader.stats.finance} · Dip {leader.stats.diplomacy} · Kur {leader.stats.intrigue}
+                              <div className="min-w-0 flex-1">
+                                <div className="font-display font-bold text-sm text-amber-300 truncate">{leader.name}</div>
+                                <div className="text-[10px] text-slate-400 font-mono-num">
+                                  {leader.age} {lang === 'en' ? 'years old' : 'yaş'} · {playerC.nameTR}
                                 </div>
                               </div>
                             </div>
-                            <div className="grid grid-cols-4 gap-1 text-[10px] font-mono-num text-center">
-                              <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                                <div className="text-slate-400">Stres</div>
-                                <div className={psych.stress >= 70 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>%{psych.stress}</div>
-                              </div>
-                              <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                                <div className="text-slate-400">Mutluluk</div>
-                                <div className="text-emerald-400 font-bold">%{psych.happiness}</div>
-                              </div>
-                              <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                                <div className="text-slate-400">Öfke</div>
-                                <div className="text-orange-300 font-bold">%{psych.anger}</div>
-                              </div>
-                              <div className="p-1 rounded bg-slate-950 border border-slate-800">
-                                <div className="text-slate-400">Korku</div>
-                                <div className="text-sky-300 font-bold">%{psych.fear}</div>
-                              </div>
+
+                            {/* 6-Stat Mini Bars */}
+                            <div className="grid grid-cols-3 gap-x-2.5 gap-y-1.5 text-[10px] font-mono-num">
+                              {statRows.map((st) => (
+                                <div key={st.lbl} className="space-y-0.5">
+                                  <div className="flex justify-between">
+                                    <span className="text-slate-400">{st.lbl}</span>
+                                    <span className="text-slate-100 font-bold">{st.val}</span>
+                                  </div>
+                                  <div className="h-1 rounded-full bg-slate-900 overflow-hidden">
+                                    <div className={`h-full ${st.cls}`} style={{ width: `${Math.max(5, Math.min(100, st.val))}%` }} />
+                                  </div>
+                                </div>
+                              ))}
                             </div>
+
+                            {/* 4-Metric Psychology Progress Cards */}
+                            <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono-num">
+                              {psychRows.map((pr) => (
+                                <div key={pr.lbl} className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                                  <div className="text-[9px] text-slate-400 truncate">{pr.lbl}</div>
+                                  <div className={`font-bold ${pr.txtCls}`}>%{pr.val}</div>
+                                  <div className="h-1 rounded-full bg-slate-900 overflow-hidden">
+                                    <div className={`h-full ${pr.barCls}`} style={{ width: `${Math.max(4, Math.min(100, pr.val))}%` }} />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
                             {psych.illness && (
-                              <div className="p-1.5 rounded bg-rose-950/50 border border-rose-500/40 text-[10px] text-rose-200 flex items-center justify-between gap-2">
-                                <span>Sağlık Uyarısı: {psych.illness}</span>
+                              <div className="p-2 rounded-lg bg-rose-950/50 border border-rose-500/40 text-[10px] text-rose-200 flex items-center justify-between gap-2">
+                                <span>{lang === 'en' ? 'Health Alert' : 'Sağlık Uyarısı'}: {psych.illness}</span>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => seekMedicalTreatment(d, playerC.id).msg)}
-                                  className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white whitespace-nowrap shrink-0"
+                                  className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white whitespace-nowrap shrink-0 font-semibold"
                                 >
-                                  Tedavi (1.800)
+                                  {lang === 'en' ? 'Treat (1,800)' : 'Tedavi (1.800)'}
                                 </button>
                               </div>
                             )}
-                            <div className="grid grid-cols-3 gap-1 text-[10px]">
+                            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
                               <button
                                 type="button"
                                 onClick={() => mutate((d) => takeLeaderVacation(d, playerC.id).msg)}
-                                className="py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-200 whitespace-nowrap shrink-0"
+                                className="py-1.5 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 font-semibold whitespace-nowrap shrink-0"
                               >
-                                İstirahat Et
+                                {lang === 'en' ? 'Rest' : 'İstirahat Et'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => mutate((d) => attemptTermExtension(d, playerC.id).msg)}
-                                className="py-1 px-1.5 rounded bg-amber-900/50 hover:bg-amber-800 text-amber-200 whitespace-nowrap shrink-0"
+                                className="py-1.5 px-1.5 rounded-lg bg-amber-900/50 hover:bg-amber-800 text-amber-200 font-semibold whitespace-nowrap shrink-0"
                               >
-                                Süre Uzat (+2Y)
+                                {lang === 'en' ? 'Extend (+2Y)' : 'Süre Uzat (+2Y)'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => mutate((d) => resignToRetirement(d, playerC.id).msg)}
-                                className="py-1 px-1.5 rounded bg-rose-950/60 hover:bg-rose-900 text-rose-200 whitespace-nowrap shrink-0"
+                                className="py-1.5 px-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-200 font-semibold whitespace-nowrap shrink-0"
                               >
-                                Emekliye Ayrıl
+                                {lang === 'en' ? 'Retire' : 'Emekliye Ayrıl'}
                               </button>
                             </div>
                           </div>
 
                           {/* Political Testament & Adult Children Political Careers */}
                           {adultChildren.length > 0 && (
-                            <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
-                              <div className="font-semibold text-slate-200 text-[11px]">Siyasi Vasiyet & Aile Kariyeri</div>
-                              <div className="flex gap-1">
+                            <div className="p-3 cmd-surface space-y-2 text-[10px]">
+                              <div className="font-semibold text-slate-100 text-xs">{lang === 'en' ? 'Political Testament & Family Careers' : 'Siyasi Vasiyet & Aile Kariyeri'}</div>
+                              <div className="flex gap-1.5">
                                 <select
                                   value={testamentSuccessorId || adultChildren[0]?.id || ''}
                                   onChange={(e) => setTestamentSuccessorId(e.target.value)}
-                                  className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                                  className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100"
                                 >
                                   {adultChildren.map((ch) => (
-                                    <option key={ch.id} value={ch.id}>{ch.name} ({ch.age}y)</option>
+                                    <option key={ch.id} value={ch.id}>{ch.name} ({ch.age}{lang === 'en' ? 'y' : 'y'})</option>
                                   ))}
                                 </select>
                                 <button
@@ -7135,40 +7428,40 @@ const GameHUDInner: React.FC<Props> = ({
                                       ).msg
                                     )
                                   }
-                                  className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                                  className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0"
                                 >
-                                  Vasiyet Yaz
+                                  {lang === 'en' ? 'Set Will' : 'Vasiyet Yaz'}
                                 </button>
                               </div>
                               <input
                                 value={testamentNote}
                                 onChange={(e) => setTestamentNote(e.target.value)}
-                                placeholder="Siyasi vasiyet notunuz..."
-                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                                placeholder={lang === 'en' ? 'Political testament note...' : 'Siyasi vasiyet notunuz...'}
+                                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
                               />
                               <div className="space-y-1.5 pt-1 border-t border-slate-800">
                                 {adultChildren.map((ch) => (
-                                  <div key={ch.id} className="p-1.5 rounded bg-slate-950 border border-slate-800 space-y-1">
+                                  <div key={ch.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
                                     <div className="flex justify-between text-slate-200">
                                       <span className="font-semibold truncate">{ch.name}</span>
-                                      <span className="text-slate-400">
-                                        {ch.politicalCareerRole && ch.politicalCareerRole !== 'none' ? ch.politicalCareerRole.toUpperCase() : `${ch.age} yaş`}
+                                      <span className="text-slate-400 font-mono-num">
+                                        {ch.politicalCareerRole && ch.politicalCareerRole !== 'none' ? ch.politicalCareerRole.toUpperCase() : `${ch.age} ${lang === 'en' ? 'yrs' : 'yaş'}`}
                                       </span>
                                     </div>
                                     <div className="grid grid-cols-4 gap-1">
-                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'mp').msg)} className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">MV Yap</button>
-                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'minister').msg)} className="py-1 rounded bg-amber-900/50 hover:bg-amber-800 text-amber-200">Bakan Yap</button>
-                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'party_leader').msg)} className="py-1 rounded bg-rose-900/50 hover:bg-rose-800 text-rose-200">Parti Kur</button>
-                                      <button type="button" onClick={() => mutate((d) => sendChildStudyAbroad(d, playerC.id, ch.id, studyAbroadCid).msg)} className="py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200">Okut</button>
+                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'mp').msg)} className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">{lang === 'en' ? 'MP' : 'MV Yap'}</button>
+                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'minister').msg)} className="py-1 rounded bg-amber-900/50 hover:bg-amber-800 text-amber-200">{lang === 'en' ? 'Minister' : 'Bakan Yap'}</button>
+                                      <button type="button" onClick={() => mutate((d) => enterChildIntoPolitics(d, playerC.id, ch.id, 'party_leader').msg)} className="py-1 rounded bg-rose-900/50 hover:bg-rose-800 text-rose-200">{lang === 'en' ? 'Party' : 'Parti Kur'}</button>
+                                      <button type="button" onClick={() => mutate((d) => sendChildStudyAbroad(d, playerC.id, ch.id, studyAbroadCid).msg)} className="py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200">{lang === 'en' ? 'Study' : 'Okut'}</button>
                                     </div>
                                   </div>
                                 ))}
                                 <div className="flex items-center justify-between gap-2 text-[10px]">
-                                  <span className="text-slate-400">Eğitim Ülkesi (2.500):</span>
+                                  <span className="text-slate-400">{lang === 'en' ? 'Study Abroad (2,500):' : 'Eğitim Ülkesi (2.500):'}</span>
                                   <select
                                     value={studyAbroadCid}
                                     onChange={(e) => setStudyAbroadCid(e.target.value)}
-                                    className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-slate-100"
+                                    className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100"
                                   >
                                     {foreignTargetCountries.slice(0, 25).map((fc) => (
                                       <option key={fc.id} value={fc.id}>{fc.nameTR}</option>
@@ -7180,27 +7473,27 @@ const GameHUDInner: React.FC<Props> = ({
                           )}
 
                           {retiredChars.length > 0 && (
-                            <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5 text-[10px]">
-                              <div className="font-semibold text-amber-300 text-[11px]">Emekli Devlet Adamları</div>
+                            <div className="p-3 cmd-surface space-y-1.5 text-[10px]">
+                              <div className="font-semibold text-amber-300 text-xs">{lang === 'en' ? 'Retired Statespeople' : 'Emekli Devlet Adamları'}</div>
                               {retiredChars.map((rc) => (
-                                <div key={rc.id} className="flex items-center justify-between gap-1.5 p-1.5 rounded bg-slate-950 border border-slate-800">
-                                  <span className="text-slate-200 truncate">{rc.name}</span>
+                                <div key={rc.id} className="flex items-center justify-between gap-1.5 p-2 rounded-lg bg-slate-950 border border-slate-800">
+                                  <span className="text-slate-200 truncate font-medium">{rc.name}</span>
                                   <div className="flex gap-1 shrink-0">
                                     {!rc.psych?.wroteBook && (
                                       <button
                                         type="button"
                                         onClick={() => mutate((d) => retireActionPublishBook(d, playerC.id, rc.id).msg)}
-                                        className="px-2 py-0.5 rounded bg-amber-600/30 text-amber-200"
+                                        className="px-2 py-1 rounded bg-amber-600/30 text-amber-200 font-semibold"
                                       >
-                                        Anı Kitabı
+                                        {lang === 'en' ? 'Memoir' : 'Anı Kitabı'}
                                       </button>
                                     )}
                                     <button
                                       type="button"
                                       onClick={() => mutate((d) => attemptRetiredComeback(d, playerC.id, rc.id).msg)}
-                                      className="px-2 py-0.5 rounded bg-emerald-700 text-white"
+                                      className="px-2 py-1 rounded bg-emerald-700 text-white font-semibold"
                                     >
-                                      Siyasete Dön
+                                      {lang === 'en' ? 'Return' : 'Siyasete Dön'}
                                     </button>
                                   </div>
                                 </div>
@@ -7211,64 +7504,68 @@ const GameHUDInner: React.FC<Props> = ({
                       );
                     })()}
 
-                    {/* Personal Wealth & Resource Diversion (Money / Oil / Food with 20% threshold) */}
-                    <div className="p-2.5 rounded bg-slate-900 border border-amber-500/35 space-y-2">
+                    {/* Personal Wealth & Resource Diversion (20% annual safe cap with visual progress) */}
+                    <div className="p-3 cmd-surface border border-amber-500/30 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-amber-300">Kişisel Servet & Kaynak Aktarımı</span>
-                        <span className="text-[10px] text-slate-400 font-mono-num">Güvenli Sınır: %20/yıl</span>
+                        <span className="font-bold text-xs text-amber-300">{lang === 'en' ? 'Personal Wealth & Transfers' : 'Kişisel Servet & Kaynak Aktarımı'}</span>
+                        <span className="text-[10px] text-slate-400 font-mono-num">{lang === 'en' ? 'Safe Cap: 20%/yr' : 'Güvenli Sınır: %20/yıl'}</span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono-num">
-                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Kişisel Para</div>
-                          <div className="text-amber-300 font-bold">{playerC.economy.secretTreasury.toLocaleString('tr-TR')}</div>
-                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDiverted}/{caps.moneyCap}</div>
-                        </div>
-                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Kişisel Petrol</div>
-                          <div className="text-sky-300 font-bold">{(playerC.economy.secretOil || 0).toLocaleString('tr-TR')}</div>
-                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDivertedOil || 0}/{caps.oilCap}</div>
-                        </div>
-                        <div className="p-1.5 rounded bg-slate-950 border border-slate-800">
-                          <div className="text-slate-400">Kişisel Gıda</div>
-                          <div className="text-emerald-300 font-bold">{(playerC.economy.secretFood || 0).toLocaleString('tr-TR')}</div>
-                          <div className="text-[9px] text-slate-500">{playerC.economy.annualDivertedFood || 0}/{caps.foodCap}</div>
-                        </div>
+                        {([
+                          { lbl: lang === 'en' ? 'Cash' : 'Kişisel Para', val: playerC.economy.secretTreasury, used: playerC.economy.annualDiverted, cap: caps.moneyCap, cls: 'text-amber-300', bar: 'bg-amber-400' },
+                          { lbl: lang === 'en' ? 'Oil' : 'Kişisel Petrol', val: playerC.economy.secretOil || 0, used: playerC.economy.annualDivertedOil || 0, cap: caps.oilCap, cls: 'text-sky-300', bar: 'bg-sky-400' },
+                          { lbl: lang === 'en' ? 'Food' : 'Kişisel Gıda', val: playerC.economy.secretFood || 0, used: playerC.economy.annualDivertedFood || 0, cap: caps.foodCap, cls: 'text-emerald-300', bar: 'bg-emerald-400' },
+                        ] as const).map((item) => {
+                          const pct = Math.min(100, Math.round((item.used / Math.max(1, item.cap)) * 100));
+                          return (
+                            <div key={item.lbl} className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                              <div className="text-[9px] text-slate-400 truncate">{item.lbl}</div>
+                              <div className={`${item.cls} font-bold`}>{item.val.toLocaleString('tr-TR')}</div>
+                              <div className="h-1 rounded-full bg-slate-900 overflow-hidden">
+                                <div className={`h-full ${pct >= 90 ? 'bg-rose-500' : item.bar}`} style={{ width: `${Math.max(2, pct)}%` }} />
+                              </div>
+                              <div className="text-[9px] text-slate-500">{item.used}/{item.cap}</div>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       <div className="space-y-1.5 text-[10px]">
                         {([
-                          { key: 'money', label: 'Para (+2.500)', amt: 2500 },
-                          { key: 'oil', label: 'Petrol (+15)', amt: 15 },
-                          { key: 'food', label: 'Gıda (+15)', amt: 15 },
+                          { key: 'money', label: lang === 'en' ? 'Cash (+2,500)' : 'Para (+2.500)', amt: 2500 },
+                          { key: 'oil', label: lang === 'en' ? 'Oil (+15)' : 'Petrol (+15)', amt: 15 },
+                          { key: 'food', label: lang === 'en' ? 'Food (+15)' : 'Gıda (+15)', amt: 15 },
                         ] as const).map((item) => (
                           <div key={item.key} className="grid grid-cols-3 gap-1">
                             <button
                               type="button"
                               onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, false).msg)}
-                              className="py-1 px-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-medium whitespace-nowrap shrink-0"
+                              className="py-1.5 px-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold whitespace-nowrap shrink-0"
                             >
                               {item.label}
                             </button>
                             <button
                               type="button"
-                              title="%20 yıllık sınırı aşarsanız yolsuzluk skandalı basına yansır!"
+                              title={lang === 'en' ? 'Exceeding 20% cap triggers a corruption scandal!' : '%20 yıllık sınırı aşarsanız yolsuzluk skandalı basına yansır!'}
                               onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, true).msg)}
-                              className="py-1 px-1.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-200 font-medium whitespace-nowrap shrink-0"
+                              className="py-1.5 px-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/35 text-rose-200 font-semibold whitespace-nowrap shrink-0"
                             >
-                              Sınırı Aş!
+                              {lang === 'en' ? 'Exceed Cap!' : 'Sınırı Aş!'}
                             </button>
                             <button
                               type="button"
                               onClick={() => mutate((d) => injectPersonalResourceToState(d, playerC.id, item.key, item.amt).msg)}
-                              className="py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
+                              className="py-1.5 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold whitespace-nowrap shrink-0"
                             >
-                              Devlete Ver
+                              {lang === 'en' ? 'Donate Back' : 'Devlete Ver'}
                             </button>
                           </div>
                         ))}
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        %20 sınırını aşan aktarımlar gazetelere manşet olur; halk meşruiyeti ve kişi ilişkileri düşer.
+                        {lang === 'en'
+                          ? 'Transfers exceeding 20% annually trigger press scandals that lower legitimacy and relations.'
+                          : '%20 sınırını aşan aktarımlar gazetelere manşet olur; halk meşruiyeti ve kişi ilişkileri düşer.'}
                       </div>
                     </div>
 
@@ -7661,15 +7958,18 @@ const GameHUDInner: React.FC<Props> = ({
           const relScore = relObj?.score ?? 0;
 
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
-              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-xl shadow-2xl text-xs overflow-hidden">
+              <div className="h-1 w-full shrink-0" style={{ backgroundColor: selC.color || '#f59e0b' }} />
+              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/75">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Globe className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-display font-bold text-amber-400 truncate">Ülke Bilgileri</span>
+                  <span className="font-display font-bold text-amber-300 truncate">
+                    {lang === 'en' ? 'Country Profile' : 'Ülke Bilgileri'}
+                  </span>
                 </div>
                 <button
                   onClick={() => onSelectCountry(null)}
-                  title="Kapat"
+                  title={lang === 'en' ? 'Close' : 'Kapat'}
                   className="text-slate-400 hover:text-white p-0.5 rounded"
                 >
                   <X className="w-4 h-4" />
@@ -7686,11 +7986,12 @@ const GameHUDInner: React.FC<Props> = ({
                     <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
                       <span className="font-mono-num text-slate-300">{selC.iso2 || selC.id}</span>
                       <span className="text-slate-600">·</span>
-                      <span>Başkent: <b className="text-slate-200">{selC.capital}</b></span>
+                      <span>{lang === 'en' ? 'Capital' : 'Başkent'}: <b className="text-slate-200">{selC.capital}</b></span>
                     </div>
                   </div>
-                  <div className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono-num font-bold text-[11px] shrink-0">
-                    #{selC.globalRank}
+                  <div className="text-right shrink-0">
+                    <div className="text-[9px] uppercase tracking-wider text-slate-500">{lang === 'en' ? 'Rank' : 'Sıra'}</div>
+                    <div className="font-mono-num font-bold text-sm text-amber-300 leading-none">#{selC.globalRank}</div>
                   </div>
                 </div>
 
@@ -8153,14 +8454,37 @@ const GameHUDInner: React.FC<Props> = ({
             ? Object.values(state.battles || {}).find((b) => b.provinceId === selectedProv.id) || null
             : null;
 
+          const isOwnProv = Boolean(selectedProv && selectedProv.owner === playerC.id);
+          const provIntel = selectedProv && !isOwnProv
+            ? getIntelLevel(state, playerC.id, selectedProv.owner)
+            : { level: 3 as const, source: lang === 'en' ? 'Direct Admin' : 'Doğrudan İdare', updatedDay: state.day };
+          const provIntelLvl = isOwnProv ? 3 : provIntel.level;
+          const approxNum = (n: number, step = 10000) => `~${Math.max(step, Math.round(n / step) * step).toLocaleString('tr-TR')}`;
+          const listCountryIsOwn = statsCountry?.id === playerC.id;
+          const listIntel = statsCountry && !listCountryIsOwn
+            ? getIntelLevel(state, playerC.id, statsCountry.id)
+            : { level: 3 as const, source: lang === 'en' ? 'Direct Admin' : 'Doğrudan İdare', updatedDay: state.day };
+          const listIntelLvl = listCountryIsOwn ? 3 : listIntel.level;
+          const runProvRecon = (targetOwnerId: string) =>
+            mutate((d) => {
+              const r = launchSpyReconOp(d, playerC.id, targetOwnerId);
+              triggerContextualLeaderDialogue(d, 'intel_crisis', targetOwnerId, {
+                actionId: 'spy_recon',
+                succeeded: r.ok,
+                lang,
+              });
+              return r.msg;
+            });
+
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-lg shadow-2xl text-xs overflow-hidden">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-xl shadow-2xl text-xs overflow-hidden">
+              <div className="h-1 w-full shrink-0" style={{ backgroundColor: ownerC?.color || '#38bdf8' }} />
               {/* Panel Header */}
-              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/70">
+              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/75">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-display font-bold text-amber-400 truncate">
-                    İl & Eyalet İstatistikleri
+                  <span className="font-display font-bold text-amber-300 truncate">
+                    {lang === 'en' ? 'Province & State Stats' : 'İl & Eyalet İstatistikleri'}
                   </span>
                 </div>
                 <button
@@ -8169,7 +8493,7 @@ const GameHUDInner: React.FC<Props> = ({
                     onSelectProvince(null);
                     onSelectCountry(null);
                   }}
-                  title="Kapat"
+                  title={lang === 'en' ? 'Close' : 'Kapat'}
                   className="text-slate-400 hover:text-white p-0.5 rounded"
                 >
                   <X className="w-4 h-4" />
@@ -8181,23 +8505,23 @@ const GameHUDInner: React.FC<Props> = ({
                 <button
                   disabled={!selectedProv}
                   onClick={() => setProvInspectorTab('detail')}
-                  className={`py-1.5 transition ${
+                  className={`py-2 transition ${
                     activeSubTab === 'detail'
                       ? 'bg-amber-500/15 text-amber-300 border-b-2 border-amber-400'
                       : 'text-slate-400 hover:text-slate-200 disabled:opacity-40'
                   }`}
                 >
-                  {selectedProv ? selectedProv.name : 'Seçili İl'}
+                  {selectedProv ? selectedProv.name : (lang === 'en' ? 'Province' : 'Seçili İl')}
                 </button>
                 <button
                   onClick={() => setProvInspectorTab('list')}
-                  className={`py-1.5 transition ${
+                  className={`py-2 transition ${
                     activeSubTab === 'list'
                       ? 'bg-sky-500/15 text-sky-300 border-b-2 border-sky-400'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Ülke İlleri ({countryProvTotals.count})
+                  {lang === 'en' ? 'Provinces' : 'Ülke İlleri'} ({countryProvTotals.count})
                 </button>
               </div>
 
@@ -8295,46 +8619,98 @@ const GameHUDInner: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* Demography & Economy Grid */}
+                  {/* Foreign Province Intel-Report Gate Banner */}
+                  {!isOwnProv && (
+                    <div className="p-2.5 rounded-lg bg-slate-900 border border-sky-500/35 space-y-1.5 text-[10px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sky-300 font-semibold flex items-center gap-1 truncate">
+                          <Eye className="w-3 h-3 shrink-0" />
+                          {lang === 'en' ? `Intel Level ${provIntelLvl}/3` : `İstihbarat Sv.${provIntelLvl}/3`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => runProvRecon(selectedProv.owner)}
+                          className="px-2 py-0.5 rounded bg-sky-600/30 hover:bg-sky-600/50 border border-sky-500/40 text-sky-200 font-semibold whitespace-nowrap shrink-0"
+                        >
+                          {t(lang, 'fogRunRecon')}
+                        </button>
+                      </div>
+                      <div className="h-1 rounded-full bg-slate-950 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${provIntelLvl === 0 ? 'bg-rose-500' : provIntelLvl === 1 ? 'bg-amber-400' : provIntelLvl === 2 ? 'bg-sky-400' : 'bg-emerald-400'}`}
+                          style={{ width: `${Math.max(8, Math.round((provIntelLvl / 3) * 100))}%` }}
+                        />
+                      </div>
+                      <div className="text-slate-400">
+                        {lang === 'en' ? 'Source' : 'Kaynak'}: {provIntel.source} · {lang === 'en' ? 'Day' : 'Gün'} {provIntel.updatedDay}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Demography & Economy Grid (Intel-Gated for Foreign Provinces) */}
                   {(() => {
                     const demo = getProvinceDemographics(selectedProv, ownerC);
+                    const popDisplay = provIntelLvl >= 3
+                      ? selectedProv.population.toLocaleString('tr-TR')
+                      : provIntelLvl >= 1
+                      ? approxNum(selectedProv.population, provIntelLvl === 2 ? 10000 : 50000)
+                      : '???';
+                    const taxDisplay = provIntelLvl >= 3
+                      ? `+${effectiveTax.toLocaleString('tr-TR')} ${ownerC?.currencyCode}`
+                      : provIntelLvl === 2
+                      ? `~+${Math.round(effectiveTax / 10) * 10} ${ownerC?.currencyCode}`
+                      : '???';
+                    const densityDisplay = provIntelLvl >= 2
+                      ? `${provIntelLvl === 2 ? '~' : ''}${demo.densityPerKm2.toLocaleString('tr-TR')} ${lang === 'en' ? '/km²' : 'kişi/km²'}`
+                      : '???';
+                    const milPopDisplay = provIntelLvl >= 3
+                      ? demo.militaryAgePop.toLocaleString('tr-TR')
+                      : provIntelLvl === 2
+                      ? approxNum(demo.militaryAgePop, 5000)
+                      : '???';
                     return (
                       <div className="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
-                        <div className="p-2 rounded bg-slate-900 border border-slate-800/80">
+                        <div className="cmd-kpi-cell">
                           <div className="text-[10px] text-slate-400 flex items-center justify-between gap-1">
-                            <span className="flex items-center gap-1"><Users className="w-3 h-3 text-sky-400" /> Nüfus</span>
-                            {demo.isEstimated && (
-                              <span className="text-[9px] text-slate-500">tahmini</span>
+                            <span className="flex items-center gap-1"><Users className="w-3 h-3 text-sky-400" /> {lang === 'en' ? 'Population' : 'Nüfus'}</span>
+                            {(demo.isEstimated || (provIntelLvl > 0 && provIntelLvl < 3)) && (
+                              <span className="text-[9px] text-slate-500">{lang === 'en' ? 'est.' : 'tahm.'}</span>
                             )}
                           </div>
-                          <div className="text-slate-100 font-semibold mt-0.5">
-                            {selectedProv.population.toLocaleString('tr-TR')}
+                          <div className={`font-semibold mt-0.5 ${provIntelLvl === 0 ? 'text-sky-400' : 'text-slate-100'}`}>
+                            {popDisplay}
                           </div>
-                          <div className="text-[10px] text-slate-500">Ülke payı %{popSharePct}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {provIntelLvl >= 2 ? `${lang === 'en' ? 'Share' : 'Ülke payı'} %${popSharePct}` : (lang === 'en' ? 'Recon needed' : 'İstihbarat gerekli')}
+                          </div>
                         </div>
 
-                        <div className="p-2 rounded bg-slate-900 border border-slate-800/80">
+                        <div className="cmd-kpi-cell">
                           <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                            <Coins className="w-3 h-3 text-emerald-400" /> Aylık Vergi
+                            <Coins className="w-3 h-3 text-emerald-400" /> {lang === 'en' ? 'Monthly Tax' : 'Aylık Vergi'}
                           </div>
-                          <div className="text-emerald-400 font-semibold mt-0.5">
-                            +{effectiveTax.toLocaleString('tr-TR')} {ownerC?.currencyCode}
+                          <div className={`font-semibold mt-0.5 ${provIntelLvl < 2 ? 'text-sky-400' : 'text-emerald-400'}`}>
+                            {taxDisplay}
                           </div>
-                          <div className="text-[10px] text-slate-500">Taban: {selectedProv.taxIncome}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {provIntelLvl >= 3 ? `${lang === 'en' ? 'Base' : 'Taban'}: ${selectedProv.taxIncome}` : (lang === 'en' ? 'Masked' : 'Gizli')}
+                          </div>
                         </div>
 
-                        <div className="p-2 rounded bg-slate-900 border border-slate-800/80">
-                          <div className="text-[10px] text-slate-400">Yoğunluk & Şehirleşme</div>
-                          <div className="text-sky-300 font-semibold mt-0.5">
-                            {demo.densityPerKm2.toLocaleString('tr-TR')} kişi/km²
+                        <div className="cmd-kpi-cell">
+                          <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Density & Urban' : 'Yoğunluk & Şehir'}</div>
+                          <div className={`font-semibold mt-0.5 ${provIntelLvl < 2 ? 'text-sky-400' : 'text-sky-300'}`}>
+                            {densityDisplay}
                           </div>
-                          <div className="text-[10px] text-slate-500">Şehirleşme: %{demo.urbanizationPct}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {provIntelLvl >= 2 ? `${lang === 'en' ? 'Urban' : 'Şehirleşme'}: %${demo.urbanizationPct}` : (lang === 'en' ? 'Restricted' : 'Kısıtlı rapor')}
+                          </div>
                         </div>
 
-                        <div className="p-2 rounded bg-slate-900 border border-slate-800/80">
-                          <div className="text-[10px] text-slate-400">Askerlik Çağı Nüfusu</div>
-                          <div className="text-amber-300 font-semibold mt-0.5">
-                            {demo.militaryAgePop.toLocaleString('tr-TR')}
+                        <div className="cmd-kpi-cell">
+                          <div className="text-[10px] text-slate-400">{lang === 'en' ? 'Manpower Pool' : 'Askerlik Çağı'}</div>
+                          <div className={`font-semibold mt-0.5 ${provIntelLvl < 2 ? 'text-sky-400' : 'text-amber-300'}`}>
+                            {milPopDisplay}
                           </div>
                           <div className="text-[10px] text-slate-500">
                             {RESOURCE_INFO_TR[selectedProv.resource] || selectedProv.resource.toUpperCase()} · {selectedProv.victoryPoints} VP
@@ -8344,45 +8720,60 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Loyalty, Assimilation & Unrest Progress Bars */}
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[11px]">
-                    <div>
-                      <div className="flex justify-between mb-0.5">
-                        <span className="text-slate-400">Halk Sadakati</span>
-                        <span className={`font-mono-num font-semibold ${selectedProv.loyalty < 45 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                          %{Math.round(selectedProv.loyalty)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full ${selectedProv.loyalty < 45 ? 'bg-rose-500' : selectedProv.loyalty < 70 ? 'bg-amber-400' : 'bg-emerald-500'}`}
-                          style={{ width: `${Math.max(0, Math.min(100, selectedProv.loyalty))}%` }}
-                        />
-                      </div>
-                    </div>
+                  {/* Loyalty, Assimilation & Unrest Progress Bars (Intel-Gated) */}
+                  <div className="p-2.5 cmd-surface space-y-2 text-[11px]">
+                    {provIntelLvl >= 2 ? (
+                      <>
+                        <div>
+                          <div className="flex justify-between mb-0.5">
+                            <span className="text-slate-400">{lang === 'en' ? 'Public Loyalty' : 'Halk Sadakati'}</span>
+                            <span className={`font-mono-num font-semibold ${selectedProv.loyalty < 45 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                              {provIntelLvl === 2 ? '~' : ''}%{Math.round(selectedProv.loyalty)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full ${selectedProv.loyalty < 45 ? 'bg-rose-500' : selectedProv.loyalty < 70 ? 'bg-amber-400' : 'bg-emerald-500'}`}
+                              style={{ width: `${Math.max(0, Math.min(100, selectedProv.loyalty))}%` }}
+                            />
+                          </div>
+                        </div>
 
-                    <div>
-                      <div className="flex justify-between mb-0.5">
-                        <span className="text-slate-400">
-                          Asimilasyon {selectedProv.isAssimilating ? '(Aktif)' : ''}
-                        </span>
-                        <span className="font-mono-num text-sky-300 font-semibold">
-                          %{Math.round(selectedProv.assimilation)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-sky-500"
-                          style={{ width: `${Math.max(0, Math.min(100, selectedProv.assimilation))}%` }}
-                        />
-                      </div>
-                    </div>
+                        <div>
+                          <div className="flex justify-between mb-0.5">
+                            <span className="text-slate-400">
+                              {lang === 'en' ? 'Assimilation' : 'Asimilasyon'} {selectedProv.isAssimilating ? (lang === 'en' ? '(Active)' : '(Aktif)') : ''}
+                            </span>
+                            <span className="font-mono-num text-sky-300 font-semibold">
+                              {provIntelLvl === 2 ? '~' : ''}%{Math.round(selectedProv.assimilation)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full bg-sky-500"
+                              style={{ width: `${Math.max(0, Math.min(100, selectedProv.assimilation))}%` }}
+                            />
+                          </div>
+                        </div>
 
-                    <div className="flex justify-between text-[10px] text-slate-400 pt-0.5 border-t border-slate-800/80 font-mono-num">
-                      <span>Huzursuzluk: <b className="text-slate-200">%{Math.round(selectedProv.unrest || 0)}</b></span>
-                      <span>Kale: <b className="text-slate-200">Sv.{selectedProv.fortLevel}</b></span>
-                      <span>Komşu: <b className="text-slate-200">{selectedProv.neighbors.length}</b></span>
-                    </div>
+                        <div className="flex justify-between text-[10px] text-slate-400 pt-0.5 border-t border-slate-800/80 font-mono-num">
+                          <span>{lang === 'en' ? 'Unrest' : 'Huzursuzluk'}: <b className="text-slate-200">{provIntelLvl === 2 ? '~' : ''}%{Math.round(selectedProv.unrest || 0)}</b></span>
+                          <span>{lang === 'en' ? 'Fort' : 'Kale'}: <b className="text-slate-200">{provIntelLvl >= 3 ? `Sv.${selectedProv.fortLevel}` : '?'}</b></span>
+                          <span>{lang === 'en' ? 'Adj.' : 'Komşu'}: <b className="text-slate-200">{selectedProv.neighbors.length}</b></span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                        <span>{lang === 'en' ? 'Loyalty, unrest & fort levels require Intel Lv.2+.' : 'Sadakat, huzursuzluk ve tahkimat için İstihbarat Sv.2+ gerekli.'}</span>
+                        <button
+                          type="button"
+                          onClick={() => runProvRecon(selectedProv.owner)}
+                          className="text-sky-300 hover:underline font-semibold shrink-0"
+                        >
+                          {lang === 'en' ? 'Scan' : 'Keşif'}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Active Battle Card */}
@@ -8447,50 +8838,69 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Stationed Armies */}
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
+                  {/* Stationed Armies (Intel-Gated for Foreign Provinces) */}
+                  <div className="p-2.5 cmd-surface space-y-1.5">
                     <div className="flex justify-between items-center text-[11px] font-semibold text-slate-300">
                       <span className="flex items-center gap-1">
-                        <Shield className="w-3.5 h-3.5 text-blue-400" /> İldeki Kuvvetler
+                        <Shield className="w-3.5 h-3.5 text-blue-400" /> {lang === 'en' ? 'Stationed Forces' : 'İldeki Kuvvetler'}
                       </span>
                       <span className="font-mono-num text-amber-300">
-                        {totalGarrison > 0 ? `${(totalGarrison / 1000).toFixed(1)}K` : 'Yok'}
+                        {provIntelLvl === 0
+                          ? '???'
+                          : totalGarrison > 0
+                          ? `${provIntelLvl < 3 ? '~' : ''}${(Math.round(totalGarrison / (provIntelLvl === 1 ? 5000 : 1000)) * (provIntelLvl === 1 ? 5 : 1))}K`
+                          : (lang === 'en' ? 'None' : 'Yok')}
                       </span>
                     </div>
-                    {provArmies.length > 0 ? (
-                      <div className="space-y-1 max-h-24 overflow-y-auto">
-                        {provArmies.map((a) => {
-                          const ownArmy = a.ownerId === playerC.id;
-                          return (
-                            <div
-                              key={a.id}
-                              onClick={() => ownArmy && onSelectArmies([a.id])}
-                              className={`flex justify-between text-[10px] bg-slate-950 px-2 py-1 rounded border ${
-                                ownArmy
-                                  ? selectedArmyIds.includes(a.id)
-                                    ? 'border-amber-400 cursor-pointer'
-                                    : 'border-slate-700 hover:border-amber-500/60 cursor-pointer'
-                                  : 'border-slate-800'
-                              }`}
-                            >
-                              <span className="text-slate-200 truncate">{a.name}</span>
-                              <span className="font-mono-num text-slate-400 shrink-0 ml-1">
-                                {(a.manpower / 1000).toFixed(1)}K · Moral %{Math.round(a.morale)}
-                              </span>
-                            </div>
-                          );
-                        })}
+                    {provIntelLvl === 0 ? (
+                      <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2">
+                        <span>{lang === 'en' ? 'Garrison hidden under fog of war.' : 'Savaş sisi nedeniyle garnizon gizli.'}</span>
+                        <button type="button" onClick={() => runProvRecon(selectedProv.owner)} className="text-sky-300 hover:underline font-semibold shrink-0">
+                          {lang === 'en' ? 'Recon' : 'Keşif'}
+                        </button>
                       </div>
+                    ) : provArmies.length > 0 ? (
+                      provIntelLvl === 1 ? (
+                        <div className="text-[10px] text-slate-400">
+                          {lang === 'en'
+                            ? `Estimated ${provArmies.length} unit group(s) detected. Raise Intel to Lv.2+ for details.`
+                            : `Tahmini ${provArmies.length} birlik grubu tespit edildi. Detaylar için İstihbarat Sv.2+ gerekli.`}
+                        </div>
+                      ) : (
+                        <div className="space-y-1 max-h-24 overflow-y-auto">
+                          {provArmies.map((a) => {
+                            const ownArmy = a.ownerId === playerC.id;
+                            return (
+                              <div
+                                key={a.id}
+                                onClick={() => ownArmy && onSelectArmies([a.id])}
+                                className={`flex justify-between text-[10px] bg-slate-950 px-2 py-1 rounded border ${
+                                  ownArmy
+                                    ? selectedArmyIds.includes(a.id)
+                                      ? 'border-amber-400 cursor-pointer'
+                                      : 'border-slate-700 hover:border-amber-500/60 cursor-pointer'
+                                    : 'border-slate-800'
+                                }`}
+                              >
+                                <span className="text-slate-200 truncate">{provIntelLvl >= 3 ? a.name : (lang === 'en' ? 'Identified Unit' : 'Tespit Edilen Birlik')}</span>
+                                <span className="font-mono-num text-slate-400 shrink-0 ml-1">
+                                  {(a.manpower / 1000).toFixed(1)}K{provIntelLvl >= 3 ? ` · ${lang === 'en' ? 'Mor' : 'Moral'} %${Math.round(a.morale)}` : ''}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )
                     ) : (
-                      <div className="text-[10px] text-slate-500">Bu ilde konuşlu birlik bulunmuyor.</div>
+                      <div className="text-[10px] text-slate-500">{lang === 'en' ? 'No stationed units.' : 'Bu ilde konuşlu birlik bulunmuyor.'}</div>
                     )}
                   </div>
 
                   {/* Active Constructions in Selected Province */}
                   {(() => {
-                    const provQueue = (state.constructionQueue || []).filter(
-                      (q) => q.provinceId === selectedProv.id
-                    );
+                    const provQueue = provIntelLvl >= 3
+                      ? (state.constructionQueue || []).filter((q) => q.provinceId === selectedProv.id)
+                      : [];
                     const slotLimit =
                       selectedProv.owner === playerC.id
                         ? getProvinceActiveConstructionLimit(selectedProv)
@@ -8592,12 +9002,25 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Built Infrastructure & Hydrology */}
-                  <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-1.5">
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-                      <Building2 className="w-3.5 h-3.5 text-amber-400" /> {t(lang, 'provBuiltBuildings')} ({builtList.length})
+                  {/* Built Infrastructure & Hydrology (Intel-Gated) */}
+                  <div className="p-2.5 cmd-surface space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+                      <span className="flex items-center gap-1">
+                        <Building2 className="w-3.5 h-3.5 text-amber-400" /> {t(lang, 'provBuiltBuildings')} ({provIntelLvl >= 3 ? builtList.length : '?'})
+                      </span>
                     </div>
-                    {builtList.length > 0 ? (
+                    {provIntelLvl < 3 ? (
+                      <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2">
+                        <span>
+                          {lang === 'en'
+                            ? 'Detailed infrastructure & levels require Intel Lv.3.'
+                            : 'Bina türleri ve seviyeleri için İstihbarat Sv.3 gerekli.'}
+                        </span>
+                        <button type="button" onClick={() => runProvRecon(selectedProv.owner)} className="text-sky-300 hover:underline font-semibold shrink-0">
+                          {lang === 'en' ? 'Recon' : 'Keşif'}
+                        </button>
+                      </div>
+                    ) : builtList.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
                         {builtList.map(([bId, lvl]) => {
                           const bDef = BUILDINGS.find((b) => b.id === bId);
@@ -8609,7 +9032,7 @@ const GameHUDInner: React.FC<Props> = ({
                         })}
                       </div>
                     ) : (
-                      <div className="text-[10px] text-slate-500">Henüz bina inşa edilmemiş.</div>
+                      <div className="text-[10px] text-slate-500">{lang === 'en' ? 'No buildings constructed yet.' : 'Henüz bina inşa edilmemiş.'}</div>
                     )}
                     {(selectedProv.riverNearId || selectedProv.lakeNearId || selectedProv.bridgeDestroyed || (selectedProv.floodUntilDay && selectedProv.floodUntilDay > state.day)) && (
                       <div className="flex flex-wrap gap-1 pt-1 text-[10px]">
@@ -8765,32 +9188,48 @@ const GameHUDInner: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* TAB 2: COUNTRY PROVINCE & STATE STATISTICS LIST */}
+              {/* TAB 2: COUNTRY PROVINCE & STATE STATISTICS LIST (Intel-Gated for Foreign Countries) */}
               {activeSubTab === 'list' && (
                 <div className="flex-1 min-h-0 p-3 pb-5 space-y-2.5 overflow-y-auto">
                   <div className="text-[11px] font-semibold text-slate-200 flex items-center justify-between">
-                    <span>{statsCountry?.nameTR || 'Ülke'} — İl & Eyalet Raporu</span>
-                    <span className="font-mono-num text-amber-400">{countryProvTotals.count} İl</span>
+                    <span>{statsCountry?.nameTR || (lang === 'en' ? 'Country' : 'Ülke')} — {lang === 'en' ? 'Province Report' : 'İl & Eyalet Raporu'}</span>
+                    <span className="font-mono-num text-amber-400">{countryProvTotals.count} {lang === 'en' ? 'Prov.' : 'İl'}</span>
                   </div>
+
+                  {!listCountryIsOwn && statsCountry && (
+                    <div className="p-2 rounded-lg bg-slate-900 border border-sky-500/35 flex items-center justify-between gap-2 text-[10px]">
+                      <span className="text-sky-300 font-semibold flex items-center gap-1 truncate">
+                        <Eye className="w-3 h-3 shrink-0" />
+                        {lang === 'en' ? `Intel Lv.${listIntelLvl}/3` : `İstihbarat Sv.${listIntelLvl}/3`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => runProvRecon(statsCountry.id)}
+                        className="px-2 py-0.5 rounded bg-sky-600/30 hover:bg-sky-600/50 border border-sky-500/40 text-sky-200 font-semibold whitespace-nowrap shrink-0"
+                      >
+                        {t(lang, 'fogRunRecon')}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Country Aggregate Summary Cards */}
                   <div className="grid grid-cols-2 gap-1.5 font-mono-num text-[10px]">
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <div className="text-slate-400">Toplam İl Nüfusu</div>
-                      <div className="text-slate-100 font-semibold text-xs mt-0.5">
-                        {(countryProvTotals.pop / 1_000_000).toFixed(2)}M
+                    <div className="cmd-kpi-cell">
+                      <div className="text-slate-400">{lang === 'en' ? 'Total Pop.' : 'Toplam İl Nüfusu'}</div>
+                      <div className={`font-semibold text-xs mt-0.5 ${listIntelLvl === 0 ? 'text-sky-400' : 'text-slate-100'}`}>
+                        {listIntelLvl === 0 ? '???' : `${listIntelLvl < 3 ? '~' : ''}${(countryProvTotals.pop / 1_000_000).toFixed(2)}M`}
                       </div>
                     </div>
-                    <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                      <div className="text-slate-400">Ort. Sadakat / Vergi</div>
-                      <div className="text-emerald-400 font-semibold text-xs mt-0.5">
-                        %{countryProvTotals.avgLoyalty} · {countryProvTotals.tax.toLocaleString('tr-TR')}
+                    <div className="cmd-kpi-cell">
+                      <div className="text-slate-400">{lang === 'en' ? 'Loyalty / Tax' : 'Ort. Sadakat / Vergi'}</div>
+                      <div className={`font-semibold text-xs mt-0.5 ${listIntelLvl < 2 ? 'text-sky-400' : 'text-emerald-400'}`}>
+                        {listIntelLvl < 2 ? '???' : `${listIntelLvl === 2 ? '~' : ''}%${countryProvTotals.avgLoyalty} · ${countryProvTotals.tax.toLocaleString('tr-TR')}`}
                       </div>
                     </div>
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800 flex items-center gap-1.5 col-span-2 justify-between text-slate-300">
-                      <span className="flex items-center gap-1"><Mountain className="w-3 h-3 text-stone-400" /> Dağlık: <b>{countryProvTotals.mountains}</b></span>
-                      <span>Kıyı: <b>{countryProvTotals.coast}</b></span>
-                      <span>Diğer: <b>{Math.max(0, countryProvTotals.count - countryProvTotals.mountains - countryProvTotals.coast)}</b></span>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-1.5 col-span-2 justify-between text-slate-300">
+                      <span className="flex items-center gap-1"><Mountain className="w-3 h-3 text-stone-400" /> {lang === 'en' ? 'Mtn' : 'Dağlık'}: <b>{countryProvTotals.mountains}</b></span>
+                      <span>{lang === 'en' ? 'Coast' : 'Kıyı'}: <b>{countryProvTotals.coast}</b></span>
+                      <span>{lang === 'en' ? 'Other' : 'Diğer'}: <b>{Math.max(0, countryProvTotals.count - countryProvTotals.mountains - countryProvTotals.coast)}</b></span>
                     </div>
                   </div>
 
@@ -8798,20 +9237,20 @@ const GameHUDInner: React.FC<Props> = ({
                   <input
                     value={provSearch}
                     onChange={(e) => setProvSearch(e.target.value)}
-                    placeholder="İl veya eyalet ara..."
-                    className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-[11px]"
+                    placeholder={lang === 'en' ? 'Search province...' : 'İl veya eyalet ara...'}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px]"
                   />
                   <div className="grid grid-cols-4 gap-1 text-[10px]">
                     {([
-                      ['population', 'Nüfus'],
-                      ['tax', 'Vergi'],
-                      ['loyalty', 'Sadakat'],
-                      ['name', 'Ad'],
+                      ['population', lang === 'en' ? 'Pop' : 'Nüfus'],
+                      ['tax', lang === 'en' ? 'Tax' : 'Vergi'],
+                      ['loyalty', lang === 'en' ? 'Loy' : 'Sadakat'],
+                      ['name', lang === 'en' ? 'Name' : 'Ad'],
                     ] as const).map(([key, lbl]) => (
                       <button
                         key={key}
                         onClick={() => setProvSortBy(key)}
-                        className={`py-1 rounded border ${
+                        className={`py-1 rounded-lg border ${
                           provSortBy === key
                             ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
                             : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
@@ -8835,7 +9274,7 @@ const GameHUDInner: React.FC<Props> = ({
                             onFocusProvince(p.id);
                             setProvInspectorTab('detail');
                           }}
-                          className={`w-full text-left p-2 rounded border transition ${
+                          className={`w-full text-left p-2 rounded-lg border transition ${
                             active
                               ? 'bg-amber-500/15 border-amber-400'
                               : 'bg-slate-900/90 hover:bg-slate-800 border-slate-800'
@@ -8852,12 +9291,12 @@ const GameHUDInner: React.FC<Props> = ({
                             </span>
                           </div>
                           <div className="flex justify-between text-[10px] text-slate-400 font-mono-num mt-0.5">
-                            <span>Nüf {(p.population / 1000).toFixed(0)}K</span>
-                            <span>Vergi +{p.taxIncome}</span>
-                            <span className={p.loyalty < 45 ? 'text-rose-400' : 'text-emerald-400'}>
-                              Sad %{Math.round(p.loyalty)}
+                            <span>{lang === 'en' ? 'Pop' : 'Nüf'} {listIntelLvl === 0 ? '???' : `${listIntelLvl < 3 ? '~' : ''}${(p.population / 1000).toFixed(0)}K`}</span>
+                            <span>{lang === 'en' ? 'Tax' : 'Vergi'} {listIntelLvl < 2 ? '???' : `+${p.taxIncome}`}</span>
+                            <span className={listIntelLvl < 2 ? 'text-slate-500' : p.loyalty < 45 ? 'text-rose-400' : 'text-emerald-400'}>
+                              {lang === 'en' ? 'Loy' : 'Sad'} {listIntelLvl < 2 ? '???' : `%${Math.round(p.loyalty)}`}
                             </span>
-                            <span>Bina {bCount}</span>
+                            <span>{lang === 'en' ? 'Bld' : 'Bina'} {listIntelLvl < 3 ? '?' : bCount}</span>
                           </div>
                         </button>
                       );

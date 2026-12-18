@@ -20,7 +20,7 @@ import { isUnitVisibleToPlayer } from '../engine/unitVisibility';
 import { measureClick, recordPerfSample } from '../utils/perfMonitor';
 
 export const MAP_ZOOM_MIN = 0.8;
-export const MAP_ZOOM_MAX = 30;
+export const MAP_ZOOM_MAX = 22;
 export const LABEL_COUNTRY_PX_MIN = 10;
 export const LABEL_COUNTRY_PX_MAX = 22;
 export const LABEL_PROVINCE_PX_MIN = 8.5;
@@ -34,10 +34,10 @@ export function formatProvinceDisplayName(name: string): string {
 
 export const WAVE_CONFIG = {
   baseSpeed: 0.0014,
-  frameIntervalMs: 50,
-  adaptiveSkipThresholdMs: 28,
+  frameIntervalMs: 120,
+  adaptiveSkipThresholdMs: 22,
   minZoomForOpenWaves: 0.9,
-  maxZoomDensityCap: 18,
+  maxZoomDensityCap: 14,
   coastalFoamAlphaMin: 0.06,
   coastalFoamAlphaMax: 0.14,
   coastalFoamWidthPx: 2.2,
@@ -589,7 +589,8 @@ function drawEmbossedMountainRelief(
   vMinX: number,
   vMaxX: number,
   vMinY: number,
-  vMaxY: number
+  vMaxY: number,
+  zoomSkipHint = false
 ) {
   if (!tiles || tiles.length === 0) return;
   const pad = 10;
@@ -599,8 +600,8 @@ function drawEmbossedMountainRelief(
     const [bx1, by1, bx2, by2] = relief.bbox;
     if (bx2 + pad < vMinX || bx1 - pad > vMaxX || by2 + pad < vMinY || by1 - pad > vMaxY) continue;
 
-    if (isInteracting) {
-      // Fast lightweight relief during active zoom/pan so frames stay >= 60fps
+    if (isInteracting || zoomSkipHint) {
+      // Fast lightweight relief during active zoom/pan or extreme close-up so frames stay >= 60fps
       ctx.fillStyle = isTerrainMode ? 'rgba(214, 211, 209, 0.14)' : 'rgba(203, 213, 225, 0.065)';
       ctx.fill(relief.allPath);
       ctx.strokeStyle = isTerrainMode ? 'rgba(15, 23, 42, 0.34)' : 'rgba(2, 6, 23, 0.26)';
@@ -2109,7 +2110,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
     // Layered open-ocean wave swells + pulsing shoreline coastal glow (simplified while actively panning/zooming)
     const wavePhase = wavePhaseRef.current;
-    if (!lowSpec && !isInteracting && curWaveEnabled && waveThrottleRef.current < 2) {
+    if (!lowSpec && !isInteracting && curWaveEnabled && waveThrottleRef.current < 1 && zoom < 14) {
       const cappedZoom = Math.min(zoom, WAVE_CONFIG.maxZoomDensityCap);
       const zoomRoot = Math.max(0.75, Math.sqrt(cappedZoom));
 
@@ -2442,14 +2443,17 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     } else {
       // CLOSE-UP DETAIL MODE (zoom >= 7.0x): Render province fills -> embossed mountain relief -> crisp borders
+      const useCloseClip = zoom < 12.5;
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
 
         const pids = vc.provIdsByCore[cGeo.iso3] || [];
 
-        ctx.save();
-        ctx.clip(cGeo.path);
+        if (useCloseClip) {
+          ctx.save();
+          ctx.clip(cGeo.path);
+        }
 
         for (const pid of pids) {
           const p = curState.provinces[pid];
@@ -2485,12 +2489,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
           }
         }
 
-        ctx.restore();
+        if (useCloseClip) {
+          ctx.restore();
+        }
       }
 
       // 2.5D Embossed Mountain Relief across visible mountain tiles (underneath province & national borders)
       if (!lowSpec || curMode === 'terrain') {
-        drawEmbossedMountainRelief(ctx, vc.mountainTiles, px, curMode === 'terrain', true, isInteracting, vMinX, vMaxX, vMinY, vMaxY);
+        drawEmbossedMountainRelief(ctx, vc.mountainTiles, px, curMode === 'terrain', true, isInteracting, vMinX, vMaxX, vMinY, vMaxY, zoom >= 12.5 || waveThrottleRef.current >= 1);
       }
 
       // Close-up Rivers, Canals & Lakes in exact sea color (#060e1b)
@@ -2594,8 +2600,10 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
 
-        ctx.save();
-        ctx.clip(cGeo.path);
+        if (useCloseClip) {
+          ctx.save();
+          ctx.clip(cGeo.path);
+        }
 
         // Draw deduplicated interior province hairline borders ONCE (zero double-stroke!)
         if (showProvinceBorders) {
@@ -2622,7 +2630,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
           }
         }
 
-        ctx.restore();
+        if (useCloseClip) {
+          ctx.restore();
+        }
 
         const isAtWar = warringCountries.has(cGeo.iso3);
         const isMyEnemy = playerEnemies.has(cGeo.iso3);
@@ -4372,10 +4382,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('mouseup', onWindowMouseUpOrBlur);
+    window.addEventListener('pointercancel', onWindowMouseUpOrBlur);
     window.addEventListener('blur', onWindowMouseUpOrBlur);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('mouseup', onWindowMouseUpOrBlur);
+      window.removeEventListener('pointercancel', onWindowMouseUpOrBlur);
       window.removeEventListener('blur', onWindowMouseUpOrBlur);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (interactTimerRef.current !== null) window.clearTimeout(interactTimerRef.current);
@@ -4384,7 +4396,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     };
   }, [recomputeLabelCollisions, scheduleDraw, stopMotion]);
 
-  // Runs even when game speed === 0 (paused), pauses on hidden tab, disabled via Settings toggle
+  // Runs even when game speed === 0 (paused), pauses on hidden tab or high zoom, disabled via Settings toggle
   useEffect(() => {
     if (lowSpecMode || !waveAnimationEnabled) return;
     const onVisibility = () => {
@@ -4394,6 +4406,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (isInteractingRef.current || dragRef.current.active) return;
+      if (camRef.current.zoom >= 14 || waveThrottleRef.current >= 1) return;
       wavePhaseRef.current = performance.now() * WAVE_CONFIG.baseSpeed;
       scheduleDraw();
     }, WAVE_CONFIG.frameIntervalMs);

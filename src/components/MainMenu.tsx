@@ -75,9 +75,12 @@ export const MainMenu: React.FC<Props> = ({
   }, [profile.playerId, panel]);
 
   useEffect(() => {
-    fetch('/api/network-info')
-      .then((r) => r.json())
-      .then((d) => setLanIps((d as { lanIps?: string[] }).lanIps || []))
+    import('../network/apiClient')
+      .then(({ safeApiFetch }) => safeApiFetch('/api/network-info'))
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setLanIps((d as { lanIps?: string[] }).lanIps || []);
+      })
       .catch(() => {});
   }, []);
 

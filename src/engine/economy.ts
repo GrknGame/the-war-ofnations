@@ -9,6 +9,7 @@ import {
   Language,
   NewsItem,
   ResourceType,
+  TaxBreakdown,
   TradeContract,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
@@ -45,6 +46,104 @@ const BUILDING_BY_ID: Record<string, (typeof BUILDINGS)[number]> = Object.fromEn
 );
 const LAKE_BY_ID = new Map(WORLD_LAKES.map((l) => [l.id, l]));
 const RIVER_BY_ID = new Map(WORLD_RIVERS.map((r) => [r.id, r]));
+
+export const TAX_SECTOR_WEIGHTS: Record<keyof TaxBreakdown, number> = {
+  incomeTax: 0.30,
+  corporateTax: 0.22,
+  vatTax: 0.22,
+  customsTax: 0.10,
+  wealthTax: 0.08,
+  agriTax: 0.08,
+};
+
+export const TAX_SECTOR_LIMITS: Record<keyof TaxBreakdown, { min: number; max: number }> = {
+  incomeTax: { min: 5, max: 55 },
+  corporateTax: { min: 5, max: 50 },
+  vatTax: { min: 0, max: 35 },
+  customsTax: { min: 0, max: 45 },
+  wealthTax: { min: 0, max: 40 },
+  agriTax: { min: 0, max: 35 },
+};
+
+export function createDefaultTaxBreakdown(baseRate = 22): TaxBreakdown {
+  const scale = Math.max(0.4, Math.min(2.2, (baseRate || 22) / 22));
+  return {
+    incomeTax: Math.round(Math.max(5, Math.min(55, 22 * scale))),
+    corporateTax: Math.round(Math.max(5, Math.min(50, 20 * scale))),
+    vatTax: Math.round(Math.max(0, Math.min(35, 18 * scale))),
+    customsTax: Math.round(Math.max(0, Math.min(45, 12 * scale))),
+    wealthTax: Math.round(Math.max(0, Math.min(40, 10 * scale))),
+    agriTax: Math.round(Math.max(0, Math.min(35, 10 * scale))),
+  };
+}
+
+export function getEffectiveTaxBreakdown(country: Country): TaxBreakdown {
+  if (country.economy.taxBreakdown) {
+    return country.economy.taxBreakdown;
+  }
+  return createDefaultTaxBreakdown(country.economy.taxRate);
+}
+
+export function computeWeightedTaxRate(bd: TaxBreakdown): number {
+  const weighted =
+    bd.incomeTax * TAX_SECTOR_WEIGHTS.incomeTax +
+    bd.corporateTax * TAX_SECTOR_WEIGHTS.corporateTax +
+    bd.vatTax * TAX_SECTOR_WEIGHTS.vatTax +
+    bd.customsTax * TAX_SECTOR_WEIGHTS.customsTax +
+    bd.wealthTax * TAX_SECTOR_WEIGHTS.wealthTax +
+    bd.agriTax * TAX_SECTOR_WEIGHTS.agriTax;
+  // Normalize so default breakdown (22/20/18/12/10/10 = 17.76) maps cleanly to ~22% effective headline rate
+  return Math.round(Math.max(5, Math.min(55, weighted * (22 / 17.76))));
+}
+
+export function setCountryTaxSector(
+  country: Country,
+  sector: keyof TaxBreakdown,
+  value: number
+): TaxBreakdown {
+  const limits = TAX_SECTOR_LIMITS[sector];
+  const current = country.economy.taxBreakdown
+    ? { ...country.economy.taxBreakdown }
+    : createDefaultTaxBreakdown(country.economy.taxRate);
+  current[sector] = Math.round(Math.max(limits.min, Math.min(limits.max, value)));
+  country.economy.taxBreakdown = current;
+  country.economy.taxRate = computeWeightedTaxRate(current);
+  return current;
+}
+
+export function computeDetailedTaxEffects(bd: TaxBreakdown): {
+  vatInflationDelta: number;
+  corpActivityMult: number;
+  customsTradeMult: number;
+  customsRevenueBonus: number;
+  agriFoodMult: number;
+  wealthStabilityDelta: number;
+  workerHappinessDelta: number;
+} {
+  // Higher VAT directly pushes consumer price inflation
+  const vatInflationDelta = Number(((bd.vatTax - 18) * 0.032).toFixed(3));
+  // High corporate tax discourages industrial reinvestment & corporate output
+  const corpActivityMult = Math.max(0.76, Math.min(1.12, 1 - (bd.corporateTax - 20) * 0.0065));
+  // High customs raise short-term tariff receipts but slow international trade volume
+  const customsTradeMult = Math.max(0.68, Math.min(1.1, 1 - (bd.customsTax - 12) * 0.008));
+  const customsRevenueBonus = Math.max(0.6, 1 + (bd.customsTax - 12) * 0.025);
+  // High agriculture tax reduces farm yield & rural morale
+  const agriFoodMult = Math.max(0.72, Math.min(1.1, 1 - (bd.agriTax - 10) * 0.009));
+  // Wealth tax above 18% mildly trims stability/elite loyalty via capital flight
+  const wealthStabilityDelta = bd.wealthTax > 18 ? -(bd.wealthTax - 18) * 0.035 : (12 - bd.wealthTax) * 0.015;
+  // Income tax above 24% wears down working-class happiness
+  const workerHappinessDelta = bd.incomeTax > 24 ? -(bd.incomeTax - 24) * 0.055 : (22 - bd.incomeTax) * 0.025;
+
+  return {
+    vatInflationDelta,
+    corpActivityMult,
+    customsTradeMult,
+    customsRevenueBonus,
+    agriFoodMult,
+    wealthStabilityDelta,
+    workerHappinessDelta,
+  };
+}
 
 export function computeTaxEfficiencyMetrics(
   taxRate: number,
@@ -117,8 +216,13 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
   const leader = state.characters[country.leaderId];
   const leaderFinance = leader ? leader.stats.finance : 25;
   const economistBonus = 1 + (country.cabinet.economistSkill || 20) * 0.0035;
+  const taxBd = getEffectiveTaxBreakdown(country);
+  const taxSectorFx = computeDetailedTaxEffects(taxBd);
+  const effectiveHeadlineRate = country.economy.taxBreakdown
+    ? computeWeightedTaxRate(taxBd)
+    : country.economy.taxRate;
   const taxMetrics = computeTaxEfficiencyMetrics(
-    country.economy.taxRate,
+    effectiveHeadlineRate,
     country.stability,
     country.economy.spending.intel
   );
@@ -215,9 +319,14 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     }
   }
 
+  // Scale pre-built & province building cashflow realistically so tax revenue remains the core national income (65-75%)
+  const BUILDING_REV_SCALE = 0.075;
+  const BUILDING_UPKEEP_SCALE = 0.065;
+
   const totalResMult = mods.resourceMult * (1 + leaderFinance * 0.0025);
   for (const k of Object.keys(resProd) as TradableResource[]) {
-    resProd[k] = Math.round(resProd[k] * totalResMult);
+    const sectorFoodMult = k === 'food' ? taxSectorFx.agriFoodMult : 1.0;
+    resProd[k] = Math.round(resProd[k] * totalResMult * sectorFoodMult);
   }
 
   const lawMod = getLawModifiers(country);
@@ -237,8 +346,10 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
       ? (24 + (controlledOwnedCount - 24) * 0.45) / controlledOwnedCount
       : 1.0;
 
+  // Tax income is the primary revenue pillar; sector taxes affect real corporate/trade activity
   const rawTaxIncome =
     baseTax *
+    2.45 *
     polyScale *
     mods.taxMult *
     lawMod.taxMult *
@@ -249,21 +360,21 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     armedDragFactor *
     classFactor;
   const scaledBuildingAndStrait =
-    (buildingRev * polyScale + straitBonus) *
+    (buildingRev * BUILDING_REV_SCALE * polyScale * taxSectorFx.corpActivityMult + straitBonus * 0.65) *
     warEconomyDrag *
     sanctionFactor *
     armedDragFactor *
     classFactor *
     taxMetrics.taxActivityDrag;
-  buildingUpkeep = buildingUpkeep * polyScale;
+  buildingUpkeep = buildingUpkeep * BUILDING_UPKEEP_SCALE * polyScale;
   const taxIncome = rawTaxIncome + scaledBuildingAndStrait;
 
-  // Normalized economic & territorial scale
+  // Normalized economic & territorial scale anchored to baseline 22% tax capacity
   const effectiveTaxAt22Baseline = Math.max(
-    80,
-    (rawTaxIncome + scaledBuildingAndStrait * 0.45) / Math.max(0.25, taxMetrics.effectiveTaxFactor)
+    180,
+    (rawTaxIncome + scaledBuildingAndStrait * 0.35) / Math.max(0.25, taxMetrics.effectiveTaxFactor)
   );
-  const fiscalScale = Math.max(controlledOwnedCount * 5.0, effectiveTaxAt22Baseline * 0.37);
+  const fiscalScale = Math.max(controlledOwnedCount * 11.5, effectiveTaxAt22Baseline * 0.56);
 
   // Expenses (balanced military, personnel salaries, fuel logistics, state programs & armed-group drag)
   const armies = preIndexed ? preIndexed.armies : Object.values(state.armies).filter((a) => a.ownerId === country.id);
@@ -312,13 +423,14 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     .reduce((s, ac) => s + Math.min(220, ac.monthlyRevenue * 0.3), 0);
   const tradeBoostFactor = 1 + Math.min(0.55, tradeBuildingBonusPct / 100);
   const tradeTariffAndCanal =
-    ((country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.12 +
-      (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.36) *
+    ((country.economy.tradeProfile?.tariffRevenueMonthly || 0) * 0.1 * taxSectorFx.customsRevenueBonus * taxSectorFx.customsTradeMult +
+      (country.economy.tradeProfile?.canalRevenueMonthly || 0) * 0.25) *
     tradeBoostFactor *
     taxMetrics.taxActivityDrag;
   const stockAndChainRev =
     ((country.economy.stockDividendMonthly || 0) + (country.economy.industrialChainRevMonthly || 0)) *
-    taxMetrics.taxActivityDrag;
+    taxMetrics.taxActivityDrag *
+    taxSectorFx.corpActivityMult;
 
   const grossBeforeArmedDrag = rawTaxIncome / Math.max(0.5, armedDragFactor) + scaledBuildingAndStrait / Math.max(0.5, armedDragFactor);
   const armedGroupDragCost = Math.max(0, Math.round(grossBeforeArmedDrag - taxIncome));
@@ -527,14 +639,17 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
 
     // River-basin upstream dam cuts are processed accurately in processWaterAndStraitsMonthly(state)
 
-    // Inflation & Exchange Rate dynamics (punitive taxes create cost-push inflation)
+    // Inflation & Exchange Rate dynamics (punitive taxes & high VAT create cost-push inflation)
+    const monthTaxBd = getEffectiveTaxBreakdown(country);
+    const monthTaxFx = computeDetailedTaxEffects(monthTaxBd);
     const punitiveTaxInfl = country.economy.taxRate > 32 ? (country.economy.taxRate - 32) * 0.065 : 0;
     const baseInflDelta =
       mods.inflationDelta / 12 +
       (country.economy.printedMoneyThisYear > 0 ? 1.1 : -0.15) -
       (country.economy.interestRate > 18 ? 0.35 : 0) +
       (country.economy.taxRate < 15 ? 0.15 : 0) +
-      punitiveTaxInfl;
+      punitiveTaxInfl +
+      monthTaxFx.vatInflationDelta;
 
     country.economy.inflation = Math.max(1, Math.min(400, +(country.economy.inflation + baseInflDelta).toFixed(2)));
 
@@ -550,7 +665,14 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
       (country.economy.taxRate - 25) * 0.2 + Math.pow(taxExcessOver35, 1.3) * 0.16;
     const inflPenalty = (country.economy.inflation - 18) * 0.09;
 
-    const realHappinessDelta = welfareEffect - taxHappinessPenalty - inflPenalty - (foodShortage ? 8 : 0) + priorityRationPenalty;
+    const realHappinessDelta =
+      welfareEffect -
+      taxHappinessPenalty -
+      inflPenalty -
+      (foodShortage ? 8 : 0) +
+      priorityRationPenalty +
+      monthTaxFx.wealthStabilityDelta +
+      monthTaxFx.workerHappinessDelta;
     if (country.mediaControl >= 75 && !foodShortage && country.economy.inflation < 150) {
       // Censorship masks discontent ("Yalancı Bahar")
       country.stability = Math.max(30, Math.min(100, country.stability + realHappinessDelta * 0.2 + 0.4));

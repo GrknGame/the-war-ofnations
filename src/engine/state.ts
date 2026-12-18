@@ -626,6 +626,14 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         interestRate: cbSeed.policyRatePct,
         inflation: effectiveTierRank <= 15 ? 4.2 : 9.5,
         taxRate: 22,
+        taxBreakdown: {
+          incomeTax: 22,
+          corporateTax: 20,
+          vatTax: 18,
+          customsTax: 12,
+          wealthTax: 10,
+          agriTax: 10,
+        },
         spending: {
           military: 50,
           welfare: 50,
@@ -650,6 +658,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         monthlyExpense: 920,
         printedMoneyThisYear: 0,
         fxHistory: [currSpec.usdRate],
+        stockDividendMonthly: 0,
+        industrialChainRevMonthly: 0,
       },
       cabinet: {
         clericId: null,
@@ -797,6 +807,84 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   initializeWeaponInventories(state);
   initializeAIPersonalitiesAndMemory(state);
   initializeArmedGroups(state);
+  ensurePortAnchorsOnState(state);
+
+  // Ensure every genuinely sea-adjacent country starts with a military port and realistic starting fleet
+  const SUPER_NAVY_ISOS = new Set(['USA', 'CHN', 'RUS', 'GBR', 'FRA', 'JPN', 'IND', 'ITA', 'KOR']);
+  const REGIONAL_NAVY_ISOS = new Set(['TUR', 'DEU', 'ESP', 'GRC', 'BRA', 'AUS', 'CAN', 'NLD', 'NOR', 'SWE', 'EGY', 'SAU', 'IRN', 'ISR', 'IDN', 'SGP', 'PRT', 'ARG', 'CHL', 'PAK', 'AUT']);
+  for (const country of Object.values(state.countries)) {
+    if (country.isExileMode) continue;
+    const seaProvs = Object.values(state.provinces)
+      .filter((p) => p.owner === country.id && !p.occupiedBy && p.portAnchor?.waterKind === 'sea')
+      .sort((a, b) => (b.strait ? 1000 : 0) + (b.buildings?.port || 0) * 500 + (b.population || 0) / 100000 - ((a.strait ? 1000 : 0) + (a.buildings?.port || 0) * 500 + (a.population || 0) / 100000));
+    if (seaProvs.length === 0) continue;
+
+    // Guarantee primary sea port exists for military & shipbuilding
+    const primaryPort = seaProvs[0];
+    if (!primaryPort.buildings.port) primaryPort.buildings.port = 1;
+    if (seaProvs.length > 1 && (SUPER_NAVY_ISOS.has(country.id) || REGIONAL_NAVY_ISOS.has(country.id))) {
+      if (!seaProvs[1].buildings.port) seaProvs[1].buildings.port = 1;
+    }
+
+    const tier = country.globalRank || 99;
+    const fleetSpecs: Array<{ unitType: UnitType; nameSuffix: string; manpower: number; portIdx: number }> = [];
+    if (opts.scenarioId === '1920' && country.id === 'TUR') {
+      fleetSpecs.push({ unitType: 'naval_transport_light', nameSuffix: 'Karadeniz İkmal Filotillası', manpower: 2000, portIdx: 0 });
+    } else if (SUPER_NAVY_ISOS.has(country.id) && !(opts.scenarioId === '1914' && country.id === 'KOR')) {
+      fleetSpecs.push({ unitType: 'navy', nameSuffix: '1. Muhrip & Fırkateyn Filosu', manpower: 5500, portIdx: 0 });
+      if (opts.scenarioId !== '1914') {
+        fleetSpecs.push({ unitType: 'submarine', nameSuffix: 'Denizaltı Filotillası', manpower: 3200, portIdx: Math.min(1, seaProvs.length - 1) });
+      }
+      if (opts.scenarioId === '2026' && (country.id === 'USA' || country.id === 'CHN' || country.id === 'GBR' || country.id === 'FRA' || country.id === 'IND' || country.id === 'ITA')) {
+        fleetSpecs.push({ unitType: 'carrier', nameSuffix: 'Uçak Gemisi Taarruz Grubu', manpower: 7500, portIdx: 0 });
+      } else if (opts.scenarioId === '1939' && (country.id === 'USA' || country.id === 'GBR' || country.id === 'JPN')) {
+        fleetSpecs.push({ unitType: 'carrier', nameSuffix: 'Uçak Gemisi Filosu', manpower: 6800, portIdx: 0 });
+      }
+    } else if (REGIONAL_NAVY_ISOS.has(country.id) || tier <= 35) {
+      fleetSpecs.push({ unitType: 'navy', nameSuffix: 'Donanma Komutanlığı Filosu', manpower: 5200, portIdx: 0 });
+      if (seaProvs.length > 1 && (country.id === 'TUR' || country.id === 'GRC' || country.id === 'DEU' || country.id === 'ESP' || country.id === 'EGY' || country.id === 'BRA')) {
+        fleetSpecs.push({
+          unitType: opts.scenarioId === '1914' ? 'naval_transport_light' : 'submarine',
+          nameSuffix: opts.scenarioId === '1914' ? 'Çıkarma & İkmal Filotillası' : '1. Denizaltı Filotillası',
+          manpower: opts.scenarioId === '1914' ? 2000 : 3200,
+          portIdx: 1,
+        });
+      }
+    } else if (tier <= 65 && seaProvs.length > 0) {
+      fleetSpecs.push({ unitType: 'navy', nameSuffix: 'Kıyı Savunma Filosu', manpower: 4200, portIdx: 0 });
+    }
+
+    fleetSpecs.forEach((sp, idx) => {
+      const targetPort = seaProvs[sp.portIdx] || primaryPort;
+      if (!targetPort?.portAnchor) return;
+      const aid = `NAVY_INIT_${opts.scenarioId}_${country.id}_${idx}`;
+      if (state.armies[aid]) return;
+      const shortName = targetPort.name.replace(/\s+(?:Province|Vilayeti|Eyaleti)$/i, '').trim();
+      state.armies[aid] = {
+        id: aid,
+        name: `${shortName} ${sp.nameSuffix}`,
+        ownerId: country.id,
+        provinceId: targetPort.id,
+        homePortProvinceId: targetPort.id,
+        targetProvinceId: null,
+        destinationProvinceId: null,
+        routeQueue: [],
+        orderType: 'defend',
+        moveProgress: 0,
+        stance: 'defend',
+        unitType: sp.unitType,
+        manpower: sp.manpower,
+        morale: 86,
+        supply: 100,
+        equipment: 100,
+        training: tier <= 15 ? 84 : 74,
+        generalId: null,
+        fuelLevel: 100,
+        outOfFuel: false,
+        mapOffset: { dx: Number(((idx % 2 === 0 ? 1 : -1) * (4.5 + idx * 1.8)).toFixed(2)), dy: Number((idx * 3.0).toFixed(2)) },
+      };
+    });
+  }
   ensurePortAnchorsOnState(state);
   populateRealisticStartingBuildings(state);
 

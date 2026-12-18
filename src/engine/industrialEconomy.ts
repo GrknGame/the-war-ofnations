@@ -290,8 +290,8 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
 
   let chainRevenue = 0;
 
-  // 1. Iron + Coal -> Steel
-  const steelCap = Math.max(1, steelMills * 12 + Math.floor(ownedProvs.length * 0.8));
+  // 1. Iron + Coal -> Steel (only built mills produce bonus chain revenue)
+  const steelCap = steelMills * 12;
   const ironAvail = country.economy.resources.iron || 0;
   const coalAvail = country.economy.resources.coal || 0;
   const steelRuns = Math.min(steelCap, Math.floor(ironAvail * 0.28), Math.floor(coalAvail * 0.25));
@@ -300,29 +300,29 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.resources.coal = Math.max(0, coalAvail - steelRuns * 0.8);
     const steelOut = Math.round(steelRuns * 1.35 * eff);
     chains.steel = Math.min(5000, chains.steel + steelOut);
-    chainRevenue += Math.min(140, steelOut * 2.5);
+    chainRevenue += Math.min(48, steelOut * 0.85);
   }
 
   // 2. Steel + Oil -> Machinery
-  const machCap = Math.max(1, machineryPlants * 10 + Math.floor(steelMills * 1.5));
+  const machCap = machineryPlants * 10;
   const machRuns = Math.min(machCap, Math.floor(chains.steel * 0.35));
   if (machRuns > 0 && (country.economy.resources.oil || 0) >= machRuns * 0.4) {
     chains.steel = Math.max(0, chains.steel - machRuns);
     country.economy.resources.oil = Math.max(0, country.economy.resources.oil - machRuns * 0.4);
     const machOut = Math.round(machRuns * 1.2 * eff * (0.85 + 0.15 * chipSupplyFactor));
     chains.machinery = Math.min(4000, chains.machinery + machOut);
-    chainRevenue += Math.min(160, machOut * 4.5);
+    chainRevenue += Math.min(62, machOut * 1.45);
   }
 
   // 3. Machinery + Steel -> Armor / Military Hardware
-  const tankCap = Math.max(0, tankPlants * 8 + (country.economy.spending.military > 65 ? 2 : 0));
+  const tankCap = tankPlants * 8;
   const tankRuns = Math.min(tankCap, Math.floor(chains.machinery * 0.4), Math.floor(chains.steel * 0.3));
   if (tankRuns > 0) {
     chains.machinery = Math.max(0, chains.machinery - tankRuns);
     chains.steel = Math.max(0, chains.steel - tankRuns);
     const armorOut = Math.round(tankRuns * 1.15 * eff);
     chains.armorHardware = Math.min(3000, chains.armorHardware + armorOut);
-    chainRevenue += Math.min(140, armorOut * 6.0);
+    chainRevenue += Math.min(55, armorOut * 1.9);
   }
 
   // 4. Refineries add net fuel yield directly to unified national oil/fuel stock
@@ -343,19 +343,19 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     chains.chips = Math.min(3000, chains.chips + chipOut);
   }
 
-  // 6. Food -> Processed Food
-  const foodCap = Math.max(2, farms * 10 + agroProcessing * 14 + highlandDairy * 6 + ownedProvs.length);
+  // 6. Food -> Processed Food (bonus revenue strictly from built agro-processing facilities)
+  const foodCap = agroProcessing * 14 + highlandDairy * 6 + Math.max(0, farms * 4);
   const foodRuns = Math.min(foodCap, Math.floor((country.economy.resources.food || 0) * 0.22));
   if (foodRuns > 0) {
     country.economy.resources.food = Math.max(0, country.economy.resources.food - foodRuns * 0.45);
     const pfOut = Math.round(foodRuns * 1.3 * eff);
     chains.processedFood = Math.min(6000, chains.processedFood + pfOut);
     if (agroProcessing > 0) {
-      chainRevenue += Math.min(80, Math.round(pfOut * 1.1));
+      chainRevenue += Math.min(32, Math.round(pfOut * 0.5));
     }
   }
 
-  const cappedChainRev = Math.min(480, Math.round(chainRevenue));
+  const cappedChainRev = Math.min(180, Math.round(chainRevenue));
   country.economy.industrialChainRevMonthly = cappedChainRev;
 
   return {
@@ -437,7 +437,13 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
       return occ / owned.length;
     })();
     const logisticsFactor = (c.economy.logisticsScore ?? 60) / 70;
-    let deltaPct = (c.stability - 50) * 0.0018 + (logisticsFactor - 0.85) * 0.04 + (Math.random() - 0.48) * 0.06;
+    // Mean-reverting unbiased market walk so share prices stay steady without wars, subsidies, or investments
+    const meanRev = ((cmp.basePrice - cmp.sharePrice) / Math.max(10, cmp.basePrice)) * 0.14;
+    let deltaPct =
+      (c.stability - 60) * 0.0008 +
+      (logisticsFactor - 0.95) * 0.015 +
+      meanRev +
+      (Math.random() - 0.5) * 0.04;
 
     if (cmp.sector === 'arms') {
       if (inWar) deltaPct += 0.11;
@@ -542,7 +548,7 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
   for (const [cid, divVal] of Object.entries(stockDividendByCountry)) {
     const c = state.countries[cid];
     if (c) {
-      c.economy.stockDividendMonthly = Math.max(-250, Math.min(280, Math.round(divVal * 0.45)));
+      c.economy.stockDividendMonthly = Math.max(-120, Math.min(110, Math.round(divVal * 0.18)));
     }
   }
 

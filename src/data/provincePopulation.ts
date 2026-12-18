@@ -278,7 +278,7 @@ export function applyProvincePopulationCatalog(
     c.population = list.reduce((s, p) => s + p.population, 0);
   }
 
-  if (logDiff && typeof console !== 'undefined') {
+  if (logDiff && typeof window === 'undefined' && process?.env?.DEBUG_POP === '1') {
     console.info('[POP-DIFF][TUR]', {
       ilSayisi: turProvs.length,
       eskiUlkeMeta: oldTurMeta,
