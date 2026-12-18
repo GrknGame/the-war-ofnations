@@ -1,4 +1,5 @@
 import {
+  BUILDINGS,
   COUNTRY_FACTION_PROFILES,
   GOVERNMENTS,
   HISTORICAL_CHARACTERS,
@@ -6,6 +7,7 @@ import {
   REGIONAL_FACTION_TEMPLATES,
   RELIGIONS,
   RESEARCH_TREE,
+  canConstructBuildingInProvince,
   getScenarioCountryMeta,
 } from '../data/factionsAndLore';
 import {
@@ -49,10 +51,12 @@ import { loadSavedMapLabels } from '../network/mapLabelsApi';
 import { initializeGovernanceForCountry } from './governance';
 import { SCENARIO_COUNTRY_RD_PROFILES } from '../data/techCatalog';
 import { ensureCountryResearchSystem } from './researchAdvanced';
-import { ensurePortAnchorsOnState } from './navalAnchors';
+import { ensurePortAnchorsOnState, hasWaterPortCapability } from './navalAnchors';
 import { getCurrencySpecForMeta } from '../data/currencyData';
 import { getCentralBankSeed } from '../data/centralBankData';
 import { ensureCentralBankState } from './centralBank';
+import { computeMonthlyBudget } from './economy';
+import { getScenarioYearFromState } from './construction';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -260,7 +264,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       ...rp,
       occupiedBy: null,
       occupationProgress: 0,
-      buildings: rp.isCapital ? { bank: 1, farm: 1, ...(rp.terrain === 'coastal' ? { port: 1 } : {}) } : {},
+      buildings: {},
       fortLevel: rp.isCapital ? 1 : 0,
       unrest: 0,
     };
@@ -272,19 +276,19 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   if (opts.scenarioId === '1914') {
     if (provinces[585]) {
       provinces[585].isCapital = false;
+      provinces[585].fortLevel = 0;
     }
     if (provinces[611]) {
       provinces[611].isCapital = true;
-      provinces[611].buildings = { bank: 1, farm: 1, port: 1 };
       provinces[611].fortLevel = 1;
     }
   } else {
     if (provinces[611]) {
       provinces[611].isCapital = false;
+      provinces[611].fortLevel = 0;
     }
     if (provinces[585]) {
       provinces[585].isCapital = true;
-      provinces[585].buildings = { bank: 1, farm: 1 };
       provinces[585].fortLevel = 1;
     }
   }
@@ -548,8 +552,14 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       opts.scenarioId === '2026'
         ? get2026PowerTierRank(mc.iso3, mc.population, ownedIds.length)
         : mc.rank;
-    // Kesin başlangıç kuralı: Her ülke oyuna tam olarak 10.000 başlangıç parasıyla başlar.
-    const startTreasury = 10000;
+    const startTreasury =
+      effectiveTierRank <= 10
+        ? 12000
+        : effectiveTierRank <= 30
+        ? 8500
+        : effectiveTierRank <= 75
+        ? 5500
+        : 3400;
 
     const currSpec = getCurrencySpecForMeta(mc.iso3, mc.currencyCode, mc.currencyName, mc.usdRate);
     const cbSeed = getCentralBankSeed(mc.iso3, effectiveTierRank);
@@ -788,6 +798,13 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   initializeAIPersonalitiesAndMemory(state);
   initializeArmedGroups(state);
   ensurePortAnchorsOnState(state);
+  populateRealisticStartingBuildings(state);
+
+  for (const country of Object.values(state.countries)) {
+    const initBudget = computeMonthlyBudget(state, country);
+    country.economy.monthlyIncome = initBudget.income;
+    country.economy.monthlyExpense = initBudget.expense;
+  }
 
   // Initial Chronicle Snapshot
   const playerC = state.countries[opts.countryId];
@@ -1757,5 +1774,114 @@ export function getLivingFamilyCandidates(
     })
     .sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name, 'tr'))
     .map((ch) => ({ char: ch, label: getFamilyRelationLabelTR(ch, leader) }));
+}
+
+function populateRealisticStartingBuildings(state: GameState): void {
+  const scenarioYear = getScenarioYearFromState(state);
+  const trySeed = (prov: Province, bType: Parameters<typeof canConstructBuildingInProvince>[1], gov: Country['government']) => {
+    if ((prov.buildings[bType] || 0) > 0) return;
+    const def = BUILDINGS.find((b) => b.id === bType);
+    if (!def || def.sizeClass === 'mega') return;
+    if (canConstructBuildingInProvince(prov, bType, gov, scenarioYear).ok) {
+      prov.buildings[bType] = 1;
+    }
+  };
+
+  for (const prov of Object.values(state.provinces)) {
+    const country = state.countries[prov.owner];
+    if (!country) continue;
+    const gov = country.government;
+    const tier = country.globalRank || 80;
+    const pop = prov.population || 0;
+    const hasPortCap = hasWaterPortCapability(prov);
+
+    if (prov.isCapital) {
+      trySeed(prov, 'bank', gov);
+      trySeed(prov, 'courthouse', gov);
+      trySeed(prov, 'police_station', gov);
+      trySeed(prov, 'fortress', gov);
+      trySeed(prov, 'barracks', gov);
+      if (pop >= 180_000) trySeed(prov, 'hospital', gov);
+      else trySeed(prov, 'rural_clinic', gov);
+      if (scenarioYear >= 1914 && pop >= 220_000) trySeed(prov, 'railway', gov);
+      if (scenarioYear >= 1939 && pop >= 400_000 && tier <= 55) trySeed(prov, 'university', gov);
+      if (scenarioYear >= 1960 && pop >= 380_000 && tier <= 65) trySeed(prov, 'highway', gov);
+      if (hasPortCap) trySeed(prov, 'port', gov);
+      // Capitals with arable land/river get a farm; highland capitals get dairy/market
+      trySeed(prov, 'farm', gov);
+      if (!prov.buildings.farm) trySeed(prov, 'market_bazaar', gov);
+    } else if (pop >= 700_000 || prov.terrain === 'urban') {
+      trySeed(prov, 'bank', gov);
+      trySeed(prov, 'courthouse', gov);
+      trySeed(prov, 'police_station', gov);
+      trySeed(prov, 'hospital', gov);
+      trySeed(prov, 'market_bazaar', gov);
+      if (scenarioYear >= 1914 && tier <= 65) trySeed(prov, 'railway', gov);
+      if (scenarioYear >= 1960 && tier <= 50) trySeed(prov, 'highway', gov);
+      if (scenarioYear >= 1950 && tier <= 45) trySeed(prov, 'trade_chamber', gov);
+      if (pop >= 1_200_000 && tier <= 35 && scenarioYear >= 1950) trySeed(prov, 'university', gov);
+      if (hasPortCap) {
+        trySeed(prov, 'trade_port', gov);
+        if (tier <= 35) trySeed(prov, 'port', gov);
+      }
+    } else if (pop >= 250_000) {
+      trySeed(prov, 'rural_clinic', gov);
+      trySeed(prov, 'market_bazaar', gov);
+      if (pop >= 400_000 && tier <= 60) trySeed(prov, 'police_station', gov);
+      if (scenarioYear >= 1920 && pop >= 420_000 && tier <= 45) trySeed(prov, 'railway', gov);
+      if (hasPortCap) {
+        if (pop >= 450_000 && tier <= 50) trySeed(prov, 'port', gov);
+        else trySeed(prov, 'fishery', gov);
+      }
+    } else {
+      // Smaller rural / highland / desert provinces start with modest era-valid local infrastructure
+      trySeed(prov, 'rural_clinic', gov);
+      if (hasPortCap) trySeed(prov, 'fishery', gov);
+      if (prov.terrain === 'mountain') {
+        trySeed(prov, 'outpost_tower', gov);
+      }
+    }
+
+    // Terrain & agriculture baselines (strictly adhering to regional geographic logic)
+    if (prov.terrain === 'mountain') {
+      trySeed(prov, 'highland_dairy', gov);
+      if (prov.resource === 'industry' || prov.resource === 'coal' || prov.resource === 'iron' || pop >= 120_000) {
+        trySeed(prov, 'quarry_mine', gov);
+      }
+      if (pop >= 550_000) {
+        trySeed(prov, 'farm', gov);
+      }
+    } else if (prov.terrain === 'plains' || prov.resource === 'food' || prov.riverNearId || prov.lakeNearId) {
+      trySeed(prov, 'farm', gov);
+      if (pop >= 350_000 && tier <= 50) trySeed(prov, 'grain_silo', gov);
+    } else if (prov.terrain === 'forest') {
+      trySeed(prov, 'timber_mill', gov);
+      if (pop >= 120_000) trySeed(prov, 'highland_dairy', gov);
+    }
+
+    // Resource cluster extractors (non-mega only)
+    if (prov.resource === 'oil' && scenarioYear >= 1920 && (tier <= 60 || pop >= 200_000)) {
+      trySeed(prov, 'oil_refinery', gov);
+    } else if (prov.resource === 'coal') {
+      trySeed(prov, 'coal_mine', gov);
+    } else if (prov.resource === 'iron') {
+      trySeed(prov, 'iron_mine', gov);
+      if (pop >= 550_000 && tier <= 30) trySeed(prov, 'steel_mill', gov);
+    } else if (prov.resource === 'gold' && (tier <= 55 || pop >= 180_000)) {
+      trySeed(prov, 'gold_mine', gov);
+    } else if (prov.resource === 'silver') {
+      trySeed(prov, 'silver_mine', gov);
+    } else if (prov.resource === 'lithium' && scenarioYear >= 1995 && tier <= 45) {
+      trySeed(prov, 'lithium_mine', gov);
+    } else if (prov.resource === 'industry' && pop >= 200_000) {
+      trySeed(prov, 'artisan_workshop', gov);
+      if (pop >= 450_000 && tier <= 40) trySeed(prov, 'textile_factory', gov);
+    }
+
+    if (prov.strait && hasPortCap) {
+      trySeed(prov, 'port', gov);
+      trySeed(prov, 'customs_gate', gov);
+    }
+  }
 }
 

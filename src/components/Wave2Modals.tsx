@@ -293,11 +293,20 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                     <PortraitAvatar character={speakerChar} size={52} />
                   </div>
                   <div className="min-w-0">
-                    <div className={`text-[10px] font-semibold uppercase tracking-wider ${
+                    <div className={`text-[10px] font-semibold uppercase tracking-wider flex flex-wrap items-center gap-1.5 ${
                       isBorderAlarm ? 'text-amber-300' : dlg.kind === 'intel_crisis' ? 'text-purple-300' : 'text-sky-300'
                     }`}>
-                      {kindBadge}
-                      {!isDomestic && ` · ${lang === 'en' ? 'Relation' : 'İlişki'} ${relScore > 0 ? `+${relScore}` : relScore}`}
+                      <span>{kindBadge}</span>
+                      {(dlg.totalStages ?? 1) > 1 && (
+                        <span className="text-amber-300/90 font-mono-num">
+                          · {lang === 'en' ? `Turn ${dlg.stage ?? 1}/${dlg.totalStages}` : `Tur ${dlg.stage ?? 1}/${dlg.totalStages}`}
+                        </span>
+                      )}
+                      {!isDomestic && (
+                        <span>
+                          · {lang === 'en' ? 'Relation' : 'İlişki'} {relScore > 0 ? `+${relScore}` : relScore}
+                        </span>
+                      )}
                     </div>
                     <h3 className="font-display text-base font-bold text-slate-100 mt-0.5 break-words">{dlg.title}</h3>
                     <div className="text-[11px] text-slate-400 mt-0.5">
@@ -309,23 +318,55 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                   <div className="shrink-0 text-right font-mono-num">
                     <div className="text-xs font-bold text-slate-200">{partnerC.iso2}</div>
                     <div className="text-[10px] text-amber-300">
-                      {lang === 'en' ? `Tension ${dlg.tensionScore}%` : `Gerilim %${dlg.tensionScore}`}
+                      {isDomestic
+                        ? lang === 'en'
+                          ? `Urgency ${dlg.tensionScore}%`
+                          : `Aciliyet %${dlg.tensionScore}`
+                        : lang === 'en'
+                        ? `Tension ${dlg.tensionScore}%`
+                        : `Gerilim %${dlg.tensionScore}`}
                     </div>
                   </div>
                 )}
               </div>
 
-              <div className="cmd-inset p-3.5 text-xs text-slate-200 leading-relaxed italic">
+              {(dlg.transcript || []).length > 0 && (
+                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {(dlg.transcript || []).map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className={`rounded-lg px-3 py-2 text-[11px] leading-relaxed border ${
+                        entry.isPlayer
+                          ? 'bg-sky-950/45 border-sky-500/35 text-sky-100 ml-4'
+                          : 'bg-slate-900/80 border-slate-700/70 text-slate-300 mr-4'
+                      }`}
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-wide mb-0.5 text-slate-400">
+                        {entry.speaker}
+                        {entry.roleLabel ? ` · ${entry.roleLabel}` : ''}
+                      </div>
+                      <div>{entry.text}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="cmd-inset p-3.5 text-xs text-slate-100 leading-relaxed italic border-l-2 border-amber-400/70">
                 {dlg.quote}
               </div>
 
               <div className="space-y-2">
                 {dlg.options.map((opt) => {
+                  const isBranching = Boolean(opt.nextStage);
                   const costLabel =
                     opt.budgetCostBase && opt.budgetCostBase > 0
                       ? `-${formatCurrencyAmount(opt.budgetCostBase, playerC, { lang, compact: true })}`
                       : opt.budgetGainBase && opt.budgetGainBase > 0
                       ? `+${formatCurrencyAmount(opt.budgetGainBase, playerC, { lang, compact: true })}`
+                      : isBranching
+                      ? lang === 'en'
+                        ? 'Continue →'
+                        : 'Görüşmeyi Sürdür →'
                       : lang === 'en'
                       ? 'Budget Neutral'
                       : 'Nötr Bütçe';
@@ -354,7 +395,13 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                           )}
                         </div>
                         <span className={`text-[10px] font-mono-num whitespace-nowrap shrink-0 ${
-                          opt.budgetGainBase ? 'text-emerald-300' : opt.budgetCostBase ? 'text-rose-300' : 'text-slate-400'
+                          opt.budgetGainBase
+                            ? 'text-emerald-300'
+                            : opt.budgetCostBase
+                            ? 'text-rose-300'
+                            : isBranching
+                            ? 'text-sky-300'
+                            : 'text-slate-400'
                         }`}>
                           {costLabel}
                         </span>

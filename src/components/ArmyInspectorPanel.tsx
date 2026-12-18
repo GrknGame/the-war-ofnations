@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Anchor,
+  Bot,
   ChevronDown,
   Crosshair,
   GitMerge,
@@ -28,6 +29,7 @@ import {
   sendArmiesToFrontline,
   setArmyStance,
   splitArmy,
+  toggleArmiesAiControl,
 } from '../engine/military';
 import { appointGeneralFromPool } from '../engine/politics';
 
@@ -174,7 +176,7 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
                   : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
               }`}
             >
-              {a.name.split(' ')[0]} · {(a.manpower / 1000).toFixed(1)}K
+              {a.name.split(' ')[0]} · {(a.manpower / 1000).toFixed(1)}K{a.aiControlled ? ' · YZ' : ''}
             </button>
           ))}
         </div>
@@ -336,6 +338,44 @@ export const ArmyInspectorPanel: React.FC<Props> = ({
             {primary.stance === 'attack' ? <Swords className="w-3 h-3" /> : <Shield className="w-3 h-3" />}
             {primary.stance === 'attack' ? 'Emir: Taarruz' : 'Emir: Savunma'}
           </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              mutate((d) => toggleArmiesAiControl(d, state.playerCountryId, selectedArmyIds))
+            }
+            className={`px-2.5 py-1 rounded border font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
+              primary.aiControlled
+                ? 'bg-cyan-500 border-cyan-300 text-slate-950'
+                : 'bg-slate-800 border-slate-700 hover:bg-slate-700 text-cyan-200'
+            }`}
+          >
+            <Bot className="w-3 h-3" />
+            {primary.aiControlled ? 'YZ Komuta: AÇIK' : 'YZ Komuta'}
+          </button>
+
+          {primary.aiControlled && (
+            <select
+              value={primary.aiAutoMode || 'balanced'}
+              onChange={(e) =>
+                mutate((d) =>
+                  toggleArmiesAiControl(
+                    d,
+                    state.playerCountryId,
+                    selectedArmyIds,
+                    true,
+                    e.target.value as 'balanced' | 'aggressive' | 'defensive'
+                  )
+                )
+              }
+              title="Yapay Zeka Savaş Doktrini"
+              className="bg-slate-900 border border-cyan-500/60 rounded px-1.5 py-1 text-[11px] text-cyan-200 font-semibold"
+            >
+              <option value="balanced">YZ: Dengeli</option>
+              <option value="aggressive">YZ: Taarruz</option>
+              <option value="defensive">YZ: Savunma</option>
+            </select>
+          )}
 
           {canExecuteWarAirStrike && onToggleAirStrikeTargetMode && (
             <button

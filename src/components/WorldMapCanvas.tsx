@@ -3766,6 +3766,28 @@ export const WorldMapCanvas: React.FC<Props> = ({
         );
       }
 
+      if (isPlayerUnit && unitList.some((u) => u.aiControlled) && !compact) {
+        const aiW = (11.5 * badgeScaleMult) / scale;
+        const aiH = (6.5 * badgeScaleMult) / scale;
+        const aiX = bx + bw - aiW * 0.72;
+        const aiY = by - aiH * 0.55;
+        ctx.fillStyle = '#06b6d4';
+        ctx.strokeStyle = '#082f49';
+        ctx.lineWidth = 0.8 / scale;
+        ctx.beginPath();
+        ctx.roundRect(aiX, aiY, aiW, aiH, (1.5 * badgeScaleMult) / scale);
+        ctx.fill();
+        ctx.stroke();
+        drawPixelText(
+          'AI',
+          aiX + aiW / 2,
+          aiY + aiH / 2 + 0.2 / scale,
+          'bold __SIZE__px "JetBrains Mono", monospace',
+          (4.8 * fontMult) / scale,
+          '#082f49'
+        );
+      }
+
       if (isPlayerUnit) {
         nextArmyBoxes.push({
           provId: pid,

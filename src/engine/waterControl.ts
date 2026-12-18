@@ -838,13 +838,14 @@ export function processWaterAndStraitsMonthly(state: GameState): void {
         state.worldMarket.prices.food = state.globalFoodPrice;
       }
     } else if (st.policy === 'toll') {
-      // Distribute modest toll income to active controllers
+      // Distribute modest toll income to active controllers via monthly budget account
       for (const cid of st.controllerIds) {
         const c = state.countries[cid];
         if (!c) continue;
-        const tollUsd = Math.round(420 * (st.tollMultiplier - 1));
-        c.economy.treasury += tollUsd;
-        if (c.economy.tradeProfile) c.economy.tradeProfile.canalRevenueMonthly += tollUsd;
+        const tollUsd = Math.min(350, Math.round(280 * (st.tollMultiplier - 1)));
+        if (c.economy.tradeProfile && tollUsd > 0) {
+          c.economy.tradeProfile.canalRevenueMonthly += tollUsd;
+        }
       }
     }
   }

@@ -13,6 +13,7 @@ import { GameSetupOptions, WorldMapRaw, createInitialGameState, loadWorldMapData
 import { advanceGameDay } from './engine/simulation';
 import { airStrikeProvince, applyOccupationPolicy, applyPeaceTreaty, orderArmyMove } from './engine/military';
 import { declareWar, resolveForeignCoupRegime, respondUltimatum } from './engine/diplomacy';
+import { triggerContextualLeaderDialogue } from './engine/leaderDialogues';
 import { resolveExileChoice, resolveRegencyChoice } from './engine/politics';
 import {
   coerceSafeMapMode,
@@ -629,10 +630,11 @@ export default function App() {
   if (!mapData) {
     return (
       <div className="min-h-screen bg-[#090e17] text-amber-400 flex flex-col items-center justify-center gap-3">
-        <div className="w-14 h-14 rounded-lg bg-[#091322] border border-amber-500/50 overflow-hidden shadow-lg">
+        <div className="w-14 h-14 rounded-lg bg-[#091322] border border-amber-500/50 overflow-hidden shadow-lg flex items-center justify-center">
           <img
-            src="/assets/aistudio/Logo_865b8c78.jpg"
+            src="/assets/war_of_nations_emblem_1797586333459.jpg"
             alt="The War of Nations"
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
         </div>
@@ -955,7 +957,14 @@ export default function App() {
             measureClick('Savaş İlan Et', 'onConfirmDeclareWar', () => {
               const next = structuredClone(gameState);
               const res = declareWar(next, next.playerCountryId, targetId, justification);
-              if (res.ok) gameAudio.warHorn();
+              if (res.ok) {
+                gameAudio.warHorn();
+                triggerContextualLeaderDialogue(next, 'war_crisis', targetId, {
+                  actionId: 'declare_war',
+                  force: true,
+                  lang: settings.language,
+                });
+              }
               handleUpdateState(next);
               setPendingWarTargetId(null);
               setHudToast({ msg: res.msg, seq: Date.now() });

@@ -237,8 +237,11 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   let chipFabs = 0;
   let refineries = 0;
   let farms = 0;
+  let agroProcessing = 0;
+  let highlandDairy = 0;
   let dams = 0;
   let thermalPlants = 0;
+  let renewablePlants = 0;
   let nuclearPlants = 0;
 
   for (const p of ownedProvs) {
@@ -249,8 +252,11 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     chipFabs += b.chip_fab || 0;
     refineries += b.oil_refinery || 0;
     farms += b.farm || 0;
+    agroProcessing += b.agro_processing || 0;
+    highlandDairy += b.highland_dairy || 0;
     dams += b.dam || 0;
     thermalPlants += b.thermal_plant || 0;
+    renewablePlants += b.renewable_plant || 0;
     nuclearPlants += b.nuclear_plant || 0;
   }
 
@@ -259,12 +265,15 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     80 +
       dams * 85 +
       thermalPlants * 95 +
+      renewablePlants * 75 +
       nuclearPlants * 280 +
       refineries * 24 +
       (country.economy.resources.coal || 0) * 0.8 +
       ownedProvs.length * 10
   );
-  const electricityDemand = Math.round(45 + steelMills * 22 + machineryPlants * 26 + tankPlants * 30 + chipFabs * 34 + refineries * 15);
+  const electricityDemand = Math.round(
+    45 + steelMills * 22 + machineryPlants * 26 + tankPlants * 30 + chipFabs * 34 + refineries * 15 + agroProcessing * 8
+  );
   country.economy.electricitySupply = electricitySupply;
   country.economy.electricityDemand = electricityDemand;
 
@@ -291,7 +300,7 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.resources.coal = Math.max(0, coalAvail - steelRuns * 0.8);
     const steelOut = Math.round(steelRuns * 1.35 * eff);
     chains.steel = Math.min(5000, chains.steel + steelOut);
-    chainRevenue += steelOut * 14;
+    chainRevenue += Math.min(140, steelOut * 2.5);
   }
 
   // 2. Steel + Oil -> Machinery
@@ -302,7 +311,7 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.resources.oil = Math.max(0, country.economy.resources.oil - machRuns * 0.4);
     const machOut = Math.round(machRuns * 1.2 * eff * (0.85 + 0.15 * chipSupplyFactor));
     chains.machinery = Math.min(4000, chains.machinery + machOut);
-    chainRevenue += machOut * 28;
+    chainRevenue += Math.min(160, machOut * 4.5);
   }
 
   // 3. Machinery + Steel -> Armor / Military Hardware
@@ -313,7 +322,7 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     chains.steel = Math.max(0, chains.steel - tankRuns);
     const armorOut = Math.round(tankRuns * 1.15 * eff);
     chains.armorHardware = Math.min(3000, chains.armorHardware + armorOut);
-    chainRevenue += armorOut * 42;
+    chainRevenue += Math.min(140, armorOut * 6.0);
   }
 
   // 4. Refineries add net fuel yield directly to unified national oil/fuel stock
@@ -335,16 +344,22 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   }
 
   // 6. Food -> Processed Food
-  const foodCap = Math.max(2, farms * 10 + ownedProvs.length);
+  const foodCap = Math.max(2, farms * 10 + agroProcessing * 14 + highlandDairy * 6 + ownedProvs.length);
   const foodRuns = Math.min(foodCap, Math.floor((country.economy.resources.food || 0) * 0.22));
   if (foodRuns > 0) {
     country.economy.resources.food = Math.max(0, country.economy.resources.food - foodRuns * 0.45);
     const pfOut = Math.round(foodRuns * 1.3 * eff);
     chains.processedFood = Math.min(6000, chains.processedFood + pfOut);
+    if (agroProcessing > 0) {
+      chainRevenue += Math.min(80, Math.round(pfOut * 1.1));
+    }
   }
 
+  const cappedChainRev = Math.min(480, Math.round(chainRevenue));
+  country.economy.industrialChainRevMonthly = cappedChainRev;
+
   return {
-    chainRevenue: 0,
+    chainRevenue: cappedChainRev,
     electricitySupply,
     electricityDemand,
     logisticsScore: metrics.logisticsScore,
@@ -404,6 +419,10 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
 
   // 2. Update individual companies and country stock index
   const countrySumByCountry: Record<string, { sum: number; count: number }> = {};
+  const stockDividendByCountry: Record<string, number> = {};
+  for (const country of Object.values(state.countries)) {
+    country.economy.stockDividendMonthly = 0;
+  }
 
   for (const cmp of companies) {
     const c = state.countries[cmp.countryId];
@@ -440,8 +459,8 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
     }
     if (cmp.subsidized) {
       deltaPct += 0.025;
-      if (c.isPlayer && c.economy.treasury > 400) {
-        c.economy.treasury -= 320;
+      if (c.isPlayer) {
+        stockDividendByCountry[c.id] = (stockDividendByCountry[c.id] || 0) - 220;
       }
     }
 
@@ -473,14 +492,17 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
     cmp.sharePrice = Math.max(12, Math.min(cmp.basePrice * 4.5, Number((cmp.sharePrice * (1 + deltaPct)).toFixed(1))));
     const baseProfit = Math.round((cmp.sharePrice - cmp.basePrice * 0.55) * (cmp.ownership === 'state' ? 5.2 : 3.4) * logisticsFactor);
     cmp.profitMonthly = (cmp.permitted === false ? 0 : baseProfit) + branchIncome;
-    const taxIncome = Math.min(120, Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100) * 0.35)));
+    const taxIncome = Math.min(85, Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100) * 0.25)));
 
     if (cmp.ownership === 'state' && c.economy.treasury !== undefined) {
-      c.economy.treasury += Math.min(140, Math.round(Math.max(0, cmp.profitMonthly) * 0.14) + taxIncome);
+      stockDividendByCountry[c.id] =
+        (stockDividendByCountry[c.id] || 0) + Math.min(95, Math.round(Math.max(0, cmp.profitMonthly) * 0.08) + taxIncome);
     } else {
-      c.economy.treasury += taxIncome;
+      stockDividendByCountry[c.id] = (stockDividendByCountry[c.id] || 0) + taxIncome;
       if (cmp.playerShares > 0 && c.isPlayer) {
-        c.economy.treasury += Math.min(160, Math.round((cmp.playerShares / cmp.totalShares) * Math.max(0, cmp.profitMonthly) * 0.18));
+        stockDividendByCountry[c.id] =
+          (stockDividendByCountry[c.id] || 0) +
+          Math.min(110, Math.round((cmp.playerShares / cmp.totalShares) * Math.max(0, cmp.profitMonthly) * 0.12));
       }
     }
 
@@ -515,6 +537,12 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
     if (c && data.count > 0) {
       const baseline = c.economy.stockIndexBaseline ?? (cid === 'TUR' ? 16000 : 1000 + Math.round(c.powerScore * 2.5));
       c.economy.stockIndex = Math.round((baseline * (data.sum / data.count)) / 1000);
+    }
+  }
+  for (const [cid, divVal] of Object.entries(stockDividendByCountry)) {
+    const c = state.countries[cid];
+    if (c) {
+      c.economy.stockDividendMonthly = Math.max(-250, Math.min(280, Math.round(divVal * 0.45)));
     }
   }
 

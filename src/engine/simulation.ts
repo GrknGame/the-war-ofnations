@@ -21,6 +21,7 @@ import {
   orderArmyMove,
   processMilitaryDaily,
   recruitUnit,
+  runPlayerAutoArmies,
   UNIT_COSTS,
 } from './military';
 import { processIntriguesDaily } from './intrigue';
@@ -302,7 +303,10 @@ export function advanceGameDay(
     }
   }
 
-  // 6b. Smart AI Tactical Decisions every 3 days for active wars
+  // 6b. Smart AI Tactical Decisions every 3 days for active wars + player autonomous armies every 2 days
+  if (state.day % 2 === 0) {
+    measureSync('tick', 'runPlayerAutoArmies', () => runPlayerAutoArmies(state));
+  }
   if (state.day % 3 === 0 && Object.keys(state.wars).length > 0) {
     measureSync('tick', 'runAiWartimeTactics', () => runAiWartimeTactics(state));
   }
@@ -310,15 +314,15 @@ export function advanceGameDay(
   // 7. Monthly Tick (every 30 days)
   if (state.day % 30 === 0) {
     const monthlyStart = performance.now();
-    dailyNews.push(...measureSync('tick', 'processEconomyMonthly', () => processEconomyMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processStockMarketMonthly', () => processStockMarketMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processWorldMarketAndTradeMonthly', () => processWorldMarketAndTradeMonthly(state)));
+    measureSync('tick', 'processWaterAndStraitsMonthly', () => processWaterAndStraitsMonthly(state));
+    measureSync('tick', 'runAiWaterAndStraitDecisions', () => runAiWaterAndStraitDecisions(state));
     dailyNews.push(...measureSync('tick', 'processAgreementsMonthly', () => processAgreementsMonthly(state)));
     measureSync('tick', 'generateAiAgreementProposals', () => generateAiAgreementProposals(state));
     measureSync('tick', 'replenishWeaponInventoriesMonthly', () => replenishWeaponInventoriesMonthly(state));
     measureSync('tick', 'generateAiArmsOffers', () => generateAiArmsOffers(state));
-    measureSync('tick', 'processWaterAndStraitsMonthly', () => processWaterAndStraitsMonthly(state));
-    measureSync('tick', 'runAiWaterAndStraitDecisions', () => runAiWaterAndStraitDecisions(state));
+    dailyNews.push(...measureSync('tick', 'processEconomyMonthly', () => processEconomyMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processWorldCouncilMonthly', () => processWorldCouncilMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processMigrationMonthly', () => processMigrationMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processEraSpecificEventsMonthly', () => processEraSpecificEventsMonthly(state)));

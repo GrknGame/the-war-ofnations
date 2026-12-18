@@ -4297,3 +4297,200 @@ export function rebuildBridge(state: GameState, countryId: string, provinceId: n
   p.bridgeDestroyed = false;
   return { ok: true, msg: `${p.name} nehir köprüsü yeniden inşa edildi.` };
 }
+
+export function toggleArmiesAiControl(
+  state: GameState,
+  countryId: string,
+  armyIds: string[],
+  enabled?: boolean,
+  mode?: 'balanced' | 'aggressive' | 'defensive'
+): { ok: boolean; msg: string; count: number; active: boolean } {
+  const targets = armyIds
+    .map((id) => state.armies[id])
+    .filter((a): a is ArmyUnit => Boolean(a && a.ownerId === countryId));
+  if (targets.length === 0) {
+    return { ok: false, msg: 'Kontrol edilecek seçili birlik bulunamadı.', count: 0, active: false };
+  }
+  const nextActive = enabled !== undefined ? enabled : !targets.every((a) => Boolean(a.aiControlled));
+  for (const a of targets) {
+    a.aiControlled = nextActive;
+    if (mode) a.aiAutoMode = mode;
+    else if (!a.aiAutoMode) a.aiAutoMode = 'balanced';
+  }
+  const modeLabel =
+    (mode || targets[0].aiAutoMode) === 'aggressive'
+      ? 'Taarruz'
+      : (mode || targets[0].aiAutoMode) === 'defensive'
+      ? 'Savunma'
+      : 'Dengeli';
+  return {
+    ok: true,
+    count: targets.length,
+    active: nextActive,
+    msg: nextActive
+      ? `${targets.length} birlik Yapay Zeka Komutasına verildi (${modeLabel}).`
+      : `${targets.length} birlik manuel komutaya geri alındı.`,
+  };
+}
+
+export function runPlayerAutoArmies(state: GameState): void {
+  const autoArmies = Object.values(state.armies).filter((a) => a.aiControlled);
+  if (autoArmies.length === 0) return;
+
+  const byOwner = new Map<string, ArmyUnit[]>();
+  for (const a of autoArmies) {
+    const c = state.countries[a.ownerId];
+    if (!c || c.isExileMode) continue;
+    let arr = byOwner.get(a.ownerId);
+    if (!arr) {
+      arr = [];
+      byOwner.set(a.ownerId, arr);
+    }
+    arr.push(a);
+  }
+  if (byOwner.size === 0) return;
+
+  for (const [countryId, controlledArmies] of byOwner.entries()) {
+    const c = state.countries[countryId];
+    if (!c) continue;
+    const myWars = Object.values(state.wars).filter(
+      (w) => w.attackers.includes(countryId) || w.defenders.includes(countryId)
+    );
+    const hasOil = (c.economy.resources.oil || 0) > 0;
+    const homeProvs = Object.values(state.provinces).filter(
+      (p) => p.owner === countryId && !p.occupiedBy
+    );
+    const occupiedHome = Object.values(state.provinces).filter(
+      (p) => p.owner === countryId && p.occupiedBy && p.occupiedBy !== countryId
+    );
+    const homeCapital = homeProvs.find((p) => p.isCapital) || homeProvs[0];
+
+    const idleArmies = controlledArmies.filter((a) => !a.targetProvinceId && !a.inBattleId);
+    if (idleArmies.length === 0) continue;
+
+    // 1. Low-morale units automatically fall back to friendly rear
+    for (const a of idleArmies) {
+      if (a.morale < 26 && homeCapital && a.provinceId !== homeCapital.id) {
+        orderArmyMove(state, countryId, a.id, homeCapital.id, 'defend');
+      }
+    }
+
+    // 2. If at peace, reclaim any occupied homeland or remain on defensive guard
+    if (myWars.length === 0) {
+      if (occupiedHome.length > 0) {
+        for (const a of idleArmies) {
+          if (a.morale < 30 || isNavalUnit(a.unitType)) continue;
+          if (UNIT_COSTS[a.unitType]?.usesFuel && (a.outOfFuel || !hasOil)) continue;
+          const targetP = occupiedHome[0];
+          orderArmyMove(state, countryId, a.id, targetP.id, 'attack');
+        }
+      }
+      continue;
+    }
+
+    // 3. Wartime autonomous coordination across active fronts
+    const allSectors: Array<ReturnType<typeof computeWarFrontlines>['sectors'][number]> = [];
+    const enemyIds = new Set<string>();
+    for (const w of myWars) {
+      const summary = computeWarFrontlines(state, w.id, countryId);
+      allSectors.push(...summary.sectors);
+      const enemies = w.attackers.includes(countryId) ? w.defenders : w.attackers;
+      enemies.forEach((eid) => enemyIds.add(eid));
+    }
+
+    const sectorByFriendly = new Map<number, (typeof allSectors)[number]>();
+    for (const s of allSectors) {
+      if (!sectorByFriendly.has(s.friendlyProvId)) {
+        sectorByFriendly.set(s.friendlyProvId, s);
+      }
+    }
+    const weakSectors = allSectors.filter((s) => s.isWeak);
+    const enemyCoastTargets = Object.values(state.provinces).filter(
+      (p) => enemyIds.has(getProvinceController(p)) && isCoastalWatersProvince(p)
+    );
+
+    let stepIdx = 0;
+    for (const a of idleArmies) {
+      if (a.morale < 32) continue;
+      const spec = UNIT_COSTS[a.unitType];
+      if (spec?.usesFuel && (a.outOfFuel || !hasOil)) continue;
+      const curP = state.provinces[a.provinceId];
+      if (!curP) continue;
+      const mode = a.aiAutoMode || 'balanced';
+
+      // Naval fleets patrol or intercept coastal targets
+      if (isNavalUnit(a.unitType)) {
+        if (enemyCoastTargets.length > 0 && mode !== 'defensive') {
+          const target = enemyCoastTargets[stepIdx % enemyCoastTargets.length];
+          if (orderArmyMove(state, countryId, a.id, target.id, 'attack').ok) {
+            stepIdx++;
+          }
+        }
+        continue;
+      }
+
+      // First rescue occupied homeland provinces when nearby
+      if (occupiedHome.length > 0 && mode !== 'aggressive') {
+        const sortedHome = [...occupiedHome].sort(
+          (x, y) => Math.hypot(x.cx - curP.cx, x.cy - curP.cy) - Math.hypot(y.cx - curP.cx, y.cy - curP.cy)
+        );
+        if (orderArmyMove(state, countryId, a.id, sortedHome[0].id, 'attack').ok) {
+          stepIdx++;
+          continue;
+        }
+      }
+
+      // Defend weak frontline sectors first in defensive or balanced mode
+      if (weakSectors.length > 0 && (mode === 'defensive' || (mode === 'balanced' && stepIdx % 2 === 1))) {
+        const weak = weakSectors[stepIdx % weakSectors.length];
+        if (curP.id !== weak.friendlyProvId && orderArmyMove(state, countryId, a.id, weak.friendlyProvId, 'defend').ok) {
+          stepIdx++;
+          continue;
+        }
+      }
+
+      // If currently positioned on the frontline
+      const sectorHere = sectorByFriendly.get(curP.id);
+      if (sectorHere) {
+        const atkRatio = mode === 'aggressive' ? 0.85 : mode === 'defensive' ? 1.55 : 1.1;
+        if (sectorHere.enemyTroops === 0 || a.manpower >= sectorHere.enemyTroops * atkRatio) {
+          if (orderArmyMove(state, countryId, a.id, sectorHere.enemyProvId, 'attack').ok) {
+            stepIdx++;
+            continue;
+          }
+        }
+        a.stance = 'defend';
+        continue;
+      }
+
+      // Attack directly adjacent enemy province if any
+      const adjEnemies = curP.neighbors
+        .map((nid) => state.provinces[nid])
+        .filter((np): np is Province => Boolean(np && enemyIds.has(getProvinceController(np))));
+      if (adjEnemies.length > 0 && mode !== 'defensive') {
+        const targetAdj = adjEnemies[stepIdx % adjEnemies.length];
+        if (orderArmyMove(state, countryId, a.id, targetAdj.id, 'attack').ok) {
+          stepIdx++;
+          continue;
+        }
+      }
+
+      // Otherwise march toward nearest frontline sector
+      if (allSectors.length > 0) {
+        const sortedSectors = [...allSectors].sort((s1, s2) => {
+          const p1 = state.provinces[s1.enemyProvId];
+          const p2 = state.provinces[s2.enemyProvId];
+          if (!p1 || !p2) return 0;
+          return Math.hypot(p1.cx - curP.cx, p1.cy - curP.cy) - Math.hypot(p2.cx - curP.cx, p2.cy - curP.cy);
+        });
+        const picked = sortedSectors[0];
+        const destId = mode === 'defensive' ? picked.friendlyProvId : picked.enemyProvId;
+        const stance = mode === 'defensive' ? 'defend' : 'attack';
+        if (orderArmyMove(state, countryId, a.id, destId, stance).ok) {
+          stepIdx++;
+        }
+      }
+    }
+  }
+}
+

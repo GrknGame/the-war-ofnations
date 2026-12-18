@@ -1650,7 +1650,10 @@ export function processWorldMarketAndTradeMonthly(state: GameState): NewsItem[] 
   state.globalOilPrice = market.prices.oil;
   state.globalFoodPrice = market.prices.food;
 
-  // 3. Process Trade Route & Canal Tolls (era-gated canals only)
+  // 3. Process Trade Route & Canal Tolls (era-gated canals only; settled once inside monthly budget)
+  for (const c of Object.values(state.countries)) {
+    if (c.economy.tradeProfile) c.economy.tradeProfile.canalRevenueMonthly = 0;
+  }
   for (const rt of state.tradeRoutes || []) {
     const canalId = CORRIDOR_ANCHORS[rt.corridorTag]?.canalId;
     if (canalId) {
@@ -1659,9 +1662,8 @@ export function processWorldMarketAndTradeMonthly(state: GameState): NewsItem[] 
     }
     const ctrl = state.countries[rt.controllerId];
     if (!ctrl?.economy.tradeProfile) continue;
-    const toll = rt.isClosed ? 0 : Math.round(rt.tollIncomeMonthly * (ctrl.straitsTollMultiplier || 1));
-    ctrl.economy.treasury += toll;
-    ctrl.economy.tradeProfile.canalRevenueMonthly = toll;
+    const toll = rt.isClosed ? 0 : Math.min(380, Math.round(rt.tollIncomeMonthly * 0.45 * (ctrl.straitsTollMultiplier || 1)));
+    ctrl.economy.tradeProfile.canalRevenueMonthly += toll;
   }
 
   // 4. Process Advanced Contracts (floating pricing, transit, installments, breaches, embargo bypass detection)

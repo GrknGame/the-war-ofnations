@@ -116,7 +116,15 @@ export type BuildingType =
   | 'rural_clinic'
   | 'bakery_coop'
   | 'market_bazaar'
-  | 'outpost_tower';
+  | 'outpost_tower'
+  // Yeni Gelir & Sistem Etkili Yapılar (+7)
+  | 'tourism_resort'
+  | 'agro_processing'
+  | 'technopark'
+  | 'renewable_plant'
+  | 'trade_chamber'
+  | 'highland_dairy'
+  | 'logistics_warehouse';
 
 export interface ConstructionProject {
   id: string;
@@ -867,6 +875,8 @@ export interface CountryEconomy {
   tradeProfile?: CountryTradeProfile;
   centralBank?: CentralBankState;
   fxHistory?: number[];
+  stockDividendMonthly?: number;
+  industrialChainRevMonthly?: number;
 }
 
 export interface TradeContract {
@@ -1292,6 +1302,8 @@ export interface ArmyUnit {
   homePortProvinceId?: number;
   mapOffset?: { dx: number; dy: number };
   moveDaysRemaining?: number;
+  aiControlled?: boolean;
+  aiAutoMode?: 'balanced' | 'aggressive' | 'defensive';
 }
 
 export interface ActiveBattle {
@@ -1914,12 +1926,24 @@ export interface GameState {
   tutorialStep: number; // 0..18, -1 = completed/skipped
 }
 
+export interface LeaderDialogueStageSpec {
+  stage: number;
+  title?: string;
+  quote: string;
+  speakerName?: string;
+  speakerTitle?: string;
+  tensionScore?: number;
+  options: LeaderDialogueChoiceSpec[];
+}
+
 export interface LeaderDialogueChoiceSpec {
   id: string;
   label: string;
   desc: string;
   proSummary: string;
   conSummary: string;
+  playerLine?: string;
+  nextStage?: LeaderDialogueStageSpec;
   budgetCostBase?: number;
   budgetGainBase?: number;
   relationDelta?: number;
@@ -1935,6 +1959,13 @@ export interface LeaderDialogueChoiceSpec {
   pullBackArmiesFromProvId?: number;
   riskWar?: boolean;
   isRecommended?: boolean;
+}
+
+export interface LeaderDialogueTranscriptEntry {
+  speaker: string;
+  roleLabel?: string;
+  text: string;
+  isPlayer?: boolean;
 }
 
 export interface ActiveLeaderDialogueModal {
@@ -1959,5 +1990,8 @@ export interface ActiveLeaderDialogueModal {
   tensionScore: number;
   title: string;
   quote: string;
+  stage?: number;
+  totalStages?: number;
+  transcript?: LeaderDialogueTranscriptEntry[];
   options: LeaderDialogueChoiceSpec[];
 }

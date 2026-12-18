@@ -631,210 +631,388 @@ export interface BuildingDef {
 }
 
 export const BUILDINGS: BuildingDef[] = [
-  // ── 1. HALK & SOSYAL (7) ─────────────────────────────────────────────────────
-  { id: 'happiness_center', category: 'social', sizeClass: 'small', baseDays: 22, monthlyUpkeep: 18, nameTR: 'Halk Kültür & Refah Kompleksi', nameEN: 'Civic Welfare Complex', costTreasury: 2400, maxLevel: 3, descTR: 'İl Sadakati +8, Ulusal Refah ve kültürel uyum', descEN: '+8 Province Loyalty & Welfare', loyaltyBonus: 8 },
-  { id: 'religious_site', category: 'social', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 12, nameTR: 'Din & İnanç Külliyesi', nameEN: 'Religious Sanctuary', costTreasury: 2200, maxLevel: 3, descTR: 'Din dönüşümü hızlanır, sadakat +5', descEN: 'Faster Conversion, +5 Loyalty', loyaltyBonus: 5 },
-  { id: 'hospital', category: 'social', sizeClass: 'medium', baseDays: 56, monthlyUpkeep: 34, nameTR: 'Hastane & Sağlık Kompleksi', nameEN: 'Hospital & Medical Center', costTreasury: 2800, maxLevel: 3, descTR: 'Nüfus artışı, afet ve salgın dayanımı, sadakat +5', descEN: '+Population Growth & Disaster Resilience', loyaltyBonus: 5, popGrowthPct: 0.15 },
-  { id: 'housing_complex', category: 'social', sizeClass: 'medium', baseDays: 50, monthlyUpkeep: 20, nameTR: 'Toplu Konut & Şehirleşme', nameEN: 'Public Housing Complex', costTreasury: 2500, maxLevel: 3, descTR: 'İlde nüfus büyümesi, +55 vergi ve sadakat +4', descEN: '+Urbanization, +55 Tax & +4 Loyalty', monthlyRevenue: 55, loyaltyBonus: 4, popGrowthPct: 0.2 },
-  { id: 'police_station', category: 'social', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 22, nameTR: 'Polis & Asayiş Merkezi', nameEN: 'Police & Public Order HQ', costTreasury: 1800, maxLevel: 3, descTR: 'İl huzursuzluğu ve silahlı örgüt etkisini düşürür', descEN: 'Reduces local unrest & rebel activity', unrestSuppression: 4, loyaltyBonus: 3 },
-  { id: 'courthouse', category: 'social', sizeClass: 'small', baseDays: 24, monthlyUpkeep: 16, nameTR: 'Adliye & Hukuk Sarayı', nameEN: 'Regional Courthouse', costTreasury: 2100, maxLevel: 3, descTR: 'Yolsuzluk freni, meşruiyet ve vergi toplama disiplini', descEN: 'Curbs corruption, boosts tax compliance', monthlyRevenue: 45, loyaltyBonus: 3, unrestSuppression: 2 },
-  { id: 'park_plaza', category: 'social', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 10, nameTR: 'Şehir Parkı & Kültür Meydanı', nameEN: 'Civic Park & Plaza', costTreasury: 1500, maxLevel: 3, descTR: 'Hızlı halk morali (+4 sadakat) ve göç çekimi', descEN: 'Fast civic morale (+4 loyalty)', loyaltyBonus: 4, popGrowthPct: 0.08 },
-  { id: 'rural_clinic', category: 'social', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 10, nameTR: 'Semt Polikliniği & Sağlık Ocağı', nameEN: 'Neighborhood Health Clinic', costTreasury: 1400, maxLevel: 3, descTR: 'Hızlı temel sağlık hizmeti (+4 sadakat, nüfus artışı)', descEN: 'Primary healthcare (+4 loyalty & pop growth)', loyaltyBonus: 4, popGrowthPct: 0.08 },
+  // ── 1. HALK & SOSYAL (8) ─────────────────────────────────────────────────────
+  { id: 'happiness_center', category: 'social', sizeClass: 'small', baseDays: 22, monthlyUpkeep: 18, nameTR: 'Halk Kültür & Refah Kompleksi', nameEN: 'Civic Welfare Complex', costTreasury: 2600, maxLevel: 3, descTR: 'İl Sadakati +8, Ulusal Refah ve kültürel uyum', descEN: '+8 Province Loyalty & Welfare', loyaltyBonus: 8 },
+  { id: 'religious_site', category: 'social', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 12, nameTR: 'Din & İnanç Külliyesi', nameEN: 'Religious Sanctuary', costTreasury: 2400, maxLevel: 3, descTR: 'Din dönüşümü hızlanır, sadakat +5', descEN: 'Faster Conversion, +5 Loyalty', loyaltyBonus: 5 },
+  { id: 'hospital', category: 'social', sizeClass: 'medium', baseDays: 56, monthlyUpkeep: 34, nameTR: 'Hastane & Sağlık Kompleksi', nameEN: 'Hospital & Medical Center', costTreasury: 3900, maxLevel: 3, descTR: 'Nüfus artışı, afet ve salgın dayanımı, sadakat +5', descEN: '+Population Growth & Disaster Resilience', prereqDescTR: 'Şehirleşmiş veya kalabalık il (180K+ nüfus)', loyaltyBonus: 5, popGrowthPct: 0.15 },
+  { id: 'housing_complex', category: 'social', sizeClass: 'medium', baseDays: 50, monthlyUpkeep: 20, nameTR: 'Toplu Konut & Şehirleşme', nameEN: 'Public Housing Complex', costTreasury: 3500, maxLevel: 3, descTR: 'İlde nüfus büyümesi, +48 Gelir/ay ve sadakat +4', descEN: '+Urbanization, +48 Revenue & +4 Loyalty', prereqDescTR: '180K+ nüfus, Metropol veya Başkent', monthlyRevenue: 48, loyaltyBonus: 4, popGrowthPct: 0.2 },
+  { id: 'police_station', category: 'social', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 18, nameTR: 'Polis & Asayiş Merkezi', nameEN: 'Police & Public Order HQ', costTreasury: 2200, maxLevel: 3, descTR: 'İl huzursuzluğu ve silahlı örgüt etkisini düşürür', descEN: 'Reduces local unrest & rebel activity', unrestSuppression: 4, loyaltyBonus: 3 },
+  { id: 'courthouse', category: 'social', sizeClass: 'small', baseDays: 24, monthlyUpkeep: 15, nameTR: 'Adliye & Hukuk Sarayı', nameEN: 'Regional Courthouse', costTreasury: 2500, maxLevel: 3, descTR: 'Yolsuzluk freni, meşruiyet ve +38 Gelir/ay vergi disiplini', descEN: 'Curbs corruption, +38 Revenue/mo tax discipline', prereqDescTR: '140K+ nüfus, Şehir veya Başkent', monthlyRevenue: 38, loyaltyBonus: 3, unrestSuppression: 2 },
+  { id: 'park_plaza', category: 'social', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 10, nameTR: 'Şehir Parkı & Kültür Meydanı', nameEN: 'Civic Park & Plaza', costTreasury: 1800, maxLevel: 3, descTR: 'Hızlı halk morali (+4 sadakat) ve göç çekimi', descEN: 'Fast civic morale (+4 loyalty)', loyaltyBonus: 4, popGrowthPct: 0.08 },
+  { id: 'rural_clinic', category: 'social', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 9, nameTR: 'Semt Polikliniği & Sağlık Ocağı', nameEN: 'Neighborhood Health Clinic', costTreasury: 1650, maxLevel: 3, descTR: 'Hızlı temel sağlık hizmeti (+4 sadakat, nüfus artışı)', descEN: 'Primary healthcare (+4 loyalty & pop growth)', loyaltyBonus: 4, popGrowthPct: 0.08 },
 
-  // ── 2. GIDA & TARIM (5) ──────────────────────────────────────────────────────
-  { id: 'farm', category: 'food', sizeClass: 'small', baseDays: 24, monthlyUpkeep: 14, nameTR: 'Modern Tarım & Gıda Kompleksi', nameEN: 'Agro-Food Complex', costTreasury: 2200, maxLevel: 3, descTR: 'Aylık +45 Yiyecek ve +60 Bütçe geliri', descEN: '+45 Food & +60 Budget/mo', monthlyRevenue: 60, monthlyResource: { type: 'food', amount: 45 } },
-  { id: 'dam', category: 'food', sizeClass: 'large', baseDays: 138, monthlyUpkeep: 38, nameTR: 'Baraj & Hidroelektrik Santrali', nameEN: 'Dam & Hydroelectric Plant', costTreasury: 4600, maxLevel: 3, descTR: 'Nehir/İç Bölge: +28 Gıda, +110 Enerji & Su Savaşı', descEN: '+28 Food, +110 Revenue & Water Control', prereqDescTR: 'İç bölge veya nehir havzası', monthlyRevenue: 110, monthlyResource: { type: 'food', amount: 28 }, loyaltyBonus: 3, energyOutput: 85 },
-  { id: 'grain_silo', category: 'food', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 8, nameTR: 'Tahıl Silosu & Stratejik Ambar', nameEN: 'Strategic Grain Silo', costTreasury: 1700, maxLevel: 3, descTR: 'Aylık +18 Gıda koruması ve kıtlık/kuraklık tamponu', descEN: '+18 Food security & famine buffer', monthlyResource: { type: 'food', amount: 18 } },
-  { id: 'irrigation_canal', category: 'food', sizeClass: 'medium', baseDays: 58, monthlyUpkeep: 16, nameTR: 'Sulama Kanalı & Tarım Şebekesi', nameEN: 'Irrigation Canal Network', costTreasury: 2900, maxLevel: 3, descTR: 'Aylık +32 Gıda, +40 Bütçe; kuraklık hasarını azaltır', descEN: '+32 Food & +40 Budget/mo', monthlyRevenue: 40, monthlyResource: { type: 'food', amount: 32 } },
-  { id: 'fishery', category: 'food', sizeClass: 'small', baseDays: 23, monthlyUpkeep: 12, nameTR: 'Balıkçılık & Su Ürünleri Limanı', nameEN: 'Coastal & Lake Fishery', costTreasury: 2000, maxLevel: 3, descTR: 'Kıyı veya Büyük Göl: +26 Gıda ve +55 ticaret geliri', descEN: 'Waterfront: +26 Food & +55 Revenue/mo', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 55, monthlyResource: { type: 'food', amount: 26 } },
-  { id: 'bakery_coop', category: 'food', sizeClass: 'small', baseDays: 14, monthlyUpkeep: 6, nameTR: 'Tarım Kooperatifi & Fırın', nameEN: 'Agro Co-op & Bakery', costTreasury: 1300, maxLevel: 3, descTR: 'Düşük maliyetle aylık +16 Yiyecek ve +24 Bütçe üretir', descEN: '+16 Food & +24 Budget/mo at low cost', monthlyRevenue: 24, monthlyResource: { type: 'food', amount: 16 } },
+  // ── 2. GIDA & TARIM (8) ──────────────────────────────────────────────────────
+  { id: 'farm', category: 'food', sizeClass: 'small', baseDays: 26, monthlyUpkeep: 14, nameTR: 'Modern Tarım & Gıda Kompleksi', nameEN: 'Agro-Food Complex', costTreasury: 2700, maxLevel: 3, descTR: 'Aylık +38 Gıda ve +46 Gelir (Verimli ova/havza)', descEN: '+38 Food & +46 Revenue/mo (Arable plain/basin)', prereqDescTR: 'Ova, Orman, Kıyı veya Nehir/Göl havzası (Kurak dağ/çölde açılamaz)', monthlyRevenue: 46, monthlyResource: { type: 'food', amount: 38 } },
+  { id: 'dam', category: 'food', sizeClass: 'large', baseDays: 138, monthlyUpkeep: 34, nameTR: 'Baraj & Hidroelektrik Santrali', nameEN: 'Dam & Hydroelectric Plant', costTreasury: 6400, maxLevel: 3, descTR: 'Nehir/İç Bölge: +24 Gıda, +92 Gelir & +85 MW Güç', descEN: '+24 Food, +92 Revenue & +85 MW Power', prereqDescTR: 'İç bölge, dağ veya nehir havzası', monthlyRevenue: 92, monthlyResource: { type: 'food', amount: 24 }, loyaltyBonus: 3, energyOutput: 85 },
+  { id: 'grain_silo', category: 'food', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 8, nameTR: 'Tahıl Silosu & Stratejik Ambar', nameEN: 'Strategic Grain Silo', costTreasury: 1950, maxLevel: 3, descTR: 'Aylık +16 Gıda koruması ve kıtlık/kuraklık tamponu', descEN: '+16 Food security & famine buffer', monthlyResource: { type: 'food', amount: 16 } },
+  { id: 'irrigation_canal', category: 'food', sizeClass: 'medium', baseDays: 58, monthlyUpkeep: 16, nameTR: 'Sulama Kanalı & Tarım Şebekesi', nameEN: 'Irrigation Canal Network', costTreasury: 3600, maxLevel: 3, descTR: 'Aylık +30 Gıda, +36 Gelir; kuraklık hasarını azaltır', descEN: '+30 Food & +36 Revenue/mo (Plain/River basin)', prereqDescTR: 'Ova/Nehir/Göl havzası (Yüksek sarp dağ ve susuz çölde kurulamaz)', monthlyRevenue: 36, monthlyResource: { type: 'food', amount: 30 } },
+  { id: 'fishery', category: 'food', sizeClass: 'small', baseDays: 23, monthlyUpkeep: 12, nameTR: 'Balıkçılık & Su Ürünleri Limanı', nameEN: 'Coastal & Lake Fishery', costTreasury: 2300, maxLevel: 3, descTR: 'Kıyı veya Büyük Göl: +24 Gıda ve +44 Gelir/ay', descEN: 'Waterfront: +24 Food & +44 Revenue/mo', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 44, monthlyResource: { type: 'food', amount: 24 } },
+  { id: 'bakery_coop', category: 'food', sizeClass: 'small', baseDays: 14, monthlyUpkeep: 7, nameTR: 'Tarım Kooperatifi & Fırın', nameEN: 'Agro Co-op & Bakery', costTreasury: 1600, maxLevel: 3, descTR: 'Her bölgede +14 Yiyecek ve +22 Gelir/ay üretir', descEN: '+14 Food & +22 Revenue/mo at low cost', monthlyRevenue: 22, monthlyResource: { type: 'food', amount: 14 } },
+  { id: 'highland_dairy', category: 'food', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 9, nameTR: 'Yayla Hayvancılığı & Mandıra', nameEN: 'Highland Pastoral & Dairy', costTreasury: 1850, maxLevel: 3, descTR: 'Dağ/Orman/Ova: +18 Gıda ve +34 Gelir/ay (Yüksek araziye uygun)', descEN: 'Highland/Rural: +18 Food & +34 Revenue/mo', prereqDescTR: 'Dağ, orman veya kırsal ova (Metropol merkezleri hariç)', monthlyRevenue: 34, monthlyResource: { type: 'food', amount: 18 } },
+  { id: 'agro_processing', category: 'food', sizeClass: 'medium', baseDays: 54, monthlyUpkeep: 20, nameTR: 'Gıda İşleme & Soğuk Zincir', nameEN: 'Agro-Processing & Cold Chain', costTreasury: 3800, maxLevel: 3, descTR: 'Tarım illeri: +22 Gıda, +74 Gelir/ay ve +%5 ticaret', descEN: 'Farming belt: +22 Food, +74 Revenue/mo & +5% Trade', prereqDescTR: 'Verimli tarım bölgesi veya Kurulu Çiftlik / Göl-Nehir', monthlyRevenue: 74, monthlyResource: { type: 'food', amount: 22 }, tradeBonusPct: 5 },
 
-  // ── 3. MADEN & ENERJİ (9) ────────────────────────────────────────────────────
-  { id: 'oil_refinery', category: 'mining_energy', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 45, nameTR: 'Petrol Rafinerisi', nameEN: 'Oil Refinery', costTreasury: 4400, maxLevel: 3, descTR: 'Petrol ili: Aylık +22 Petrol/Yakıt & +120 Bütçe', descEN: '+22 Oil & +120 Budget/mo', prereqDescTR: 'Petrol kaynağı ili', monthlyRevenue: 120, monthlyResource: { type: 'oil', amount: 22 } },
-  { id: 'gold_mine', category: 'mining_energy', sizeClass: 'large', baseDays: 112, monthlyUpkeep: 40, nameTR: 'Altın Madeni & Tesisi', nameEN: 'Gold Mine', costTreasury: 5000, maxLevel: 3, descTR: 'Altın/Dağ: Aylık +12 Altın & +150 Bütçe', descEN: '+12 Gold & +150 Budget/mo', prereqDescTR: 'Altın rezervi veya Dağlık arazi', monthlyRevenue: 150, monthlyResource: { type: 'gold', amount: 12 } },
-  { id: 'silver_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 66, monthlyUpkeep: 28, nameTR: 'Gümüş & Nadir Maden', nameEN: 'Silver & Rare Mine', costTreasury: 3400, maxLevel: 3, descTR: 'Maden/Dağ: Aylık +18 Gümüş & +100 Bütçe', descEN: '+18 Silver & +100 Budget/mo', prereqDescTR: 'Maden ili veya Dağlık arazi', monthlyRevenue: 100, monthlyResource: { type: 'silver', amount: 18 } },
-  { id: 'pipeline', category: 'mining_energy', sizeClass: 'large', baseDays: 105, monthlyUpkeep: 24, nameTR: 'Petrol & Gaz Boru Hattı', nameEN: 'Energy Pipeline', costTreasury: 3800, maxLevel: 3, descTR: 'Petrol taşıma & yakıt verimliliği (+12 Petrol, +110 Bütçe)', descEN: '+12 Oil & +110 Budget/mo', monthlyRevenue: 110, monthlyResource: { type: 'oil', amount: 12 } },
-  { id: 'coal_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 52, monthlyUpkeep: 22, nameTR: 'Kömür Ocağı & Maden İşletmesi', nameEN: 'Coal Mine', costTreasury: 2700, maxLevel: 3, descTR: 'Kömür/Dağ: Aylık +22 Kömür & +75 Bütçe', descEN: '+22 Coal & +75 Budget/mo', prereqDescTR: 'Kömür/Demir ili veya Dağlık arazi', monthlyRevenue: 75, monthlyResource: { type: 'coal', amount: 22 } },
-  { id: 'iron_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 60, monthlyUpkeep: 24, nameTR: 'Demir Cevheri Madeni', nameEN: 'Iron Ore Mine', costTreasury: 3000, maxLevel: 3, descTR: 'Demir/Dağ: Aylık +22 Demir & +85 Bütçe', descEN: '+22 Iron & +85 Budget/mo', prereqDescTR: 'Demir/Kömür/Sanayi ili veya Dağlık', monthlyRevenue: 85, monthlyResource: { type: 'iron', amount: 22 } },
-  { id: 'lithium_mine', category: 'mining_energy', sizeClass: 'large', baseDays: 115, monthlyUpkeep: 36, nameTR: 'Lityum & Nadir Toprak Tesisi', nameEN: 'Lithium & Rare Earth Mine', costTreasury: 4800, maxLevel: 3, descTR: 'Lityum/Maden/Çöl: Aylık +14 Lityum & +130 Bütçe', descEN: '+14 Lithium & +130 Budget/mo', prereqDescTR: 'Lityum/Nadir maden veya Çöl/Dağ', monthlyRevenue: 130, monthlyResource: { type: 'lithium', amount: 14 } },
-  { id: 'thermal_plant', category: 'mining_energy', sizeClass: 'medium', baseDays: 68, monthlyUpkeep: 32, nameTR: 'Termik & Doğalgaz Santrali', nameEN: 'Thermal Power Plant', costTreasury: 3500, maxLevel: 3, descTR: 'Aylık +95 Elektrik gücü ve sanayi üretimi desteği', descEN: '+95 Power Grid & Industrial Boost', monthlyRevenue: 95, energyOutput: 95 },
-  { id: 'nuclear_plant', category: 'mining_energy', sizeClass: 'mega', baseDays: 250, monthlyUpkeep: 75, nameTR: 'Nükleer Güç Santrali', nameEN: 'Nuclear Power Plant', costTreasury: 9500, maxLevel: 2, descTR: 'Dev enerji (+280 MW), +260 Bütçe & +8 Bilim', descEN: '+280 MW Power, +260 Budget & +8 Science/mo', prereqDescTR: 'Nükleer/Enerji teknolojisi veya Başkent/Sanayi', monthlyRevenue: 260, researchPerMonth: 8, energyOutput: 280 },
-  { id: 'solar_microgrid', category: 'mining_energy', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 8, nameTR: 'Küçük Enerji & Mikro Şebeke', nameEN: 'Micro Power Grid', costTreasury: 1650, maxLevel: 3, descTR: 'Hızlı kurulan yerel enerji (+35 MW elektrik, +38 Bütçe)', descEN: 'Fast local energy (+35 MW & +38 Budget/mo)', monthlyRevenue: 38, energyOutput: 35 },
-  { id: 'quarry_mine', category: 'mining_energy', sizeClass: 'small', baseDays: 19, monthlyUpkeep: 10, nameTR: 'Taş Ocağı & Küçük Maden', nameEN: 'Quarry & Small Mine', costTreasury: 1550, maxLevel: 3, descTR: 'Her ilde kurulabilir: +8 Kömür ve +48 Bütçe geliri', descEN: 'Built anywhere: +8 Coal & +48 Budget/mo', monthlyRevenue: 48, monthlyResource: { type: 'coal', amount: 8 } },
+  // ── 3. MADEN & ENERJİ (12) ───────────────────────────────────────────────────
+  { id: 'oil_refinery', category: 'mining_energy', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 38, nameTR: 'Petrol Rafinerisi', nameEN: 'Oil Refinery', costTreasury: 6800, maxLevel: 3, descTR: 'Petrol ili: Aylık +22 Petrol/Yakıt & +112 Gelir', descEN: '+22 Oil & +112 Revenue/mo', prereqDescTR: 'Petrol kaynağı ili', monthlyRevenue: 112, monthlyResource: { type: 'oil', amount: 22 } },
+  { id: 'gold_mine', category: 'mining_energy', sizeClass: 'large', baseDays: 112, monthlyUpkeep: 36, nameTR: 'Altın Madeni & Tesisi', nameEN: 'Gold Mine', costTreasury: 7200, maxLevel: 3, descTR: 'Altın/Dağ: Aylık +12 Altın & +128 Gelir', descEN: '+12 Gold & +128 Revenue/mo', prereqDescTR: 'Altın rezervi veya Dağlık arazi', monthlyRevenue: 128, monthlyResource: { type: 'gold', amount: 12 } },
+  { id: 'silver_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 66, monthlyUpkeep: 24, nameTR: 'Gümüş & Nadir Maden', nameEN: 'Silver & Rare Mine', costTreasury: 4400, maxLevel: 3, descTR: 'Maden/Dağ: Aylık +18 Gümüş & +78 Gelir', descEN: '+18 Silver & +78 Revenue/mo', prereqDescTR: 'Maden ili veya Dağlık arazi', monthlyRevenue: 78, monthlyResource: { type: 'silver', amount: 18 } },
+  { id: 'pipeline', category: 'mining_energy', sizeClass: 'large', baseDays: 105, monthlyUpkeep: 22, nameTR: 'Petrol & Gaz Boru Hattı', nameEN: 'Energy Pipeline', costTreasury: 5800, maxLevel: 3, descTR: 'Petrol taşıma & yakıt verimliliği (+12 Petrol, +90 Gelir)', descEN: '+12 Oil & +90 Revenue/mo', monthlyRevenue: 90, monthlyResource: { type: 'oil', amount: 12 } },
+  { id: 'coal_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 52, monthlyUpkeep: 20, nameTR: 'Kömür Ocağı & Maden İşletmesi', nameEN: 'Coal Mine', costTreasury: 3600, maxLevel: 3, descTR: 'Kömür/Dağ: Aylık +22 Kömür & +62 Gelir', descEN: '+22 Coal & +62 Revenue/mo', prereqDescTR: 'Kömür/Demir ili veya Dağlık arazi', monthlyRevenue: 62, monthlyResource: { type: 'coal', amount: 22 } },
+  { id: 'iron_mine', category: 'mining_energy', sizeClass: 'medium', baseDays: 60, monthlyUpkeep: 22, nameTR: 'Demir Cevheri Madeni', nameEN: 'Iron Ore Mine', costTreasury: 3900, maxLevel: 3, descTR: 'Demir/Dağ: Aylık +22 Demir & +68 Gelir', descEN: '+22 Iron & +68 Revenue/mo', prereqDescTR: 'Demir/Kömür/Sanayi ili veya Dağlık', monthlyRevenue: 68, monthlyResource: { type: 'iron', amount: 22 } },
+  { id: 'lithium_mine', category: 'mining_energy', sizeClass: 'large', baseDays: 115, monthlyUpkeep: 30, nameTR: 'Lityum & Nadir Toprak Tesisi', nameEN: 'Lithium & Rare Earth Mine', costTreasury: 6800, maxLevel: 3, descTR: 'Lityum/Maden/Çöl: Aylık +14 Lityum & +104 Gelir', descEN: '+14 Lithium & +104 Revenue/mo', prereqDescTR: 'Lityum/Nadir maden veya Çöl/Dağ', monthlyRevenue: 104, monthlyResource: { type: 'lithium', amount: 14 } },
+  { id: 'thermal_plant', category: 'mining_energy', sizeClass: 'medium', baseDays: 68, monthlyUpkeep: 28, nameTR: 'Termik & Doğalgaz Santrali', nameEN: 'Thermal Power Plant', costTreasury: 4500, maxLevel: 3, descTR: 'Aylık +95 MW Elektrik gücü ve +72 Sanayi Geliri', descEN: '+95 MW Power Grid & +72 Revenue/mo', monthlyRevenue: 72, energyOutput: 95 },
+  { id: 'renewable_plant', category: 'mining_energy', sizeClass: 'medium', baseDays: 58, monthlyUpkeep: 14, nameTR: 'Jeotermal & Rüzgar Santrali', nameEN: 'Renewable Wind & Geo Plant', costTreasury: 4200, maxLevel: 3, descTR: 'Temiz enerji (+75 MW), +58 Gelir/ay ve +2 Sadakat', descEN: 'Clean +75 MW Power, +58 Revenue/mo & +2 Loyalty', prereqDescTR: '1975+ Dönemi; Kıyı, Dağ, Çöl veya Ova rüzgar koridoru', monthlyRevenue: 58, loyaltyBonus: 2, energyOutput: 75 },
+  { id: 'nuclear_plant', category: 'mining_energy', sizeClass: 'mega', baseDays: 250, monthlyUpkeep: 62, nameTR: 'Nükleer Güç Santrali', nameEN: 'Nuclear Power Plant', costTreasury: 14500, maxLevel: 2, descTR: 'Dev enerji (+280 MW), +195 Gelir/ay & +8 Bilim', descEN: '+280 MW Power, +195 Revenue/mo & +8 Science/mo', prereqDescTR: '1954+ Nükleer çağ; Uranyum, Sanayi, Metropol veya Başkent', monthlyRevenue: 195, researchPerMonth: 8, energyOutput: 280 },
+  { id: 'solar_microgrid', category: 'mining_energy', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 7, nameTR: 'Küçük Enerji & Mikro Şebeke', nameEN: 'Micro Power Grid', costTreasury: 2050, maxLevel: 3, descTR: 'Hızlı kurulan yerel enerji (+35 MW elektrik, +28 Gelir/ay)', descEN: 'Fast local energy (+35 MW & +28 Revenue/mo)', monthlyRevenue: 28, energyOutput: 35 },
+  { id: 'quarry_mine', category: 'mining_energy', sizeClass: 'small', baseDays: 19, monthlyUpkeep: 8, nameTR: 'Taş Ocağı & Küçük Maden', nameEN: 'Quarry & Small Mine', costTreasury: 1900, maxLevel: 3, descTR: 'Dağlık/kırsalda ideal: +8 Kömür ve +34 Gelir/ay', descEN: 'Ideal in rugged terrain: +8 Coal & +34 Revenue/mo', monthlyRevenue: 34, monthlyResource: { type: 'coal', amount: 8 } },
 
-  // ── 4. SANAYİ (8) ────────────────────────────────────────────────────────────
-  { id: 'steel_mill', category: 'industry', sizeClass: 'large', baseDays: 108, monthlyUpkeep: 38, nameTR: 'Çelik Fabrikası (Demir → Çelik)', nameEN: 'Steel Mill', costTreasury: 4200, maxLevel: 3, descTR: 'Sanayi/Demir/Kömür: Çelik üretir (+120 Bütçe)', descEN: 'Refines Iron + Coal into Steel', prereqDescTR: 'Demir, Kömür, Sanayi veya Başkent', monthlyRevenue: 120 },
-  { id: 'machinery_plant', category: 'industry', sizeClass: 'large', baseDays: 126, monthlyUpkeep: 46, nameTR: 'Makine Fabrikası (Çelik → Makine)', nameEN: 'Machinery Plant', costTreasury: 5400, maxLevel: 3, descTR: 'Sanayi/Demir/Şehir: Ağır makine üretir (+155 Bütçe)', descEN: 'Processes Steel into Machinery', prereqDescTR: 'Sanayi, Demir, Metropol veya Başkent', monthlyRevenue: 155 },
-  { id: 'tank_plant', category: 'industry', sizeClass: 'large', baseDays: 140, monthlyUpkeep: 55, nameTR: 'Tank & Zırhlı Araç Fabrikası', nameEN: 'Tank & Armor Plant', costTreasury: 6800, maxLevel: 3, descTR: 'Zırhlı araç donanımı üretir, ordu basım maliyeti düşer', descEN: 'Produces armor hardware', prereqDescTR: 'Sanayi, Demir, Metropol veya Başkent', monthlyRevenue: 175 },
-  { id: 'chip_fab', category: 'industry', sizeClass: 'mega', baseDays: 230, monthlyUpkeep: 70, nameTR: 'Çip & Yarı İletken Tesisi', nameEN: 'Semiconductor Fab', costTreasury: 8200, maxLevel: 3, descTR: 'Mikroçip üretir (+230 Bütçe, +10 Ar-Ge)', descEN: 'Produces Microchips & +10 Science/mo', prereqDescTR: 'Sanayi, Lityum/Uranyum veya Başkent', monthlyRevenue: 230, researchPerMonth: 10 },
-  { id: 'textile_factory', category: 'industry', sizeClass: 'medium', baseDays: 46, monthlyUpkeep: 20, nameTR: 'Tekstil & Hafif Sanayi Tesisi', nameEN: 'Textile & Light Industry', costTreasury: 2400, maxLevel: 3, descTR: 'Hızlı istihdam, +90 Bütçe ve +2 sadakat', descEN: 'Fast jobs, +90 Budget & +2 Loyalty', monthlyRevenue: 90, loyaltyBonus: 2 },
-  { id: 'chemical_plant', category: 'industry', sizeClass: 'large', baseDays: 118, monthlyUpkeep: 42, nameTR: 'Kimya & Gübre Fabrikası', nameEN: 'Chemical & Fertilizer Plant', costTreasury: 4700, maxLevel: 3, descTR: 'Aylık +130 Bütçe ve +16 Tarımsal Gıda katkısı', descEN: '+130 Budget & +16 Agro-Food/mo', monthlyRevenue: 130, monthlyResource: { type: 'food', amount: 16 } },
-  { id: 'cement_plant', category: 'industry', sizeClass: 'medium', baseDays: 55, monthlyUpkeep: 22, nameTR: 'Çimento & İnşaat Sanayi', nameEN: 'Cement & Building Materials', costTreasury: 2900, maxLevel: 3, descTR: '+85 Bütçe ve bölgedeki yeni inşaat süresini hızlandırır', descEN: '+85 Budget & speeds regional construction', monthlyRevenue: 85, logisticsBonusPct: 8 },
-  { id: 'arms_factory', category: 'industry', sizeClass: 'large', baseDays: 132, monthlyUpkeep: 50, nameTR: 'Silah & Mühimmat Fabrikası', nameEN: 'Arms & Munitions Factory', costTreasury: 5800, maxLevel: 3, descTR: 'Silah envanterini besler, +145 Bütçe & askeri hazırlık', descEN: '+Arms Production & +145 Budget/mo', monthlyRevenue: 145, manpowerBonusPct: 6 },
-  { id: 'artisan_workshop', category: 'industry', sizeClass: 'small', baseDays: 16, monthlyUpkeep: 8, nameTR: 'Zanaat & Hafif İmalat Atölyesi', nameEN: 'Artisan & Light Workshop', costTreasury: 1450, maxLevel: 3, descTR: 'Küçük ölçekli hızlı üretim (+48 Bütçe, +1 Sadakat)', descEN: 'Fast small-scale workshop (+48 Budget & +1 Loyalty)', monthlyRevenue: 48, loyaltyBonus: 1 },
-  { id: 'timber_mill', category: 'industry', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 8, nameTR: 'Kereste & Marangozhane Atölyesi', nameEN: 'Timber & Carpentry Mill', costTreasury: 1400, maxLevel: 3, descTR: 'İnşaat ve lojistiğe destek (+44 Bütçe, +%4 lojistik)', descEN: 'Supports local building (+44 Budget & +4% Logistics)', monthlyRevenue: 44, logisticsBonusPct: 4 },
+  // ── 4. SANAYİ (10) ───────────────────────────────────────────────────────────
+  { id: 'steel_mill', category: 'industry', sizeClass: 'large', baseDays: 108, monthlyUpkeep: 34, nameTR: 'Çelik Fabrikası (Demir → Çelik)', nameEN: 'Steel Mill', costTreasury: 6400, maxLevel: 3, descTR: 'Sanayi/Demir/Kömür: Çelik üretir (+102 Gelir/ay)', descEN: 'Refines Iron + Coal into Steel (+102 Revenue/mo)', prereqDescTR: 'Demir, Kömür, Sanayi veya Başkent', monthlyRevenue: 102 },
+  { id: 'machinery_plant', category: 'industry', sizeClass: 'large', baseDays: 126, monthlyUpkeep: 40, nameTR: 'Makine Fabrikası (Çelik → Makine)', nameEN: 'Machinery Plant', costTreasury: 7600, maxLevel: 3, descTR: 'Sanayi/Demir/Şehir: Ağır makine üretir (+124 Gelir/ay)', descEN: 'Processes Steel into Machinery (+124 Revenue/mo)', prereqDescTR: 'Sanayi, Demir, Metropol veya Başkent', monthlyRevenue: 124 },
+  { id: 'tank_plant', category: 'industry', sizeClass: 'large', baseDays: 140, monthlyUpkeep: 48, nameTR: 'Tank & Zırhlı Araç Fabrikası', nameEN: 'Tank & Armor Plant', costTreasury: 8800, maxLevel: 3, descTR: 'Zırhlı araç donanımı üretir (+132 Gelir/ay, askeri maliyet düşer)', descEN: 'Produces armor hardware (+132 Revenue/mo)', prereqDescTR: '1916+ Zırhlı çağ; Sanayi, Demir, Metropol veya Başkent', monthlyRevenue: 132 },
+  { id: 'chip_fab', category: 'industry', sizeClass: 'mega', baseDays: 230, monthlyUpkeep: 58, nameTR: 'Çip & Yarı İletken Tesisi', nameEN: 'Semiconductor Fab', costTreasury: 13200, maxLevel: 3, descTR: 'Mikroçip üretir (+185 Gelir/ay, +10 Ar-Ge)', descEN: 'Produces Microchips (+185 Revenue/mo, +10 Science/mo)', prereqDescTR: '1965+ Çip çağı; Sanayi, Lityum/Uranyum veya Başkent', monthlyRevenue: 185, researchPerMonth: 10 },
+  { id: 'textile_factory', category: 'industry', sizeClass: 'medium', baseDays: 46, monthlyUpkeep: 18, nameTR: 'Tekstil & Hafif Sanayi Tesisi', nameEN: 'Textile & Light Industry', costTreasury: 3400, maxLevel: 3, descTR: 'Hızlı istihdam, +66 Gelir/ay ve +2 sadakat', descEN: 'Fast jobs, +66 Revenue/mo & +2 Loyalty', prereqDescTR: '200K+ nüfus, Metropol, Kıyı veya Başkent', monthlyRevenue: 66, loyaltyBonus: 2 },
+  { id: 'chemical_plant', category: 'industry', sizeClass: 'large', baseDays: 118, monthlyUpkeep: 34, nameTR: 'Kimya & Gübre Fabrikası', nameEN: 'Chemical & Fertilizer Plant', costTreasury: 6600, maxLevel: 3, descTR: 'Aylık +96 Gelir ve +16 Tarımsal Gıda katkısı', descEN: '+96 Revenue & +16 Agro-Food/mo', prereqDescTR: '250K+ nüfus veya Sanayi/Petrol/Başkent', monthlyRevenue: 96, monthlyResource: { type: 'food', amount: 16 } },
+  { id: 'cement_plant', category: 'industry', sizeClass: 'medium', baseDays: 55, monthlyUpkeep: 18, nameTR: 'Çimento & İnşaat Sanayi', nameEN: 'Cement & Building Materials', costTreasury: 3900, maxLevel: 3, descTR: '+64 Gelir/ay ve bölgedeki yeni inşaat süresini hızlandırır', descEN: '+64 Revenue & speeds regional construction', monthlyRevenue: 64, logisticsBonusPct: 8 },
+  { id: 'arms_factory', category: 'industry', sizeClass: 'large', baseDays: 132, monthlyUpkeep: 42, nameTR: 'Silah & Mühimmat Fabrikası', nameEN: 'Arms & Munitions Factory', costTreasury: 7800, maxLevel: 3, descTR: 'Silah envanterini besler, +114 Gelir/ay & askeri hazırlık', descEN: '+Arms Production & +114 Revenue/mo', prereqDescTR: '250K+ nüfus veya Demir/Sanayi/Başkent', monthlyRevenue: 114, manpowerBonusPct: 6 },
+  { id: 'artisan_workshop', category: 'industry', sizeClass: 'small', baseDays: 16, monthlyUpkeep: 7, nameTR: 'Zanaat & Hafif İmalat Atölyesi', nameEN: 'Artisan & Light Workshop', costTreasury: 1850, maxLevel: 3, descTR: 'Küçük ölçekli hızlı üretim (+34 Gelir/ay, +1 Sadakat)', descEN: 'Fast small-scale workshop (+34 Revenue/mo & +1 Loyalty)', monthlyRevenue: 34, loyaltyBonus: 1 },
+  { id: 'timber_mill', category: 'industry', sizeClass: 'small', baseDays: 15, monthlyUpkeep: 7, nameTR: 'Kereste & Marangozhane Atölyesi', nameEN: 'Timber & Carpentry Mill', costTreasury: 1800, maxLevel: 3, descTR: 'Orman/ova/kıyı inşaat ve lojistik desteği (+32 Gelir/ay)', descEN: 'Timber processing (+32 Revenue/mo & +4% Logistics)', prereqDescTR: 'Orman, Ova, Dağ veya Kıyı bölgesi (Çorak çöl hariç)', monthlyRevenue: 32, logisticsBonusPct: 4 },
 
-  // ── 5. ASKERİ (7) ────────────────────────────────────────────────────────────
-  { id: 'fortress', category: 'military', sizeClass: 'medium', baseDays: 58, monthlyUpkeep: 24, nameTR: 'Savunma Hattı & Siper', nameEN: 'Fortress Line', costTreasury: 2800, maxLevel: 3, descTR: 'Seviye başı +%22 il savunma bonusu', descEN: '+22% Province Defense per level', defenseBonusPct: 22 },
-  { id: 'port', category: 'military', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 42, nameTR: 'Askeri Liman & Tersane', nameEN: 'Naval Shipyard', costTreasury: 4200, maxLevel: 3, descTR: 'Kıyı, Boğaz veya Büyük Göl: Donanma basımı & ikmal', descEN: 'Enables Naval Construction & Supply', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 85 },
-  { id: 'airbase', category: 'military', sizeClass: 'large', baseDays: 126, monthlyUpkeep: 48, nameTR: 'Hava Üssü & SİHA Hangarı', nameEN: 'Airbase & Drone Hangar', costTreasury: 4800, maxLevel: 3, descTR: 'Hava filosu & SİHA saldırı menzili açar', descEN: 'Enables Air Wing & Drone Strikes' },
-  { id: 'barracks', category: 'military', sizeClass: 'medium', baseDays: 50, monthlyUpkeep: 26, nameTR: 'Kışla & Askeri Eğitim Kampı', nameEN: 'Military Barracks & Academy', costTreasury: 2600, maxLevel: 3, descTR: 'İnsan gücü (%12) ve yeni birlik eğitimi kalitesini artırır', descEN: '+12% Manpower pool & unit training', manpowerBonusPct: 12 },
-  { id: 'radar_station', category: 'military', sizeClass: 'medium', baseDays: 72, monthlyUpkeep: 30, nameTR: 'Erken Uyarı Radar İstasyonu', nameEN: 'Early Warning Radar Station', costTreasury: 3900, maxLevel: 3, descTR: 'Hava/füze erken uyarı, +%10 savunma & +6 İstihbarat', descEN: '+Air/Missile Warning, +10% Defense & +6 Intel', prereqDescTR: '1935+ Radar dönemi', defenseBonusPct: 10, intelBonus: 6 },
-  { id: 'missile_battery', category: 'military', sizeClass: 'large', baseDays: 145, monthlyUpkeep: 55, nameTR: 'Füze & Hava Savunma Bataryası', nameEN: 'Missile & Air Defense Battery', costTreasury: 6400, maxLevel: 3, descTR: 'Düşman hava/bombardıman hasarını keser, +%18 savunma', descEN: 'Intercepts airstrikes, +18% Defense', prereqDescTR: '1945+ Füze teknolojisi', defenseBonusPct: 18 },
-  { id: 'ammo_depot', category: 'military', sizeClass: 'small', baseDays: 26, monthlyUpkeep: 18, nameTR: 'Mühimmat & Cephane Deposu', nameEN: 'Munitions & Supply Depot', costTreasury: 2100, maxLevel: 3, descTR: 'İkmal dayanımı +%10 ve yerel ordu ikmal hızını artırır', descEN: '+10% Local Army Supply Endurance', defenseBonusPct: 6, logisticsBonusPct: 6 },
-  { id: 'outpost_tower', category: 'military', sizeClass: 'small', baseDays: 16, monthlyUpkeep: 10, nameTR: 'İleri Karakol & Gözetleme Kulesi', nameEN: 'Outpost & Watchtower', costTreasury: 1500, maxLevel: 3, descTR: 'Hızlı savunma noktası (+%8 savunma, +2 istihbarat)', descEN: 'Fast garrison post (+8% Defense & +2 Intel)', defenseBonusPct: 8, intelBonus: 2 },
+  // ── 5. ASKERİ (8) ────────────────────────────────────────────────────────────
+  { id: 'fortress', category: 'military', sizeClass: 'medium', baseDays: 58, monthlyUpkeep: 24, nameTR: 'Savunma Hattı & Siper', nameEN: 'Fortress Line', costTreasury: 3600, maxLevel: 3, descTR: 'Seviye başı +%22 il savunma bonusu', descEN: '+22% Province Defense per level', defenseBonusPct: 22 },
+  { id: 'port', category: 'military', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 34, nameTR: 'Askeri Liman & Tersane', nameEN: 'Naval Shipyard', costTreasury: 6400, maxLevel: 3, descTR: 'Kıyı, Boğaz veya Büyük Göl: Donanma basımı & +72 Gelir/ay', descEN: 'Enables Naval Construction & +72 Revenue/mo', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 72 },
+  { id: 'airbase', category: 'military', sizeClass: 'large', baseDays: 126, monthlyUpkeep: 42, nameTR: 'Hava Üssü & SİHA Hangarı', nameEN: 'Airbase & Drone Hangar', costTreasury: 6800, maxLevel: 3, descTR: 'Hava filosu & SİHA saldırı menzili açar', descEN: 'Enables Air Wing & Drone Strikes' },
+  { id: 'barracks', category: 'military', sizeClass: 'medium', baseDays: 50, monthlyUpkeep: 24, nameTR: 'Kışla & Askeri Eğitim Kampı', nameEN: 'Military Barracks & Academy', costTreasury: 3400, maxLevel: 3, descTR: 'İnsan gücü (%12) ve yeni birlik eğitimi kalitesini artırır', descEN: '+12% Manpower pool & unit training', manpowerBonusPct: 12 },
+  { id: 'radar_station', category: 'military', sizeClass: 'medium', baseDays: 72, monthlyUpkeep: 26, nameTR: 'Erken Uyarı Radar İstasyonu', nameEN: 'Early Warning Radar Station', costTreasury: 4800, maxLevel: 3, descTR: 'Hava/füze erken uyarı, +%10 savunma & +6 İstihbarat', descEN: '+Air/Missile Warning, +10% Defense & +6 Intel', prereqDescTR: '1935+ Radar dönemi', defenseBonusPct: 10, intelBonus: 6 },
+  { id: 'missile_battery', category: 'military', sizeClass: 'large', baseDays: 145, monthlyUpkeep: 48, nameTR: 'Füze & Hava Savunma Bataryası', nameEN: 'Missile & Air Defense Battery', costTreasury: 8400, maxLevel: 3, descTR: 'Düşman hava/bombardıman hasarını keser, +%18 savunma', descEN: 'Intercepts airstrikes, +18% Defense', prereqDescTR: '1945+ Füze teknolojisi', defenseBonusPct: 18 },
+  { id: 'ammo_depot', category: 'military', sizeClass: 'small', baseDays: 26, monthlyUpkeep: 16, nameTR: 'Mühimmat & Cephane Deposu', nameEN: 'Munitions & Supply Depot', costTreasury: 2500, maxLevel: 3, descTR: 'İkmal dayanımı +%10 ve yerel ordu ikmal hızını artırır', descEN: '+10% Local Army Supply Endurance', defenseBonusPct: 6, logisticsBonusPct: 6 },
+  { id: 'outpost_tower', category: 'military', sizeClass: 'small', baseDays: 16, monthlyUpkeep: 9, nameTR: 'İleri Karakol & Gözetleme Kulesi', nameEN: 'Outpost & Watchtower', costTreasury: 1850, maxLevel: 3, descTR: 'Hızlı savunma noktası (+%8 savunma, +2 istihbarat)', descEN: 'Fast garrison post (+8% Defense & +2 Intel)', defenseBonusPct: 8, intelBonus: 2 },
 
-  // ── 6. ALTYAPI & ULAŞIM (7) ──────────────────────────────────────────────────
-  { id: 'railway', category: 'infrastructure', sizeClass: 'medium', baseDays: 64, monthlyUpkeep: 20, nameTR: 'Demiryolu Ağı', nameEN: 'Railway Line', costTreasury: 2900, maxLevel: 3, descTR: 'Sanayi lojistiği +%15, ordu intikali +%12 hızlanır', descEN: '+15% Industrial Logistics, +12% Army Speed', monthlyRevenue: 65, logisticsBonusPct: 15 },
-  { id: 'highway', category: 'infrastructure', sizeClass: 'small', baseDays: 28, monthlyUpkeep: 14, nameTR: 'Modern Karayolu & Otoyol', nameEN: 'National Highway', costTreasury: 2200, maxLevel: 3, descTR: 'Bölgesel kalkınma (+%10 lojistik) ve hızlı inşaat', descEN: '+10% Regional Logistics & Commerce', monthlyRevenue: 50, logisticsBonusPct: 10 },
-  { id: 'airport', category: 'infrastructure', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 36, nameTR: 'Sivil & Kargo Havalimanı', nameEN: 'Cargo Airport', costTreasury: 4400, maxLevel: 3, descTR: 'Yüksek katma değerli ticaret ve hava ikmal/yardım hattı', descEN: '+115 Revenue, Air Freight & Aid Hub', monthlyRevenue: 115, logisticsBonusPct: 14, tradeBonusPct: 6 },
-  { id: 'trade_port', category: 'infrastructure', sizeClass: 'large', baseDays: 130, monthlyUpkeep: 38, nameTR: 'Ticaret Limanı & Konteyner Terminali', nameEN: 'Commercial Trade Port', costTreasury: 4500, maxLevel: 3, descTR: 'Kıyı/Boğaz/Göl: Küresel ihracat kapasitesi & gümrük', descEN: 'Global Export Terminal & +145 Revenue/mo', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 145, logisticsBonusPct: 15, tradeBonusPct: 10 },
-  { id: 'logistics_hub', category: 'infrastructure', sizeClass: 'medium', baseDays: 60, monthlyUpkeep: 24, nameTR: 'Bölgesel Lojistik Merkezi', nameEN: 'Regional Logistics Hub', costTreasury: 3200, maxLevel: 3, descTR: 'İlde yeni binaların yapımını hızlandırır, +%18 lojistik', descEN: '+18% Logistics & +1 Queue Slot Bonus', monthlyRevenue: 70, logisticsBonusPct: 18 },
-  { id: 'bridge_tunnel', category: 'infrastructure', sizeClass: 'large', baseDays: 148, monthlyUpkeep: 28, nameTR: 'Stratejik Köprü & Tünel', nameEN: 'Strategic Bridge & Tunnel', costTreasury: 4600, maxLevel: 2, descTR: 'Nehir/boğaz/dağ geçişini açar, +%12 lojistik ve +95 gelir', descEN: '+12% Corridor Speed & +95 Toll Revenue/mo', monthlyRevenue: 95, logisticsBonusPct: 12 },
-  { id: 'telecom_tower', category: 'infrastructure', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 14, nameTR: 'Telekom & Fiber Altyapı', nameEN: 'Telecom & Fiber Network', costTreasury: 2300, maxLevel: 3, descTR: '+6 Bilim, +5 İstihbarat ve modern ticaret hızı', descEN: '+6 Science, +5 Intel & Fiber Speed', monthlyRevenue: 65, researchPerMonth: 6, intelBonus: 5, logisticsBonusPct: 6 },
+  // ── 6. ALTYAPI & ULAŞIM (8) ──────────────────────────────────────────────────
+  { id: 'railway', category: 'infrastructure', sizeClass: 'medium', baseDays: 64, monthlyUpkeep: 18, nameTR: 'Demiryolu Ağı', nameEN: 'Railway Line', costTreasury: 3900, maxLevel: 3, descTR: 'Sanayi lojistiği +%15, +54 Gelir/ay & hızlı intikal', descEN: '+15% Industrial Logistics, +54 Revenue/mo', monthlyRevenue: 54, logisticsBonusPct: 15 },
+  { id: 'highway', category: 'infrastructure', sizeClass: 'small', baseDays: 28, monthlyUpkeep: 12, nameTR: 'Modern Karayolu & Otoyol', nameEN: 'National Highway', costTreasury: 2600, maxLevel: 3, descTR: 'Bölgesel kalkınma (+%10 lojistik, +40 Gelir/ay)', descEN: '+10% Regional Logistics & +40 Revenue/mo', monthlyRevenue: 40, logisticsBonusPct: 10 },
+  { id: 'airport', category: 'infrastructure', sizeClass: 'large', baseDays: 120, monthlyUpkeep: 32, nameTR: 'Sivil & Kargo Havalimanı', nameEN: 'Cargo Airport', costTreasury: 6600, maxLevel: 3, descTR: 'Yüksek katma değerli ticaret (+98 Gelir/ay, +%14 lojistik)', descEN: '+98 Revenue/mo, Air Freight & Aid Hub', prereqDescTR: '400K+ nüfus, Metropol, Kıyı veya Başkent', monthlyRevenue: 98, logisticsBonusPct: 14, tradeBonusPct: 6 },
+  { id: 'trade_port', category: 'infrastructure', sizeClass: 'large', baseDays: 130, monthlyUpkeep: 34, nameTR: 'Ticaret Limanı & Konteyner Terminali', nameEN: 'Commercial Trade Port', costTreasury: 6800, maxLevel: 3, descTR: 'Kıyı/Boğaz/Göl: Küresel ihracat (+118 Gelir/ay, +%10 ticaret)', descEN: 'Global Export Terminal & +118 Revenue/mo', prereqDescTR: 'Kıyı, boğaz veya büyük göl', monthlyRevenue: 118, logisticsBonusPct: 15, tradeBonusPct: 10 },
+  { id: 'logistics_hub', category: 'infrastructure', sizeClass: 'medium', baseDays: 60, monthlyUpkeep: 20, nameTR: 'Bölgesel Lojistik Merkezi', nameEN: 'Regional Logistics Hub', costTreasury: 4400, maxLevel: 3, descTR: 'İlde +1 inşaat slotu, +%18 lojistik & +58 Gelir/ay', descEN: '+18% Logistics, +58 Revenue/mo & +1 Slot Bonus', monthlyRevenue: 58, logisticsBonusPct: 18 },
+  { id: 'logistics_warehouse', category: 'infrastructure', sizeClass: 'small', baseDays: 22, monthlyUpkeep: 10, nameTR: 'Gümrüklü Antrepo & Lojistik Depo', nameEN: 'Bonded Warehouse & Depot', costTreasury: 2400, maxLevel: 3, descTR: 'Tedarik sürekliliği (+38 Gelir/ay, +%8 lojistik & +%4 ticaret)', descEN: 'Supply continuity (+38 Revenue/mo & +8% Logistics)', monthlyRevenue: 38, logisticsBonusPct: 8, tradeBonusPct: 4 },
+  { id: 'bridge_tunnel', category: 'infrastructure', sizeClass: 'large', baseDays: 148, monthlyUpkeep: 24, nameTR: 'Stratejik Köprü & Tünel', nameEN: 'Strategic Bridge & Tunnel', costTreasury: 6400, maxLevel: 2, descTR: 'Nehir/boğaz/dağ geçişini açar, +%12 lojistik & +78 Gelir/ay', descEN: '+12% Corridor Speed & +78 Toll Revenue/mo', monthlyRevenue: 78, logisticsBonusPct: 12 },
+  { id: 'telecom_tower', category: 'infrastructure', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 12, nameTR: 'Telekom & Fiber Altyapı', nameEN: 'Telecom & Fiber Network', costTreasury: 2700, maxLevel: 3, descTR: '+6 Bilim, +5 İstihbarat ve +48 Gelir/ay modern ticaret', descEN: '+6 Science, +5 Intel & +48 Revenue/mo', prereqDescTR: '1985+ Telekom dönemi', monthlyRevenue: 48, researchPerMonth: 6, intelBonus: 5, logisticsBonusPct: 6 },
 
-  // ── 7. EKONOMİ & FİNANS (4) ──────────────────────────────────────────────────
-  { id: 'bank', category: 'finance', sizeClass: 'medium', baseDays: 64, monthlyUpkeep: 24, nameTR: 'Ulusal Banka Şubesi', nameEN: 'National Bank', costTreasury: 3600, maxLevel: 3, descTR: 'Aylık +165 Vergi & Faiz Geliri', descEN: '+165 Monthly Tax/Bank Revenue', monthlyRevenue: 165 },
-  { id: 'customs_gate', category: 'finance', sizeClass: 'small', baseDays: 25, monthlyUpkeep: 16, nameTR: 'Sınır Gümrük Kapısı', nameEN: 'Border Customs Gate', costTreasury: 2500, maxLevel: 3, descTR: 'Sınır/Liman ticareti vergisi (+120 Bütçe, +%8 ticaret)', descEN: '+120 Customs Revenue & +8% Trade', monthlyRevenue: 120, tradeBonusPct: 8 },
-  { id: 'stock_exchange', category: 'finance', sizeClass: 'mega', baseDays: 210, monthlyUpkeep: 55, nameTR: 'Borsa & Finans Merkezi', nameEN: 'Stock Exchange & Financial Hub', costTreasury: 8800, maxLevel: 2, descTR: 'Başkent/Metropol: +320 Bütçe, kredi notu & sermaye girişi', descEN: '+320 Budget/mo, Credit Rating & Capital Flow', prereqDescTR: 'Başkent veya Metropol', monthlyRevenue: 320, tradeBonusPct: 12 },
-  { id: 'free_trade_zone', category: 'finance', sizeClass: 'large', baseDays: 112, monthlyUpkeep: 30, nameTR: 'Serbest Ticaret Bölgesi', nameEN: 'Free Trade Zone', costTreasury: 5200, maxLevel: 3, descTR: 'İhracat +190 Bütçe ve +%14 dış ticaret geliri', descEN: '+190 Budget & +14% Export Throughput', monthlyRevenue: 190, tradeBonusPct: 14 },
-  { id: 'market_bazaar', category: 'finance', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 8, nameTR: 'Kapalı Çarşı & Ticaret Hanı', nameEN: 'Regional Market Bazaar', costTreasury: 1750, maxLevel: 3, descTR: 'İç pazar hareketliliği (+65 Bütçe, +%4 ticaret)', descEN: 'Boosts local commerce (+65 Budget & +4% Trade)', monthlyRevenue: 65, tradeBonusPct: 4 },
+  // ── 7. EKONOMİ & FİNANS (7) ──────────────────────────────────────────────────
+  { id: 'bank', category: 'finance', sizeClass: 'medium', baseDays: 64, monthlyUpkeep: 20, nameTR: 'Ulusal Banka Şubesi', nameEN: 'National Bank', costTreasury: 4600, maxLevel: 3, descTR: 'Aylık +86 Vergi & Faiz Geliri (Şehirleşmiş merkezler)', descEN: '+86 Monthly Tax/Bank Revenue', prereqDescTR: '220K+ nüfus, Metropol, Başkent veya Çarşı kurulu il', monthlyRevenue: 86 },
+  { id: 'customs_gate', category: 'finance', sizeClass: 'small', baseDays: 25, monthlyUpkeep: 14, nameTR: 'Sınır Gümrük Kapısı', nameEN: 'Border Customs Gate', costTreasury: 3100, maxLevel: 3, descTR: 'Sınır/Liman ticareti vergisi (+68 Gelir/ay, +%8 ticaret)', descEN: '+68 Customs Revenue/mo & +8% Trade', monthlyRevenue: 68, tradeBonusPct: 8 },
+  { id: 'stock_exchange', category: 'finance', sizeClass: 'mega', baseDays: 210, monthlyUpkeep: 46, nameTR: 'Borsa & Finans Merkezi', nameEN: 'Stock Exchange & Financial Hub', costTreasury: 14000, maxLevel: 2, descTR: 'Başkent/Metropol: +215 Gelir/ay, kredi notu & sermaye girişi', descEN: '+215 Revenue/mo, Credit Rating & Capital Flow', prereqDescTR: 'Başkent veya Metropol', monthlyRevenue: 215, tradeBonusPct: 12 },
+  { id: 'free_trade_zone', category: 'finance', sizeClass: 'large', baseDays: 112, monthlyUpkeep: 26, nameTR: 'Serbest Ticaret Bölgesi', nameEN: 'Free Trade Zone', costTreasury: 7200, maxLevel: 3, descTR: 'İhracat +126 Gelir/ay ve +%14 dış ticaret geliri', descEN: '+126 Revenue/mo & +14% Export Throughput', prereqDescTR: 'Kıyı/Liman, Metropol, Başkent veya 600K+ nüfus', monthlyRevenue: 126, tradeBonusPct: 14 },
+  { id: 'market_bazaar', category: 'finance', sizeClass: 'small', baseDays: 18, monthlyUpkeep: 7, nameTR: 'Kapalı Çarşı & Ticaret Hanı', nameEN: 'Regional Market Bazaar', costTreasury: 2100, maxLevel: 3, descTR: 'İç pazar hareketliliği (+42 Gelir/ay, +%4 ticaret)', descEN: 'Boosts local commerce (+42 Revenue/mo & +4% Trade)', monthlyRevenue: 42, tradeBonusPct: 4 },
+  { id: 'trade_chamber', category: 'finance', sizeClass: 'medium', baseDays: 44, monthlyUpkeep: 14, nameTR: 'Ticaret & Sanayi Odası', nameEN: 'Regional Chamber of Commerce', costTreasury: 3600, maxLevel: 3, descTR: 'Kayıtlı ticaret ve KOBİ vergi tabanı (+66 Gelir/ay, +%6 ticaret)', descEN: 'Formalizes regional trade (+66 Revenue/mo & +6% Trade)', prereqDescTR: '200K+ nüfus, Metropol veya Başkent', monthlyRevenue: 66, tradeBonusPct: 6, loyaltyBonus: 1 },
+  { id: 'tourism_resort', category: 'finance', sizeClass: 'medium', baseDays: 48, monthlyUpkeep: 16, nameTR: 'Kültür & Turizm Kompleksi', nameEN: 'Heritage & Tourism Complex', costTreasury: 3800, maxLevel: 3, descTR: 'Döviz & hizmet geliri (+78 Gelir/ay, +3 Sadakat, +%4 ticaret)', descEN: 'FX & hospitality (+78 Revenue/mo, +3 Loyalty)', prereqDescTR: 'Kıyı, Büyük Göl, Dağ, Başkent veya Metropol (300K+)', monthlyRevenue: 78, loyaltyBonus: 3, tradeBonusPct: 4 },
 
-  // ── 8. BİLİM & TEKNOLOJİ (7) ─────────────────────────────────────────────────
-  { id: 'science_center', category: 'science', sizeClass: 'medium', baseDays: 68, monthlyUpkeep: 34, nameTR: 'Bilim ve Teknoloji Merkezi', nameEN: 'Science Center', costTreasury: 4000, maxLevel: 3, descTR: 'Aylık +14 Araştırma Puanı üretir', descEN: '+14 Research Points/mo', researchPerMonth: 14 },
-  { id: 'university', category: 'science', sizeClass: 'medium', baseDays: 72, monthlyUpkeep: 32, nameTR: 'Devlet Üniversitesi', nameEN: 'National University', costTreasury: 3800, maxLevel: 3, descTR: '+12 Araştırma Puanı, +4 Sadakat ve nitelikli kadro', descEN: '+12 Research/mo & +4 Civic Loyalty', researchPerMonth: 12, loyaltyBonus: 4 },
-  { id: 'research_lab', category: 'science', sizeClass: 'large', baseDays: 124, monthlyUpkeep: 46, nameTR: 'İleri Ar-Ge Laboratuvarı', nameEN: 'Advanced R&D Lab', costTreasury: 5600, maxLevel: 3, descTR: 'Aylık +20 Araştırma Puanı & prototip başarı desteği', descEN: '+20 Research Points/mo & Prototype Boost', researchPerMonth: 20 },
-  { id: 'space_center', category: 'science', sizeClass: 'mega', baseDays: 280, monthlyUpkeep: 85, nameTR: 'Uzay & Uydu Fırlatma Merkezi', nameEN: 'Space & Satellite Center', costTreasury: 11000, maxLevel: 2, descTR: 'Mega tesis: +30 Ar-Ge, küresel uydu istihbaratı & prestij', descEN: '+30 Research/mo & Orbital Intel Vision', prereqDescTR: '1957+ Uzay Çağı & Başkent/Kıyı/Çöl', researchPerMonth: 30, intelBonus: 18 },
-  { id: 'supercomputer', category: 'science', sizeClass: 'large', baseDays: 144, monthlyUpkeep: 60, nameTR: 'Süper Bilgisayar Merkezi', nameEN: 'Supercomputing Center', costTreasury: 7200, maxLevel: 2, descTR: 'Aylık +24 Ar-Ge & +12 Siber/İstihbarat kapasitesi', descEN: '+24 Research/mo & +12 Cyber/Intel', prereqDescTR: '1970+ Bilgisayar Çağı', researchPerMonth: 24, intelBonus: 12 },
-  { id: 'tech_academy', category: 'science', sizeClass: 'small', baseDays: 19, monthlyUpkeep: 14, nameTR: 'Meslek & Teknik Yüksekokul', nameEN: 'Technical Academy', costTreasury: 1650, maxLevel: 3, descTR: 'Hızlı eğitim (+6 Ar-Ge/ay, +2 Sadakat)', descEN: 'Fast technical training (+6 Research/mo & +2 Loyalty)', researchPerMonth: 6, loyaltyBonus: 2 },
-  { id: 'weather_observatory', category: 'science', sizeClass: 'small', baseDays: 17, monthlyUpkeep: 12, nameTR: 'Rasathane & Meteoroloji İstasyonu', nameEN: 'Weather Observatory', costTreasury: 1500, maxLevel: 3, descTR: 'Afet/iklim gözlemi (+5 Ar-Ge/ay, +3 İstihbarat)', descEN: 'Climate & recon telemetry (+5 Research/mo & +3 Intel)', researchPerMonth: 5, intelBonus: 3 },
+  // ── 8. BİLİM & TEKNOLOJİ (8) ─────────────────────────────────────────────────
+  { id: 'science_center', category: 'science', sizeClass: 'medium', baseDays: 68, monthlyUpkeep: 30, nameTR: 'Bilim ve Teknoloji Merkezi', nameEN: 'Science Center', costTreasury: 4800, maxLevel: 3, descTR: 'Aylık +14 Araştırma Puanı üretir', descEN: '+14 Research Points/mo', researchPerMonth: 14 },
+  { id: 'university', category: 'science', sizeClass: 'medium', baseDays: 72, monthlyUpkeep: 28, nameTR: 'Devlet Üniversitesi', nameEN: 'National University', costTreasury: 4600, maxLevel: 3, descTR: '+12 Araştırma Puanı, +4 Sadakat ve nitelikli kadro', descEN: '+12 Research/mo & +4 Civic Loyalty', prereqDescTR: '350K+ nüfus, Metropol veya Başkent', researchPerMonth: 12, loyaltyBonus: 4 },
+  { id: 'research_lab', category: 'science', sizeClass: 'large', baseDays: 124, monthlyUpkeep: 42, nameTR: 'İleri Ar-Ge Laboratuvarı', nameEN: 'Advanced R&D Lab', costTreasury: 7600, maxLevel: 3, descTR: 'Aylık +20 Araştırma Puanı & prototip başarı desteği', descEN: '+20 Research Points/mo & Prototype Boost', researchPerMonth: 20 },
+  { id: 'technopark', category: 'science', sizeClass: 'large', baseDays: 104, monthlyUpkeep: 28, nameTR: 'Teknokent & Yazılım Vadisi', nameEN: 'Technopark & Software Hub', costTreasury: 6900, maxLevel: 3, descTR: 'Yüksek teknoloji ihracatı (+96 Gelir/ay, +14 Bilim, +5 İstihbarat)', descEN: 'Tech exports (+96 Revenue/mo, +14 Science, +5 Intel)', prereqDescTR: '1995+ Dönemi; Başkent, Metropol, 750K+ nüfus veya Üniversite', monthlyRevenue: 96, researchPerMonth: 14, intelBonus: 5 },
+  { id: 'space_center', category: 'science', sizeClass: 'mega', baseDays: 280, monthlyUpkeep: 75, nameTR: 'Uzay & Uydu Fırlatma Merkezi', nameEN: 'Space & Satellite Center', costTreasury: 16500, maxLevel: 2, descTR: 'Mega tesis: +30 Ar-Ge, küresel uydu istihbaratı & prestij', descEN: '+30 Research/mo & Orbital Intel Vision', prereqDescTR: '1957+ Uzay Çağı & Başkent/Kıyı/Çöl', researchPerMonth: 30, intelBonus: 18 },
+  { id: 'supercomputer', category: 'science', sizeClass: 'large', baseDays: 144, monthlyUpkeep: 52, nameTR: 'Süper Bilgisayar Merkezi', nameEN: 'Supercomputing Center', costTreasury: 9200, maxLevel: 2, descTR: 'Aylık +24 Ar-Ge & +12 Siber/İstihbarat kapasitesi', descEN: '+24 Research/mo & +12 Cyber/Intel', prereqDescTR: '1970+ Bilgisayar Çağı', researchPerMonth: 24, intelBonus: 12 },
+  { id: 'tech_academy', category: 'science', sizeClass: 'small', baseDays: 19, monthlyUpkeep: 12, nameTR: 'Meslek & Teknik Yüksekokul', nameEN: 'Technical Academy', costTreasury: 2000, maxLevel: 3, descTR: 'Hızlı eğitim (+6 Ar-Ge/ay, +2 Sadakat)', descEN: 'Fast technical training (+6 Research/mo & +2 Loyalty)', researchPerMonth: 6, loyaltyBonus: 2 },
+  { id: 'weather_observatory', category: 'science', sizeClass: 'small', baseDays: 17, monthlyUpkeep: 10, nameTR: 'Rasathane & Meteoroloji İstasyonu', nameEN: 'Weather Observatory', costTreasury: 1850, maxLevel: 3, descTR: 'Afet/iklim gözlemi (+5 Ar-Ge/ay, +3 İstihbarat)', descEN: 'Climate & recon telemetry (+5 Research/mo & +3 Intel)', researchPerMonth: 5, intelBonus: 3 },
 
   // ── 9. İSTİHBARAT & GÜVENLİK (5) ─────────────────────────────────────────────
-  { id: 'dictatorship_hq', category: 'intel_security', sizeClass: 'large', baseDays: 108, monthlyUpkeep: 42, nameTR: 'Rejim Muhafız Karargahı', nameEN: 'Regime Security HQ', costTreasury: 4500, maxLevel: 3, descTR: 'Sadece Otoriter Rejimde: İsyan & darbe baskılama', descEN: 'Authoritarian only: Unrest suppression', prereqDescTR: 'Otoriter yönetim biçimi', loyaltyBonus: 6, unrestSuppression: 6, dictatorOnly: true },
-  { id: 'intel_agency', category: 'intel_security', sizeClass: 'large', baseDays: 122, monthlyUpkeep: 46, nameTR: 'Ulusal İstihbarat Karargahı', nameEN: 'National Intelligence HQ', costTreasury: 5200, maxLevel: 3, descTR: 'Dış istihbarat (+14), Bilgi Sisi açılımı & karşı-casusluk', descEN: '+14 Intel Power & Fog Penetration', prereqDescTR: 'Başkent veya Metropol', intelBonus: 14, unrestSuppression: 2 },
-  { id: 'cyber_command', category: 'intel_security', sizeClass: 'large', baseDays: 134, monthlyUpkeep: 52, nameTR: 'Siber Savunma & Operasyon Merkezi', nameEN: 'Cyber Defense Command', costTreasury: 6000, maxLevel: 3, descTR: '+15 Siber Savunma, teknoloji sızıntı engeli & +10 İstihbarat', descEN: '+15 Cyber Defense & +10 Intel', prereqDescTR: '1990+ Siber Çağ', intelBonus: 10 },
-  { id: 'border_watch', category: 'intel_security', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 18, nameTR: 'Sınır Karakolu & Güvenlik Hattı', nameEN: 'Border Watch & Barrier', costTreasury: 1900, maxLevel: 3, descTR: 'Sınır güvenliği (+10% savunma), kaçakçılık & sızma engeli', descEN: '+10% Defense & Anti-Infiltration', defenseBonusPct: 10, unrestSuppression: 3, intelBonus: 3 },
-  { id: 'rehab_prison', category: 'intel_security', sizeClass: 'medium', baseDays: 56, monthlyUpkeep: 26, nameTR: 'Islah & Yüksek Güvenlik Merkezi', nameEN: 'Correctional & Security Center', costTreasury: 2600, maxLevel: 3, descTR: 'İlde isyan/örgüt baskılama (-5 huzursuzluk/ay)', descEN: 'Suppresses local unrest & armed cells', unrestSuppression: 5 },
+  { id: 'dictatorship_hq', category: 'intel_security', sizeClass: 'large', baseDays: 108, monthlyUpkeep: 38, nameTR: 'Rejim Muhafız Karargahı', nameEN: 'Regime Security HQ', costTreasury: 6400, maxLevel: 3, descTR: 'Sadece Otoriter Rejimde: İsyan & darbe baskılama', descEN: 'Authoritarian only: Unrest suppression', prereqDescTR: 'Otoriter yönetim biçimi', loyaltyBonus: 6, unrestSuppression: 6, dictatorOnly: true },
+  { id: 'intel_agency', category: 'intel_security', sizeClass: 'large', baseDays: 122, monthlyUpkeep: 42, nameTR: 'Ulusal İstihbarat Karargahı', nameEN: 'National Intelligence HQ', costTreasury: 7200, maxLevel: 3, descTR: 'Dış istihbarat (+14), Bilgi Sisi açılımı & karşı-casusluk', descEN: '+14 Intel Power & Fog Penetration', prereqDescTR: 'Başkent veya Metropol', intelBonus: 14, unrestSuppression: 2 },
+  { id: 'cyber_command', category: 'intel_security', sizeClass: 'large', baseDays: 134, monthlyUpkeep: 46, nameTR: 'Siber Savunma & Operasyon Merkezi', nameEN: 'Cyber Defense Command', costTreasury: 8000, maxLevel: 3, descTR: '+15 Siber Savunma, teknoloji sızıntı engeli & +10 İstihbarat', descEN: '+15 Cyber Defense & +10 Intel', prereqDescTR: '1990+ Siber Çağ', intelBonus: 10 },
+  { id: 'border_watch', category: 'intel_security', sizeClass: 'small', baseDays: 20, monthlyUpkeep: 15, nameTR: 'Sınır Karakolu & Güvenlik Hattı', nameEN: 'Border Watch & Barrier', costTreasury: 2250, maxLevel: 3, descTR: 'Sınır güvenliği (+%10 savunma), kaçakçılık & sızma engeli', descEN: '+10% Defense & Anti-Infiltration', defenseBonusPct: 10, unrestSuppression: 3, intelBonus: 3 },
+  { id: 'rehab_prison', category: 'intel_security', sizeClass: 'medium', baseDays: 56, monthlyUpkeep: 22, nameTR: 'Islah & Yüksek Güvenlik Merkezi', nameEN: 'Correctional & Security Center', costTreasury: 3400, maxLevel: 3, descTR: 'İlde isyan/örgüt baskılama (-5 huzursuzluk/ay)', descEN: 'Suppresses local unrest & armed cells', unrestSuppression: 5 },
 ];
 
 export function canConstructBuildingInProvince(
   prov: Province,
   bType: BuildingType,
   gov: GovernmentType,
-  scenarioYear = 2026
+  scenarioYear = 2026,
+  lang: 'tr' | 'en' = 'tr'
 ): { ok: boolean; reason?: string } {
   const bDef = BUILDINGS.find((b) => b.id === bType);
-  if (!bDef) return { ok: false, reason: 'Geçersiz bina türü.' };
+  if (!bDef) return { ok: false, reason: lang === 'en' ? 'Invalid building type.' : 'Geçersiz bina türü.' };
 
   const maxLvl = bDef.maxLevel ?? MAX_BUILDING_LEVEL;
   const curLvl = prov.buildings?.[bType] || 0;
   if (curLvl >= maxLvl) {
-    return { ok: false, reason: `Maksimum seviye (${maxLvl}/${maxLvl}) doldu.` };
+    return {
+      ok: false,
+      reason: lang === 'en' ? `Maximum level (${maxLvl}/${maxLvl}) reached.` : `Maksimum seviye (${maxLvl}/${maxLvl}) doldu.`,
+    };
   }
 
   if (bDef.dictatorOnly && !['military_dict', 'absolute_monarchy', 'one_party'].includes(gov)) {
-    return { ok: false, reason: 'Sadece diktatörlük, mutlak monarşi veya tek parti rejiminde kurulabilir.' };
+    return {
+      ok: false,
+      reason:
+        lang === 'en'
+          ? 'Requires military dictatorship, absolute monarchy, or one-party regime.'
+          : 'Sadece diktatörlük, mutlak monarşi veya tek parti rejiminde kurulabilir.',
+    };
   }
 
   const hasWaterPortAccess = hasWaterPortCapability(prov);
+  const hasFreshWater = Boolean(prov.riverNearId || prov.lakeNearId || prov.riverRole || (prov.buildings?.irrigation_canal || 0) > 0);
+  const pop = prov.population || 0;
+  const isMetroOrCap = Boolean(prov.isCapital || prov.terrain === 'urban');
 
   switch (bType) {
+    case 'farm':
+      if (prov.terrain === 'desert' && !hasFreshWater) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Arid desert cannot host modern farms without a river, lake, or irrigation canal.'
+              : 'Susuz çöl arazisinde nehir, göl veya sulama olmadan modern tarım kurulamaz.',
+        };
+      }
+      if (prov.terrain === 'mountain' && pop < 550_000) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Steep mountain terrain lacks arable flatland for large mechanized farms (use Highland Dairy instead).'
+              : 'Yüksek dağlık arazide geniş mekanize tarım alanı yetersiz (Yayla Hayvancılığı kurabilirsiniz).',
+        };
+      }
+      break;
+    case 'irrigation_canal':
+      if (prov.terrain === 'mountain' && pop < 650_000) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Major irrigation canals require plains/valleys, not steep highland terrain.'
+              : 'Sulama kanalı şebekesi için ova/vadi gerekir; sarp dağlık ilde kurulamaz.',
+        };
+      }
+      if (prov.terrain === 'desert' && !prov.riverNearId && !prov.lakeNearId) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Desert irrigation canals require proximity to a river or freshwater lake.'
+              : 'Çöl bölgesinde sulama kanalı için yakın nehir veya tatlı su gölü gerekir.',
+        };
+      }
+      break;
+    case 'agro_processing':
+      if (
+        (prov.terrain === 'desert' && !hasFreshWater) ||
+        (prov.terrain === 'mountain' && (prov.buildings?.farm || 0) <= 0 && pop < 500_000)
+      ) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Requires arable agricultural basin, an existing Farm, or major regional market.'
+              : 'Tarımsal üretim havzası, kurulu Çiftlik veya verimli ova/şehir pazarı gerektirir.',
+        };
+      }
+      break;
+    case 'highland_dairy':
+      if (prov.terrain === 'urban' && !prov.isCapital && pop > 2_500_000) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Dense metropolitan cores lack pastureland for highland dairy farms.'
+              : 'Yoğun metropol merkezinde mera hayvancılığı kurulamaz.',
+        };
+      }
+      if (prov.terrain === 'desert' && !hasFreshWater) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Requires highland pasture, forest, plain, or water source.'
+              : 'Yayla, orman, ova veya su kaynağı gerektirir.',
+        };
+      }
+      break;
+    case 'timber_mill':
+      if (prov.terrain === 'desert' && !hasFreshWater) {
+        return {
+          ok: false,
+          reason:
+            lang === 'en'
+              ? 'Barren desert lacks timber forestry resources.'
+              : 'Çorak çöl bölgesinde kereste ve ormancılık tesisi kurulamaz.',
+        };
+      }
+      break;
     case 'oil_refinery':
-      if (prov.resource !== 'oil') return { ok: false, reason: 'Sadece Petrol kaynağı olan illere kurulabilir.' };
+      if (prov.resource !== 'oil') {
+        return { ok: false, reason: lang === 'en' ? 'Requires an Oil resource province.' : 'Sadece Petrol kaynağı olan illere kurulabilir.' };
+      }
       break;
     case 'gold_mine':
       if (prov.resource !== 'gold' && prov.terrain !== 'mountain') {
-        return { ok: false, reason: 'Sadece Altın rezervi veya Dağlık illerde açılabilir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires Gold reserves or Mountain terrain.' : 'Sadece Altın rezervi veya Dağlık illerde açılabilir.' };
       }
       break;
     case 'silver_mine':
       if (!['silver', 'iron', 'lithium', 'uranium'].includes(prov.resource) && prov.terrain !== 'mountain') {
-        return { ok: false, reason: 'Gümüş/Demir/Nadir maden rezervi veya Dağlık arazi gerektirir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires mineral reserves or Mountain terrain.' : 'Gümüş/Demir/Nadir maden rezervi veya Dağlık arazi gerektirir.' };
       }
       break;
     case 'coal_mine':
       if (!['coal', 'iron'].includes(prov.resource) && prov.terrain !== 'mountain') {
-        return { ok: false, reason: 'Kömür/Demir kaynağı veya Dağlık arazi gerektirir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires Coal/Iron reserves or Mountain terrain.' : 'Kömür/Demir kaynağı veya Dağlık arazi gerektirir.' };
       }
       break;
     case 'iron_mine':
       if (!['iron', 'coal', 'industry'].includes(prov.resource) && prov.terrain !== 'mountain') {
-        return { ok: false, reason: 'Demir/Kömür/Sanayi kaynağı veya Dağlık arazi gerektirir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires Iron/Coal/Industry or Mountain terrain.' : 'Demir/Kömür/Sanayi kaynağı veya Dağlık arazi gerektirir.' };
       }
       break;
     case 'lithium_mine':
       if (!['lithium', 'uranium', 'silver'].includes(prov.resource) && prov.terrain !== 'desert' && prov.terrain !== 'mountain') {
-        return { ok: false, reason: 'Lityum/Nadir maden kaynağı veya Çöl/Dağlık arazi gerektirir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires Lithium/Rare minerals or Desert/Mountain.' : 'Lityum/Nadir maden kaynağı veya Çöl/Dağlık arazi gerektirir.' };
+      }
+      break;
+    case 'renewable_plant':
+      if (scenarioYear < 1975) {
+        return { ok: false, reason: lang === 'en' ? 'Modern wind/geothermal plants require 1975+.' : 'Jeotermal & Rüzgar santrali 1975 öncesi dönemde kurulamaz.' };
       }
       break;
     case 'nuclear_plant':
-      if (!['uranium', 'industry'].includes(prov.resource) && !prov.isCapital && prov.terrain !== 'urban') {
-        return { ok: false, reason: 'Uranyum, Sanayi, Metropol veya Başkent gerektirir.' };
+      if (!['uranium', 'industry'].includes(prov.resource) && !isMetroOrCap && pop < 1_000_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Uranium, Industry, Metro (1M+), or Capital.' : 'Uranyum, Sanayi, Metropol (1M+) veya Başkent gerektirir.' };
       }
       if (scenarioYear < 1954) {
-        return { ok: false, reason: 'Nükleer enerji santralleri 1954 öncesi dönemde açılamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Nuclear power cannot be built before 1954.' : 'Nükleer enerji santralleri 1954 öncesi dönemde açılamaz.' };
       }
       break;
     case 'chip_fab':
-      if (!['industry', 'lithium', 'uranium'].includes(prov.resource) && !prov.isCapital) {
-        return { ok: false, reason: 'Sanayi, Lityum/Uranyum ili veya Başkent gerektirir.' };
+      if (!['industry', 'lithium', 'uranium'].includes(prov.resource) && !isMetroOrCap) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Industry, Lithium/Uranium, Metro, or Capital.' : 'Sanayi, Lityum/Uranyum ili, Metropol veya Başkent gerektirir.' };
       }
       if (scenarioYear < 1965) {
-        return { ok: false, reason: 'Yarı iletken tesisleri 1965 öncesi dönemde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Semiconductor fabs cannot be built before 1965.' : 'Yarı iletken tesisleri 1965 öncesi dönemde kurulamaz.' };
       }
       break;
     case 'steel_mill':
-      if (!['iron', 'coal', 'industry'].includes(prov.resource) && !prov.isCapital) {
-        return { ok: false, reason: 'Demir, Kömür, Sanayi ili veya Başkent gerektirir.' };
+      if (!['iron', 'coal', 'industry'].includes(prov.resource) && !isMetroOrCap && pop < 650_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Iron, Coal, Industry, Metro (650K+), or Capital.' : 'Demir, Kömür, Sanayi ili, Büyük Şehir veya Başkent gerektirir.' };
       }
       break;
     case 'machinery_plant':
+      if (!['iron', 'industry'].includes(prov.resource) && !isMetroOrCap && pop < 600_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Industry, Iron, Metro (600K+), or Capital.' : 'Sanayi, Demir, Metropol veya Başkent gerektirir.' };
+      }
+      break;
     case 'tank_plant':
-      if (!['iron', 'industry'].includes(prov.resource) && prov.terrain !== 'urban' && !prov.isCapital) {
-        return { ok: false, reason: 'Sanayi, Demir, Metropol veya Başkent gerektirir.' };
+      if (scenarioYear < 1916) {
+        return { ok: false, reason: lang === 'en' ? 'Armor plants unlock starting 1916.' : 'Zırhlı araç fabrikası 1916 öncesinde kurulamaz.' };
+      }
+      if (!['iron', 'industry'].includes(prov.resource) && !isMetroOrCap && pop < 600_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Industry, Iron, Metro, or Capital.' : 'Sanayi, Demir, Metropol veya Başkent gerektirir.' };
+      }
+      break;
+    case 'textile_factory':
+    case 'trade_chamber':
+      if (!isMetroOrCap && !hasWaterPortAccess && pop < 200_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires 200K+ population, Port, Metro, or Capital.' : 'En az 200K nüfus, Liman, Metropol veya Başkent gerektirir.' };
+      }
+      break;
+    case 'chemical_plant':
+    case 'arms_factory':
+      if (!['industry', 'oil', 'iron', 'coal'].includes(prov.resource) && !isMetroOrCap && pop < 300_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires 300K+ population, resource cluster, or Capital.' : 'En az 300K nüfus, Sanayi/Maden kaynağı veya Başkent gerektirir.' };
       }
       break;
     case 'port':
     case 'trade_port':
     case 'fishery':
       if (!hasWaterPortAccess) {
-        return { ok: false, reason: 'Sadece Kıyı, Boğaz veya Büyük Göl kıyısındaki illere inşa edilebilir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires ocean coast, strait, or major lake shore.' : 'Sadece Kıyı, Boğaz veya Büyük Göl kıyısındaki illere inşa edilebilir.' };
       }
       break;
     case 'dam':
       if (prov.terrain === 'coastal' && !prov.riverRole && !prov.riverNearId) {
-        return { ok: false, reason: 'Baraj ve HES sadece iç bölge, dağ veya nehir havzası illerine kurulabilir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires inland, mountain, or river basin.' : 'Baraj ve HES sadece iç bölge, dağ veya nehir havzası illerine kurulabilir.' };
+      }
+      break;
+    case 'airport':
+      if (!isMetroOrCap && !hasWaterPortAccess && pop < 400_000) {
+        return { ok: false, reason: lang === 'en' ? 'Cargo airports require 400K+ pop, Coast, Metro, or Capital.' : 'Kargo havalimanı için 400K+ nüfus, Kıyı, Metropol veya Başkent gerekir.' };
+      }
+      break;
+    case 'free_trade_zone':
+      if (!hasWaterPortAccess && !isMetroOrCap && pop < 600_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Port/Coast, Metro (600K+), or Capital.' : 'Liman/Kıyı, Metropol (600K+) veya Başkent gerektirir.' };
+      }
+      break;
+    case 'tourism_resort':
+      if (!hasWaterPortAccess && prov.terrain !== 'mountain' && !isMetroOrCap && pop < 300_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Coast, Lake, Mountain resort, Metro, or 300K+ city.' : 'Kıyı, Göl, Dağlık turizm alanı, Metropol veya 300K+ şehir gerektirir.' };
+      }
+      break;
+    case 'hospital':
+    case 'housing_complex':
+      if (!isMetroOrCap && pop < 180_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires 180K+ population, Metro, or Capital (use Rural Clinic in small towns).' : 'En az 180K nüfus, Metropol veya Başkent gerekir (küçük illerde Semt Polikliniği kurun).' };
+      }
+      break;
+    case 'bank':
+      if (!isMetroOrCap && pop < 220_000 && (prov.buildings?.market_bazaar || 0) <= 0) {
+        return { ok: false, reason: lang === 'en' ? 'Requires 220K+ pop, Capital, Metro, or an existing Market Bazaar.' : 'En az 220K nüfus, Başkent/Metropol veya kurulu Kapalı Çarşı gerektirir.' };
+      }
+      break;
+    case 'university':
+      if (!isMetroOrCap && pop < 350_000) {
+        return { ok: false, reason: lang === 'en' ? 'Requires 350K+ pop, Metro, or Capital (use Technical Academy for smaller hubs).' : 'Devlet Üniversitesi için 350K+ nüfus, Metropol veya Başkent gerekir.' };
+      }
+      break;
+    case 'technopark':
+      if (scenarioYear < 1995) {
+        return { ok: false, reason: lang === 'en' ? 'Technoparks unlock starting 1995.' : 'Teknokent & Yazılım Vadisi 1995 öncesinde kurulamaz.' };
+      }
+      if (!isMetroOrCap && pop < 750_000 && (prov.buildings?.university || 0) <= 0) {
+        return { ok: false, reason: lang === 'en' ? 'Requires Capital, Metro, 750K+ pop, or an existing University.' : 'Başkent, Metropol, 750K+ nüfus veya kurulu Üniversite gerektirir.' };
+      }
+      break;
+    case 'telecom_tower':
+      if (scenarioYear < 1985) {
+        return { ok: false, reason: lang === 'en' ? 'Modern telecom & fiber unlocks starting 1985.' : 'Telekom & Fiber altyapısı 1985 öncesi dönemde kurulamaz.' };
       }
       break;
     case 'stock_exchange':
     case 'intel_agency':
       if (!prov.isCapital && prov.terrain !== 'urban') {
-        return { ok: false, reason: 'Sadece Başkent veya Metropol illerinde kurulabilir.' };
+        return { ok: false, reason: lang === 'en' ? 'Requires Capital or Metropolitan province.' : 'Sadece Başkent veya Metropol illerinde kurulabilir.' };
       }
       break;
     case 'radar_station':
       if (scenarioYear < 1935) {
-        return { ok: false, reason: 'Erken uyarı radarları 1935 öncesi dönemde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Early warning radar unlocks in 1935.' : 'Erken uyarı radarları 1935 öncesi dönemde kurulamaz.' };
       }
       break;
     case 'missile_battery':
       if (scenarioYear < 1945) {
-        return { ok: false, reason: 'Füze savunma bataryaları 1945 öncesi dönemde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Missile defense batteries unlock in 1945.' : 'Füze savunma bataryaları 1945 öncesi dönemde kurulamaz.' };
       }
       break;
     case 'space_center':
       if (scenarioYear < 1957) {
-        return { ok: false, reason: 'Uzay merkezi 1957 Uzay Çağı öncesinde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Space launch centers unlock in 1957.' : 'Uzay merkezi 1957 Uzay Çağı öncesinde kurulamaz.' };
+      }
+      if (!prov.isCapital && !hasWaterPortAccess && prov.terrain !== 'desert') {
+        return { ok: false, reason: lang === 'en' ? 'Space centers require Coastal launch range, Desert, or Capital.' : 'Uzay merkezi için Kıyı fırlatma koridoru, Çöl veya Başkent gerekir.' };
       }
       break;
     case 'supercomputer':
       if (scenarioYear < 1970) {
-        return { ok: false, reason: 'Süper bilgisayar merkezleri 1970 öncesinde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Supercomputers unlock in 1970.' : 'Süper bilgisayar merkezleri 1970 öncesinde kurulamaz.' };
       }
       break;
     case 'cyber_command':
       if (scenarioYear < 1990) {
-        return { ok: false, reason: 'Siber savunma merkezi 1990 dijital çağı öncesinde kurulamaz.' };
+        return { ok: false, reason: lang === 'en' ? 'Cyber defense commands unlock in 1990.' : 'Siber savunma merkezi 1990 dijital çağı öncesinde kurulamaz.' };
       }
       break;
     default:
@@ -845,7 +1023,7 @@ export function canConstructBuildingInProvince(
 }
 
 export function getBuildingUpgradeCost(bDef: BuildingDef, currentLevel: number, inflation: number): number {
-  const tierMult = currentLevel === 0 ? 1.0 : currentLevel === 1 ? 1.75 : 2.6;
+  const tierMult = currentLevel === 0 ? 1.0 : currentLevel === 1 ? 1.75 : 2.65;
   const inflMult = inflation > 40 ? 1 + (inflation - 40) * 0.005 : 1;
   return Math.round(bDef.costTreasury * tierMult * inflMult);
 }

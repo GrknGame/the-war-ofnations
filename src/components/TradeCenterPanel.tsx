@@ -52,6 +52,7 @@ import {
 } from '../engine/internationalTrade';
 import { getCanalAvailable, WORLD_CANALS } from '../data/worldWaterAndDams';
 import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
+import { triggerContextualLeaderDialogue } from '../engine/leaderDialogues';
 
 type TradeTabId =
   | 'market'
@@ -611,8 +612,8 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                           type="button"
                           disabled={blocked}
                           onClick={() =>
-                            runAction((d) =>
-                              createAdvancedTradeContract(d, {
+                            runAction((d) => {
+                              const res = createAdvancedTradeContract(d, {
                                 actorId: playerC.id,
                                 targetId: partnerId,
                                 direction: ctDir,
@@ -625,8 +626,12 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                                 isSecret: ctSecret,
                                 transitCountryId: ctTransitId || null,
                                 participantIds: ctMultilateral ? [playerC.id, partnerId, ctExtraPartnerId] : undefined,
-                              }).msg
-                            )
+                              });
+                              if (res.ok) {
+                                triggerContextualLeaderDialogue(d, 'trade_summit', partnerId, { actionId: ctCommodity });
+                              }
+                              return res.msg;
+                            })
                           }
                           className="px-4 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-semibold whitespace-nowrap shrink-0"
                         >

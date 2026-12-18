@@ -12,6 +12,7 @@ import {
   getDiplomacyActions,
   getDiplomaticState,
 } from '../engine/diplomacy';
+import { triggerContextualLeaderDialogue } from '../engine/leaderDialogues';
 import { getCountryNameIntl, t } from '../i18n/translations';
 import { ActionButton, StatusBadge, StatusTone } from './ui/DesignPrimitives';
 
@@ -177,7 +178,18 @@ export const DiplomacyActionsBar: React.FC<DiplomacyActionsBarProps> = ({
       setPendingConfirm(act);
       return;
     }
-    mutate((d) => executeDiplomacyAction(d, playerC.id, targetC.id, act.id).msg);
+    mutate((d) => {
+      const res = executeDiplomacyAction(d, playerC.id, targetC.id, act.id);
+      if (res.ok) {
+        triggerContextualLeaderDialogue(
+          d,
+          act.id === 'impose_sanction' || act.id === 'build_cb' ? 'war_crisis' : 'diplomatic_action',
+          targetC.id,
+          { actionId: act.id, lang }
+        );
+      }
+      return res.msg;
+    });
   };
 
   return (
@@ -303,11 +315,22 @@ export const DiplomacyActionsBar: React.FC<DiplomacyActionsBarProps> = ({
                         useMutual &&
                         (act.id === 'break_nap' || act.id === 'break_alliance')
                       ) {
-                        return breakTreaty(d, playerC.id, targetC.id, act.id, { mutual: true }).msg;
+                        const br = breakTreaty(d, playerC.id, targetC.id, act.id, { mutual: true });
+                        if (br.ok) {
+                          triggerContextualLeaderDialogue(d, 'diplomatic_action', targetC.id, { actionId: act.id, lang });
+                        }
+                        return br.msg;
                       }
                       const res = executeDiplomacyAction(d, playerC.id, targetC.id, act.id);
                       if (res.openPeaceModal && activeWar && onOpenPeace) {
                         onOpenPeace(activeWar.id);
+                      } else if (res.ok) {
+                        triggerContextualLeaderDialogue(
+                          d,
+                          act.id === 'impose_sanction' || act.id === 'build_cb' ? 'war_crisis' : 'diplomatic_action',
+                          targetC.id,
+                          { actionId: act.id, lang }
+                        );
                       }
                       return res.msg;
                     });

@@ -2,11 +2,13 @@ import {
   Country,
   CountryResearchSystem,
   GameState,
+  Language,
   NewsItem,
   ResearchBudgetAllocation,
   ResearchInstitutionType,
   ScientistCharacter,
   ScientistSpecialty,
+  StatBlock,
   TechDevelopmentState,
 } from '../types/game';
 import {
@@ -895,3 +897,80 @@ export function advanceResearchMonthly(state: GameState, country: Country, news:
     }
   }
 }
+
+export function getLeaderSkillTrainingCost(currentVal: number): { moneyCost: number; apCost: number; gain: number } {
+  const safeVal = Math.max(0, Math.min(100, Math.round(currentVal || 25)));
+  return {
+    moneyCost: Math.round(900 + safeVal * 28),
+    apCost: Math.round(12 + safeVal * 0.35),
+    gain: Math.min(3, Math.max(0, 100 - safeVal)),
+  };
+}
+
+export function trainLeaderSkill(
+  state: GameState,
+  countryId: string,
+  statKey: keyof StatBlock,
+  lang: Language = 'tr'
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const leader = c ? state.characters[c.leaderId] : null;
+  if (!c || !leader) {
+    return { ok: false, msg: lang === 'en' ? 'Leader not found.' : 'Lider bulunamadı.' };
+  }
+  const curVal = leader.stats[statKey] ?? 25;
+  if (curVal >= 100) {
+    return { ok: false, msg: lang === 'en' ? 'This skill is already at 100/100.' : 'Bu yetenek zaten 100/100 seviyesinde.' };
+  }
+
+  const { moneyCost, apCost, gain } = getLeaderSkillTrainingCost(curVal);
+  if (c.economy.treasury < moneyCost) {
+    return {
+      ok: false,
+      msg:
+        lang === 'en'
+          ? `Insufficient treasury (${moneyCost.toLocaleString('en-US')} required).`
+          : `Yetersiz bütçe (${moneyCost.toLocaleString('tr-TR')} ${c.currencyCode} gerekli).`,
+    };
+  }
+  if ((c.researchPoints || 0) < apCost) {
+    return {
+      ok: false,
+      msg:
+        lang === 'en'
+          ? `Insufficient Research Points (${apCost} AP required, current: ${Math.round(c.researchPoints || 0)}).`
+          : `Yetersiz Bilim Puanı (${apCost} AP gerekli, mevcut: ${Math.round(c.researchPoints || 0)}).`,
+    };
+  }
+
+  c.economy.treasury -= moneyCost;
+  c.researchPoints = Math.max(0, Math.round((c.researchPoints || 0) - apCost));
+  leader.stats[statKey] = Math.min(100, curVal + gain);
+
+  const statNamesTR: Record<keyof StatBlock, string> = {
+    management: 'Yönetim',
+    admin: 'İdari Disiplin',
+    military: 'Askerî Strateji',
+    finance: 'Maliye & Ekonomi',
+    diplomacy: 'Diplomasi',
+    intrigue: 'İstihbarat & Entrika',
+  };
+  const statNamesEN: Record<keyof StatBlock, string> = {
+    management: 'Management',
+    admin: 'Administration',
+    military: 'Military Strategy',
+    finance: 'Finance & Economy',
+    diplomacy: 'Diplomacy',
+    intrigue: 'Intelligence & Intrigue',
+  };
+  const label = lang === 'en' ? statNamesEN[statKey] : statNamesTR[statKey];
+
+  return {
+    ok: true,
+    msg:
+      lang === 'en'
+        ? `${leader.name} completed executive training: ${label} +${gain} (${leader.stats[statKey]}/100).`
+        : `${leader.name} uzmanlık eğitimini tamamladı: ${label} +${gain} (${leader.stats[statKey]}/100).`,
+  };
+}
+

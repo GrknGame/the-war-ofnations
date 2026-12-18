@@ -109,10 +109,11 @@ export const MainMenu: React.FC<Props> = ({
       {/* Top Bar */}
       <header className="relative z-10 flex items-center justify-between px-8 py-5 border-b border-slate-800/80 bg-slate-950/60 backdrop-blur">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded bg-[#091322] border border-amber-500/50 overflow-hidden shadow-sm shrink-0">
+          <div className="w-11 h-11 rounded-lg bg-[#091322] border border-amber-500/50 overflow-hidden shadow-sm shrink-0 flex items-center justify-center">
             <img
-              src="/assets/aistudio/Logo_865b8c78.jpg"
+              src="/assets/war_of_nations_emblem_1797586333459.jpg"
               alt={t.appTitle}
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
