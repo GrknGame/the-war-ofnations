@@ -521,6 +521,21 @@ export function initializeGovernanceForCountry(state: GameState, country: Countr
   if (!country.ministers) {
     country.ministers = initializeCabinetMinisters(state, country);
   }
+  // Immediately sync cabinet skill slots from initialized ministers so Month 0 and Month 1 budgets match cleanly
+  country.cabinet.economistId = country.ministers.economy.charId;
+  country.cabinet.economistSkill =
+    country.ministers.economy.discreditedUntilDay > state.day
+      ? Math.max(12, country.ministers.economy.skill - 15)
+      : country.ministers.economy.skill;
+  country.cabinet.marshalId = country.ministers.defense.charId;
+  country.cabinet.marshalSkill =
+    country.ministers.defense.discreditedUntilDay > state.day
+      ? Math.max(12, country.ministers.defense.skill - 15)
+      : country.ministers.defense.skill;
+  country.cabinet.securityChiefSkill =
+    country.ministers.intel.discreditedUntilDay > state.day
+      ? Math.max(15, country.ministers.intel.skill - 15)
+      : country.ministers.intel.skill;
   if (!country.stateSecrets) {
     country.stateSecrets = initializeStateSecrets(state, country);
   }

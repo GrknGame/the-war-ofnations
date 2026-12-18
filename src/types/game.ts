@@ -373,6 +373,8 @@ export interface Character {
   relations?: Record<string, number>;
   memories: Record<string, CharacterMemory[]>;
   dna: PortraitDNA;
+  customPortraitUrl?: string;
+  portraitPreset?: string;
   civilizationId?: string;
   religionId?: string;
   isHistoricalAncestor?: boolean;
@@ -887,6 +889,7 @@ export interface CountryEconomy {
   fxHistory?: number[];
   stockDividendMonthly?: number;
   industrialChainRevMonthly?: number;
+  industrialChainRevBaseline?: number;
 }
 
 export interface TradeContract {
@@ -1311,6 +1314,12 @@ export interface ArmyUnit {
   outOfFuel?: boolean; // immobilized / grounded when fuel reaches 0
   homePortProvinceId?: number;
   mapOffset?: { dx: number; dy: number };
+  seaX?: number;
+  seaY?: number;
+  targetSeaX?: number | null;
+  targetSeaY?: number | null;
+  seaWaypoints?: Array<{ x: number; y: number }>;
+  isAtOpenSea?: boolean;
   moveDaysRemaining?: number;
   aiControlled?: boolean;
   aiAutoMode?: 'balanced' | 'aggressive' | 'defensive';
@@ -1862,6 +1871,25 @@ export interface GameState {
   activeDisasters?: NaturalDisaster[];
   aidShipments?: AidShipment[];
   humanitarianPoints?: Record<string, number>;
+  humanitarianAgencies?: Array<{
+    id: 'red_crescent' | 'ifrc' | 'un_ocha' | 'who' | 'unicef' | 'wfp' | 'msf' | 'afad';
+    budgetUsd: number;
+    autoMode: 'approval' | 'auto';
+    totalDispatchedUsd: number;
+    operationsCount: number;
+  }>;
+  pendingAidApprovals?: Array<{
+    id: string;
+    agencyId: 'red_crescent' | 'ifrc' | 'un_ocha' | 'who' | 'unicef' | 'wfp' | 'msf' | 'afad';
+    disasterId: string;
+    disasterName: string;
+    provinceName: string;
+    targetCountryId: string;
+    kind: DisasterAidKind;
+    amount: number;
+    costUsd: number;
+    createdDay: number;
+  }>;
   migrationWaves?: MigrationWave[];
   constructionQueue?: ConstructionProject[];
   globalGoldPriceUsd?: number;

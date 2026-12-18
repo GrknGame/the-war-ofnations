@@ -11,7 +11,7 @@ import {
 } from './types/game';
 import { GameSetupOptions, WorldMapRaw, createInitialGameState, loadWorldMapData } from './engine/state';
 import { advanceGameDay } from './engine/simulation';
-import { airStrikeProvince, applyOccupationPolicy, applyPeaceTreaty, orderArmyMove } from './engine/military';
+import { airStrikeProvince, applyOccupationPolicy, applyPeaceTreaty, orderArmyMove, orderNavalMoveToCoord } from './engine/military';
 import { declareWar, resolveForeignCoupRegime, respondUltimatum } from './engine/diplomacy';
 import { triggerContextualLeaderDialogue } from './engine/leaderDialogues';
 import { resolveExileChoice, resolveRegencyChoice } from './engine/politics';
@@ -744,8 +744,35 @@ export default function App() {
                 mpClient.sendAction({ type: 'MOVE_ARMY', payload: { armyId, targetProvinceId } });
                 return;
               }
-              const next = structuredClone(latest);
+              const targetArmy = latest.armies[armyId];
+              if (!targetArmy) return;
+              const next: GameState = {
+                ...latest,
+                armies: { ...latest.armies, [armyId]: { ...targetArmy, routeQueue: [...(targetArmy.routeQueue || [])], seaWaypoints: targetArmy.seaWaypoints ? [...targetArmy.seaWaypoints] : [] } },
+                battles: { ...latest.battles },
+                pendingModals: { ...latest.pendingModals },
+              };
               const res = orderArmyMove(next, next.playerCountryId, armyId, targetProvinceId);
+              if (res.ok) {
+                stateRef.current = next;
+                handleUpdateState(next);
+              }
+              setHudToast({ msg: res.msg, seq: Date.now() });
+              setArmyMoveTargetMode(false);
+            });
+          }}
+          onMoveNavalToCoord={(armyId, wx, wy) => {
+            measureClick('Filo Sevk', 'onMoveNavalToCoord', () => {
+              const latest = stateRef.current;
+              if (!latest) return;
+              const targetArmy = latest.armies[armyId];
+              if (!targetArmy) return;
+              const next: GameState = {
+                ...latest,
+                armies: { ...latest.armies, [armyId]: { ...targetArmy, seaWaypoints: targetArmy.seaWaypoints ? [...targetArmy.seaWaypoints] : [] } },
+                battles: { ...latest.battles },
+              };
+              const res = orderNavalMoveToCoord(next, next.playerCountryId, armyId, wx, wy);
               if (res.ok) {
                 stateRef.current = next;
                 handleUpdateState(next);

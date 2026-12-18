@@ -181,6 +181,12 @@ export function advanceGameDay(
     constructionQueue: (prevState.constructionQueue || []).map((q) => ({ ...q })),
     aidShipments: (prevState.aidShipments || []).map((s) => ({ ...s })),
     humanitarianPoints: prevState.humanitarianPoints ? { ...prevState.humanitarianPoints } : {},
+    humanitarianAgencies: prevState.humanitarianAgencies
+      ? prevState.humanitarianAgencies.map((a) => ({ ...a }))
+      : undefined,
+    pendingAidApprovals: prevState.pendingAidApprovals
+      ? prevState.pendingAidApprovals.map((p) => ({ ...p }))
+      : undefined,
     intelFog: prevState.intelFog ? { ...prevState.intelFog } : {},
     delayedEventEffects: (prevState.delayedEventEffects || []).map((d) => ({ ...d })),
     decisionHistory: (prevState.decisionHistory || []).map((dh) => ({ ...dh })),

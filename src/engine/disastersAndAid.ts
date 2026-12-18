@@ -439,6 +439,377 @@ export function processAidShipmentsDaily(state: GameState): NewsItem[] {
     }
   }
 
+  // Process funded humanitarian agencies (request approval or auto-dispatch from agency budget)
+  news.push(...processAidAgenciesDaily(state));
+
+  return news;
+}
+
+export type HumanitarianAgencyId =
+  | 'red_crescent'
+  | 'ifrc'
+  | 'un_ocha'
+  | 'who'
+  | 'unicef'
+  | 'wfp'
+  | 'msf'
+  | 'afad';
+
+export interface HumanitarianAgencyDef {
+  id: HumanitarianAgencyId;
+  shortName: string;
+  nameTR: string;
+  nameEN: string;
+  legacyNameTR?: string;
+  legacyNameEN?: string;
+  focusTR: string;
+  focusEN: string;
+  primaryKind: DisasterAidKind;
+  defaultAmount: number;
+  unitCostUsd: number;
+  domesticOnly?: boolean;
+}
+
+export const HUMANITARIAN_AGENCY_DEFS: HumanitarianAgencyDef[] = [
+  {
+    id: 'red_crescent',
+    shortName: 'Kızılay',
+    nameTR: 'Türk Kızılayı',
+    nameEN: 'Turkish Red Crescent',
+    legacyNameTR: 'Hilâl-i Ahmer Cemiyeti',
+    legacyNameEN: 'Ottoman Red Crescent Society',
+    focusTR: 'Barınma, gıda ve kan/tıbbi ilk yardım',
+    focusEN: 'Shelter, food & emergency medical relief',
+    primaryKind: 'shelter',
+    defaultAmount: 18,
+    unitCostUsd: 11,
+  },
+  {
+    id: 'afad',
+    shortName: 'AFAD',
+    nameTR: 'AFAD (Afet & Acil Durum)',
+    nameEN: 'AFAD (National Disaster Authority)',
+    legacyNameTR: 'Umur-ı Sıhhiye ve Muavenet',
+    legacyNameEN: 'National Relief Directorate',
+    focusTR: 'Yurt içi arama-kurtarma, çadır ve acil lojistik',
+    focusEN: 'Domestic search & rescue, shelter & logistics',
+    primaryKind: 'sar',
+    defaultAmount: 6,
+    unitCostUsd: 48,
+    domesticOnly: true,
+  },
+  {
+    id: 'ifrc',
+    shortName: 'IFRC',
+    nameTR: 'Uluslararası Kızılhaç & Kızılay (IFRC)',
+    nameEN: 'Intl. Red Cross & Red Crescent (IFRC)',
+    focusTR: 'Sınır ötesi tarafsız acil insani müdahale',
+    focusEN: 'Cross-border neutral emergency humanitarian response',
+    primaryKind: 'medical',
+    defaultAmount: 16,
+    unitCostUsd: 14,
+  },
+  {
+    id: 'un_ocha',
+    shortName: 'UN OCHA',
+    nameTR: 'BM İnsani Yardım Ofisi (UN OCHA)',
+    nameEN: 'UN Office for Humanitarian Affairs (OCHA)',
+    legacyNameTR: 'Milletler Cemiyeti Yardım Bürosu',
+    legacyNameEN: 'League of Nations Relief Bureau',
+    focusTR: 'Büyük afetlerde nakit fonu ve uluslararası koordinasyon',
+    focusEN: 'Emergency cash grants & international coordination',
+    primaryKind: 'financial',
+    defaultAmount: 320,
+    unitCostUsd: 1,
+  },
+  {
+    id: 'who',
+    shortName: 'WHO',
+    nameTR: 'Dünya Sağlık Örgütü (WHO)',
+    nameEN: 'World Health Organization (WHO)',
+    legacyNameTR: 'Uluslararası Sıhhiye Komisyonu',
+    legacyNameEN: 'Intl. Office of Public Hygiene',
+    focusTR: 'Tıbbi ekipman, ilaç ve salgın önleme',
+    focusEN: 'Medical supplies, vaccines & epidemic control',
+    primaryKind: 'medical',
+    defaultAmount: 18,
+    unitCostUsd: 13,
+  },
+  {
+    id: 'wfp',
+    shortName: 'WFP',
+    nameTR: 'Dünya Gıda Programı (WFP)',
+    nameEN: 'World Food Programme (WFP)',
+    legacyNameTR: 'Uluslararası İaşe Yardım Fonu',
+    legacyNameEN: 'Intl. Food Relief Fund',
+    focusTR: 'Kıtlık ve afet bölgelerine toplu gıda hava köprüsü',
+    focusEN: 'Bulk food airlift to famine & disaster zones',
+    primaryKind: 'food',
+    defaultAmount: 28,
+    unitCostUsd: 5,
+  },
+  {
+    id: 'unicef',
+    shortName: 'UNICEF',
+    nameTR: 'UNICEF',
+    nameEN: 'UNICEF',
+    legacyNameTR: 'Uluslararası Çocuk Yardım Cemiyeti',
+    legacyNameEN: 'Save the Children Relief Fund',
+    focusTR: 'Temiz su, çocuk beslenmesi ve güvenli barınma',
+    focusEN: 'Clean water, child nutrition & safe shelter',
+    primaryKind: 'food',
+    defaultAmount: 22,
+    unitCostUsd: 6,
+  },
+  {
+    id: 'msf',
+    shortName: 'MSF',
+    nameTR: 'Sınır Tanımayan Doktorlar (MSF)',
+    nameEN: 'Doctors Without Borders (MSF)',
+    legacyNameTR: 'Uluslararası Sahra Sıhhiye Ekibi',
+    legacyNameEN: 'International Field Medical Corps',
+    focusTR: 'Savaş ve ağır afet bölgelerinde sahra hastanesi',
+    focusEN: 'Field hospitals in severe disasters & crisis zones',
+    primaryKind: 'medical',
+    defaultAmount: 15,
+    unitCostUsd: 15,
+  },
+];
+
+export function getAgencyDisplayName(def: HumanitarianAgencyDef, state: GameState, isTr: boolean): string {
+  const year = Number(state.scenarioId || 2026);
+  if (year < 1945) {
+    if (isTr && def.legacyNameTR) return def.legacyNameTR;
+    if (!isTr && def.legacyNameEN) return def.legacyNameEN;
+  }
+  return isTr ? def.nameTR : def.nameEN;
+}
+
+export function ensureHumanitarianAgencies(state: GameState) {
+  if (!state.humanitarianAgencies) state.humanitarianAgencies = [];
+  if (!state.pendingAidApprovals) state.pendingAidApprovals = [];
+  const existing = new Set(state.humanitarianAgencies.map((a) => a.id));
+  for (const def of HUMANITARIAN_AGENCY_DEFS) {
+    if (!existing.has(def.id)) {
+      state.humanitarianAgencies.push({
+        id: def.id,
+        budgetUsd: 0,
+        autoMode: 'approval',
+        totalDispatchedUsd: 0,
+        operationsCount: 0,
+      });
+    }
+  }
+  return state.humanitarianAgencies;
+}
+
+export function fundHumanitarianAgency(
+  state: GameState,
+  countryId: string,
+  agencyId: HumanitarianAgencyId,
+  amountUsd: number
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
+  const cleanAmt = Math.max(50, Math.round(amountUsd));
+  if (c.economy.treasury < cleanAmt) {
+    return {
+      ok: false,
+      msg: `Yetersiz hazine (${formatCurrencyAmount(cleanAmt, c)} gerekli).`,
+    };
+  }
+  const list = ensureHumanitarianAgencies(state);
+  const agency = list.find((a) => a.id === agencyId);
+  const def = HUMANITARIAN_AGENCY_DEFS.find((d) => d.id === agencyId);
+  if (!agency || !def) return { ok: false, msg: 'Kurum bulunamadı.' };
+  c.economy.treasury = Math.max(0, c.economy.treasury - cleanAmt);
+  agency.budgetUsd += cleanAmt;
+  return {
+    ok: true,
+    msg: `${def.shortName} bütçesine ${formatCurrencyAmount(cleanAmt, c)} aktarıldı.`,
+  };
+}
+
+export function setAgencyAutoMode(
+  state: GameState,
+  agencyId: HumanitarianAgencyId,
+  mode: 'approval' | 'auto'
+): { ok: boolean; msg: string } {
+  const list = ensureHumanitarianAgencies(state);
+  const agency = list.find((a) => a.id === agencyId);
+  const def = HUMANITARIAN_AGENCY_DEFS.find((d) => d.id === agencyId);
+  if (!agency || !def) return { ok: false, msg: 'Kurum bulunamadı.' };
+  agency.autoMode = mode;
+  return {
+    ok: true,
+    msg:
+      mode === 'auto'
+        ? `${def.shortName}: Otomatik yardım modu açıldı.`
+        : `${def.shortName}: Onaylı yardım modu açıldı.`,
+  };
+}
+
+function dispatchAgencyShipment(
+  state: GameState,
+  playerId: string,
+  agencyId: HumanitarianAgencyId,
+  disasterId: string,
+  kind: DisasterAidKind,
+  amount: number,
+  costUsd: number
+): { ok: boolean; msg: string } {
+  const list = ensureHumanitarianAgencies(state);
+  const agency = list.find((a) => a.id === agencyId);
+  const def = HUMANITARIAN_AGENCY_DEFS.find((d) => d.id === agencyId);
+  const dis = (state.activeDisasters || []).find((d) => d.id === disasterId);
+  if (!agency || !def || !dis) return { ok: false, msg: 'Kurum veya afet bulunamadı.' };
+  if (agency.budgetUsd < costUsd) {
+    return { ok: false, msg: `${def.shortName} bütçesi yetersiz.` };
+  }
+
+  agency.budgetUsd = Math.max(0, agency.budgetUsd - costUsd);
+  agency.totalDispatchedUsd += costUsd;
+  agency.operationsCount += 1;
+
+  const isDomestic = dis.countryId === playerId;
+  const transitDays = isDomestic ? 1 : 2;
+  const shipment: AidShipment = {
+    id: `AGY_${state.day}_${agencyId}_${Math.floor(Math.random() * 9999)}`,
+    senderCountryId: playerId,
+    targetCountryId: dis.countryId,
+    disasterId: dis.id,
+    kind,
+    amount,
+    costUsd,
+    mode: isDomestic ? 'land' : 'air',
+    startedDay: state.day,
+    arrivalDay: state.day + transitDays,
+    totalDays: transitDays,
+    interceptedPct: 0,
+  };
+  if (!state.aidShipments) state.aidShipments = [];
+  state.aidShipments.push(shipment);
+
+  if (state.news) {
+    state.news.unshift({
+      id: `n_agy_${state.day}_${shipment.id}`,
+      day: state.day,
+      dateStr: formatGameDate(state),
+      category: 'diplomacy',
+      title: `${def.shortName} Yardım Konvoyu Yola Çıktı: ${dis.provinceName}`,
+      body: `${getAgencyDisplayName(def, state, true)}, kendi bütçesinden ${dis.provinceName} afet bölgesine ${amount} ${DISASTER_AID_LABELS[kind].unitTR} ${DISASTER_AID_LABELS[kind].tr} sevk etti (${transitDays} gün).`,
+      countryId: playerId,
+    });
+  }
+
+  return {
+    ok: true,
+    msg: `${def.shortName} → ${dis.provinceName} için ${amount} ${DISASTER_AID_LABELS[kind].unitTR} ${DISASTER_AID_LABELS[kind].tr} gönderdi.`,
+  };
+}
+
+export function approvePendingAid(
+  state: GameState,
+  approvalId: string
+): { ok: boolean; msg: string } {
+  const list = state.pendingAidApprovals || [];
+  const req = list.find((r) => r.id === approvalId);
+  if (!req) return { ok: false, msg: 'Onay talebi bulunamadı.' };
+  state.pendingAidApprovals = list.filter((r) => r.id !== approvalId);
+  return dispatchAgencyShipment(
+    state,
+    state.playerCountryId,
+    req.agencyId,
+    req.disasterId,
+    req.kind,
+    req.amount,
+    req.costUsd
+  );
+}
+
+export function dismissPendingAid(state: GameState, approvalId: string): { ok: boolean; msg: string } {
+  state.pendingAidApprovals = (state.pendingAidApprovals || []).filter((r) => r.id !== approvalId);
+  return { ok: true, msg: 'Kurum yardım talebi reddedildi.' };
+}
+
+export function processAidAgenciesDaily(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  const agencies = state.humanitarianAgencies;
+  const disasters = state.activeDisasters;
+  if (!agencies || agencies.length === 0 || !disasters || disasters.length === 0) return news;
+
+  if (!state.pendingAidApprovals) state.pendingAidApprovals = [];
+  const playerId = state.playerCountryId;
+  const activeDisIds = new Set(disasters.map((d) => d.id));
+  // Drop stale approval requests for resolved disasters
+  state.pendingAidApprovals = state.pendingAidApprovals.filter((r) => activeDisIds.has(r.disasterId));
+
+  for (const agency of agencies) {
+    const def = HUMANITARIAN_AGENCY_DEFS.find((d) => d.id === agency.id);
+    if (!def) continue;
+    const opCost = Math.round(def.defaultAmount * def.unitCostUsd);
+    if (agency.budgetUsd < opCost) continue;
+
+    for (const dis of disasters) {
+      if (dis.severity < 40 && !dis.aidRequested) continue;
+      if (def.domesticOnly && dis.countryId !== playerId) continue;
+
+      // Skip if player is actively at war with target country
+      const rel = state.countries[playerId]?.relations[dis.countryId];
+      if (dis.countryId !== playerId && rel?.atWar && !(rel.truceUntilDay && rel.truceUntilDay > state.day)) {
+        continue;
+      }
+
+      // Skip if this agency already dispatched or asked for this disaster
+      const alreadyPending = state.pendingAidApprovals.some(
+        (r) => r.agencyId === agency.id && r.disasterId === dis.id
+      );
+      if (alreadyPending) continue;
+      const alreadyShipped = (state.aidShipments || []).some(
+        (s) => s.disasterId === dis.id && s.id.includes(`_${agency.id}_`)
+      );
+      if (alreadyShipped) continue;
+
+      if (agency.autoMode === 'auto') {
+        const res = dispatchAgencyShipment(
+          state,
+          playerId,
+          agency.id,
+          dis.id,
+          def.primaryKind,
+          def.defaultAmount,
+          opCost
+        );
+        if (res.ok) {
+          news.push({
+            id: `n_auto_aid_${state.day}_${agency.id}_${dis.id}`,
+            day: state.day,
+            dateStr: formatGameDate(state),
+            category: 'diplomacy',
+            title: `${def.shortName} Otomatik Yardım: ${dis.provinceName}`,
+            body: res.msg,
+            countryId: playerId,
+          });
+        }
+        break; // At most 1 dispatch per agency per day
+      } else {
+        state.pendingAidApprovals.push({
+          id: `PA_${state.day}_${agency.id}_${dis.id}`,
+          agencyId: agency.id,
+          disasterId: dis.id,
+          disasterName: dis.nameTR,
+          provinceName: dis.provinceName,
+          targetCountryId: dis.countryId,
+          kind: def.primaryKind,
+          amount: def.defaultAmount,
+          costUsd: opCost,
+          createdDay: state.day,
+        });
+        break; // Keep approval queue crisp and readable
+      }
+    }
+  }
+
   return news;
 }
 

@@ -203,7 +203,7 @@ export function initializeEconomicChainsAndCompanies(state: GameState): void {
           prevSharePrice: bp,
           profitMonthly: Math.round(bp * 2.4),
           totalShares: 1000,
-          playerShares: country.isPlayer && tpl.defaultOwn === 'state' ? 400 : 0,
+          playerShares: 0,
           foreignSharePct: tpl.defaultOwn === 'private' ? 12 : 0,
           subsidized: false,
           foundedDay: 0,
@@ -356,7 +356,10 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
   }
 
   const cappedChainRev = Math.min(180, Math.round(chainRevenue));
-  country.economy.industrialChainRevMonthly = cappedChainRev;
+  if (country.economy.industrialChainRevBaseline === undefined) {
+    country.economy.industrialChainRevBaseline = cappedChainRev;
+  }
+  country.economy.industrialChainRevMonthly = Math.max(0, cappedChainRev - country.economy.industrialChainRevBaseline);
 
   return {
     chainRevenue: cappedChainRev,
@@ -500,16 +503,18 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
     cmp.profitMonthly = (cmp.permitted === false ? 0 : baseProfit) + branchIncome;
     const taxIncome = Math.min(85, Math.max(0, Math.round(cmp.profitMonthly * ((cmp.taxRatePct ?? 18) / 100) * 0.25)));
 
-    if (cmp.ownership === 'state' && c.economy.treasury !== undefined) {
+    // Only award stock dividends for shares actually owned by the player, newly founded companies, or active foreign branches
+    // (Pre-existing Day 0 state/private corporate bases are already reflected in base tax income.)
+    if (branchIncome > 0) {
+      stockDividendByCountry[c.id] = (stockDividendByCountry[c.id] || 0) + Math.min(110, Math.round(branchIncome * 0.25));
+    }
+    if (cmp.playerShares > 0 && c.isPlayer) {
+      stockDividendByCountry[c.id] =
+        (stockDividendByCountry[c.id] || 0) +
+        Math.min(110, Math.round((cmp.playerShares / cmp.totalShares) * Math.max(0, cmp.profitMonthly) * 0.14));
+    } else if (cmp.foundedDay > 0 && cmp.ownership === 'state' && c.economy.treasury !== undefined) {
       stockDividendByCountry[c.id] =
         (stockDividendByCountry[c.id] || 0) + Math.min(95, Math.round(Math.max(0, cmp.profitMonthly) * 0.08) + taxIncome);
-    } else {
-      stockDividendByCountry[c.id] = (stockDividendByCountry[c.id] || 0) + taxIncome;
-      if (cmp.playerShares > 0 && c.isPlayer) {
-        stockDividendByCountry[c.id] =
-          (stockDividendByCountry[c.id] || 0) +
-          Math.min(110, Math.round((cmp.playerShares / cmp.totalShares) * Math.max(0, cmp.profitMonthly) * 0.12));
-      }
     }
 
     // Bankruptcy or foreign buyout risk

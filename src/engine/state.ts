@@ -149,6 +149,8 @@ export interface GameSetupOptions {
   government: GovernmentType;
   traits: string[];
   dna: PortraitDNA;
+  customLeaderImageUrl?: string;
+  leaderPortraitPreset?: string;
   customAncestry?: CustomAncestryOptions;
   isMultiplayer?: boolean;
   roomCode?: string;
@@ -486,6 +488,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         isPlayerCustomLeader
           ? opts.dna
           : histPreset?.dna || generateRandomDNA('male', chosenGov === 'military_dict' ? 'military' : 'suit'),
+      customPortraitUrl: isPlayerCustomLeader ? opts.customLeaderImageUrl : undefined,
+      portraitPreset: isPlayerCustomLeader ? opts.leaderPortraitPreset : undefined,
     };
     characters[leaderId] = leaderChar;
 

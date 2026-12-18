@@ -180,13 +180,8 @@ export const DiplomacyActionsBar: React.FC<DiplomacyActionsBarProps> = ({
     }
     mutate((d) => {
       const res = executeDiplomacyAction(d, playerC.id, targetC.id, act.id);
-      if (res.ok) {
-        triggerContextualLeaderDialogue(
-          d,
-          act.id === 'impose_sanction' || act.id === 'build_cb' ? 'war_crisis' : 'diplomatic_action',
-          targetC.id,
-          { actionId: act.id, lang }
-        );
+      if (res.ok && (act.id === 'impose_sanction' || act.id === 'build_cb')) {
+        triggerContextualLeaderDialogue(d, 'war_crisis', targetC.id, { actionId: act.id, lang });
       }
       return res.msg;
     });
@@ -316,21 +311,13 @@ export const DiplomacyActionsBar: React.FC<DiplomacyActionsBarProps> = ({
                         (act.id === 'break_nap' || act.id === 'break_alliance')
                       ) {
                         const br = breakTreaty(d, playerC.id, targetC.id, act.id, { mutual: true });
-                        if (br.ok) {
-                          triggerContextualLeaderDialogue(d, 'diplomatic_action', targetC.id, { actionId: act.id, lang });
-                        }
                         return br.msg;
                       }
                       const res = executeDiplomacyAction(d, playerC.id, targetC.id, act.id);
                       if (res.openPeaceModal && activeWar && onOpenPeace) {
                         onOpenPeace(activeWar.id);
-                      } else if (res.ok) {
-                        triggerContextualLeaderDialogue(
-                          d,
-                          act.id === 'impose_sanction' || act.id === 'build_cb' ? 'war_crisis' : 'diplomatic_action',
-                          targetC.id,
-                          { actionId: act.id, lang }
-                        );
+                      } else if (res.ok && (act.id === 'impose_sanction' || act.id === 'build_cb')) {
+                        triggerContextualLeaderDialogue(d, 'war_crisis', targetC.id, { actionId: act.id, lang });
                       }
                       return res.msg;
                     });

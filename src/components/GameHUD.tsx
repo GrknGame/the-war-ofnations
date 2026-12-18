@@ -168,6 +168,7 @@ import {
   isAirTransportUnit,
   isCoastalWatersProvince,
   isCountryAtWarWithProvince,
+  isNavalUnit,
   mergeArmiesInProvince,
   mergeSelectedArmies,
   orderArmyMove,
@@ -228,12 +229,8 @@ import {
 import {
   createWarPlan,
   deleteWarPlan,
-  getUnlockedWeaponSystemsForCountry,
-  produceWeaponStock,
-  respondArmsOffer,
   toggleVeteranPension,
   toggleWarPlanActive,
-  triggerDebugArmsOffer,
 } from '../engine/warfareAdvanced';
 import {
   STRATEGIC_STRAITS,
@@ -593,8 +590,9 @@ const GameHUDInner: React.FC<Props> = ({
   const [relationsCardOpen, setRelationsCardOpen] = useState(true);
   const [expandedRelSections, setExpandedRelSections] = useState<Record<string, boolean>>({});
   const [econSubTab, setEconSubTab] = useState<'budget' | 'chains' | 'logistics' | 'market'>('budget');
+  const [budgetSection, setBudgetSection] = useState<'overview' | 'tax' | 'spending'>('overview');
   const [showTradeCenter, setShowTradeCenter] = useState(false);
-  const [milSubTab, setMilSubTab] = useState<'forces' | 'plans' | 'arms' | 'veterans'>('forces');
+  const [milSubTab, setMilSubTab] = useState<'forces' | 'plans' | 'veterans'>('forces');
   const [intrigueSubTab, setIntrigueSubTab] = useState<'ops' | 'armed_groups'>('ops');
   const [dipSubTab, setDipSubTab] = useState<'bilateral' | 'council' | 'memory'>('bilateral');
   const [dipWaterFilter, setDipWaterFilter] = useState<'all' | 'mine' | 'foreign'>('all');
@@ -616,10 +614,6 @@ const GameHUDInner: React.FC<Props> = ({
   const [planSecondaryProvId, setPlanSecondaryProvId] = useState<number | ''>('');
   const [planDefenseProvId, setPlanDefenseProvId] = useState<number | ''>('');
   const [planGeneralId, setPlanGeneralId] = useState('');
-  const [armsEmbargoTargetId, setArmsEmbargoTargetId] = useState('RUS');
-  const [armsCounterId, setArmsCounterId] = useState<string | null>(null);
-  const [armsCounterQty, setArmsCounterQty] = useState<number>(20);
-  const [armsCounterUsd, setArmsCounterUsd] = useState<number>(15000);
   const [testamentNote, setTestamentNote] = useState('');
   const [testamentSuccessorId, setTestamentSuccessorId] = useState('');
   const [studyAbroadCid, setStudyAbroadCid] = useState('USA');
@@ -1165,7 +1159,9 @@ const GameHUDInner: React.FC<Props> = ({
                   id: 'disasters',
                   icon: Flame,
                   label: t(lang, 'disasterTitle'),
-                  badgeCount: (state.activeDisasters || []).filter((d) => d.severity >= 60).length,
+                  badgeCount:
+                    (state.pendingAidApprovals || []).length +
+                    (state.activeDisasters || []).filter((d) => d.severity >= 60).length,
                 },
               ];
               return items.map((item) => {
@@ -1274,17 +1270,17 @@ const GameHUDInner: React.FC<Props> = ({
                       {activeTab === 'military' && (lang === 'en' ? 'Army & Frontline Command' : 'Ordu & Cephe Komutanlığı')}
                       {activeTab === 'diplomacy' && (lang === 'en' ? 'Diplomacy, Straits & Water Wars' : 'Dışişleri, Boğazlar & Su Savaşları')}
                       {activeTab === 'construction' && (lang === 'en' ? 'City Construction & Renewal' : 'Şehir İnşaat & Dönüşüm')}
-                      {activeTab === 'research' && (lang === 'en' ? 'Science & Leader Development' : 'Bilim & Lider Gelişimi')}
+                      {activeTab === 'research' && (lang === 'en' ? 'Research' : 'Araştırma')}
                       {activeTab === 'dynasty' && (lang === 'en' ? 'Leader, Marriage & Heirs' : 'Kişi, Evlilik & Varisler')}
                       {activeTab === 'intrigue' && (lang === 'en' ? 'Intelligence & Covert Ops' : 'İstihbarat & Gizli Operasyonlar')}
                     </h3>
                     <div className="text-[10px] text-slate-400 truncate">
-                      {activeTab === 'economy' && (lang === 'en' ? 'Monthly Balance · Tax Yield · Industry & Exchange' : 'Aylık Denge · Vergi Verimi · Sanayi & Borsa')}
+                      {activeTab === 'economy' && (lang === 'en' ? 'Balance · Tax Policy · Industry & Exchange' : 'Denge · Vergi Politikası · Sanayi & Borsa')}
                       {activeTab === 'politics' && (lang === 'en' ? 'Cabinet · Central Bank · Social Classes' : 'Kabine · Merkez Bankası · Toplumsal Sınıflar')}
-                      {activeTab === 'military' && (lang === 'en' ? 'Deployment · Fuel Logistics · AI Command · War Plans' : 'Kuvvet Konuşlanma · Yakıt · YZ Komuta · Planlar')}
+                      {activeTab === 'military' && (lang === 'en' ? 'Land, Air & Open-Sea Fleet Command' : 'Kara, Hava & Açık Deniz Filo Komutanlığı')}
                       {activeTab === 'diplomacy' && (lang === 'en' ? 'Bilateral Ties · World Council · Chokepoints' : 'İkili İlişkiler · Dünya Konseyi · Stratejik Geçiş')}
-                      {activeTab === 'construction' && (lang === 'en' ? 'Regional Infrastructure · Production & Urbanization' : 'Bölgesel Altyapı · Üretim & Kentsel Dönüşüm')}
-                      {activeTab === 'research' && (lang === 'en' ? 'TRL R&D · Leader Training · Institutions & Scientists' : 'TRL Ar-Ge · Lider Gelişimi · Kurum & Bilim İnsanları')}
+                      {activeTab === 'construction' && (lang === 'en' ? 'Regional Infrastructure · Production & Renewal' : 'Bölgesel Altyapı · Üretim & Kentsel Dönüşüm')}
+                      {activeTab === 'research' && (lang === 'en' ? 'TRL Projects · Labs · Licenses & Training' : 'TRL Projeleri · Kurumlar · Lisans & Eğitim')}
                       {activeTab === 'dynasty' && (lang === 'en' ? 'Leader Health · Personal Wealth · Family Ties' : 'Lider Sağlığı · Kişisel Servet · Aile İlişkileri')}
                       {activeTab === 'intrigue' && (lang === 'en' ? 'Covert Operations · Cyber & Armed Cells' : 'Gizli Operasyonlar · Siber & Silahlı Örgütler')}
                     </div>
@@ -1429,107 +1425,212 @@ const GameHUDInner: React.FC<Props> = ({
                   </div>
 
                   {econSubTab === 'budget' && (
-                    <div className="space-y-3">
-                      {/* Visual Income vs Expense Breakdown Card */}
-                      <div className="p-3 cmd-surface space-y-2.5">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-slate-200">{isTr ? 'Gelir / Gider Dengesi' : 'Cashflow Balance'}</span>
-                          <span className="text-[10px] font-mono-num text-slate-400">
-                            {isTr ? 'Vergi' : 'Tax'} %{taxShare} · {isTr ? 'Bina/Boğaz' : 'Bld/Str'} %{bldShare} · {isTr ? 'Tic.' : 'Trd'} %{trdShare}
-                          </span>
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-2 text-[10px] font-mono-num">
-                            <span className="w-10 text-emerald-400 shrink-0">{isTr ? 'Gelir' : 'In'}</span>
-                            <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden flex">
-                              <div className="h-full bg-emerald-500" style={{ width: `${Math.round((incRatio * taxShare) / 100)}%` }} />
-                              <div className="h-full bg-sky-500" style={{ width: `${Math.round((incRatio * bldShare) / 100)}%` }} />
-                              <div className="h-full bg-amber-400" style={{ width: `${Math.round((incRatio * trdShare) / 100)}%` }} />
-                            </div>
-                            <span className="w-16 text-right text-emerald-400">+{budget.income.toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[10px] font-mono-num">
-                            <span className="w-10 text-rose-400 shrink-0">{isTr ? 'Gider' : 'Out'}</span>
-                            <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden">
-                              <div className="h-full bg-rose-500/85" style={{ width: `${expRatio}%` }} />
-                            </div>
-                            <span className="w-16 text-right text-rose-300">-{budget.expense.toLocaleString('tr-TR')}</span>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-800/80 font-mono-num text-[11px]">
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Vergiler' : 'Taxes'}</span>
-                            <span className="text-emerald-400">+{(budget.breakdown?.taxIncome ?? 0).toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Personel' : 'Personnel'}</span>
-                            <span className="text-rose-300">-{(budget.breakdown?.personnelCost ?? 0).toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Bina / Boğaz' : 'Bld / Strait'}</span>
-                            <span className="text-sky-300">+{(budget.breakdown?.buildingAndStraitRev ?? 0).toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Ordu & Yakıt' : 'Mil & Fuel'}</span>
-                            <span className="text-rose-300">-{((budget.breakdown?.milCost ?? 0) + (budget.breakdown?.fuelCost ?? 0)).toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Tic. / Borsa' : 'Trade / Div'}</span>
-                            <span className="text-amber-300">+{(budget.breakdown?.tradeIncome ?? 0).toLocaleString('tr-TR')}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">{isTr ? 'Kamu & Bakım' : 'State & Upkeep'}</span>
-                            <span className="text-rose-300">-{((budget.breakdown?.stateSpendingCost ?? 0) + (budget.breakdown?.buildingUpkeep ?? 0) + (budget.breakdown?.interestAndVetCost ?? 0)).toLocaleString('tr-TR')}</span>
-                          </div>
-                        </div>
-                        {(budget.breakdown?.armedGroupDragCost || 0) > 0 && (
-                          <div className="flex justify-between text-[11px] font-mono-num pt-1 border-t border-rose-900/50 text-rose-300">
-                            <span>{isTr ? 'Silahlı Örgüt Kaybı' : 'Armed Group Drag'}</span>
-                            <span>-{(budget.breakdown?.armedGroupDragCost || 0).toLocaleString('tr-TR')}</span>
-                          </div>
-                        )}
+                    <div className="space-y-2.5">
+                      {/* Crisp 3-Section Budget Switcher (replaces sprawling vertical scroll) */}
+                      <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-950/80 border border-slate-800/90 text-[10px]">
+                        {([
+                          ['overview', isTr ? 'Özet' : 'Summary'],
+                          ['tax', isTr ? 'Vergi (6)' : 'Taxes (6)'],
+                          ['spending', isTr ? 'Harcama & Faiz' : 'Spend & Rate'],
+                        ] as const).map(([sid, sLbl]) => (
+                          <button
+                            key={sid}
+                            type="button"
+                            onClick={() => setBudgetSection(sid)}
+                            className={`py-1.5 px-1 rounded-md font-semibold whitespace-nowrap shrink-0 transition ${
+                              budgetSection === sid
+                                ? 'bg-slate-800 text-amber-300 border border-amber-500/35'
+                                : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                            }`}
+                          >
+                            {sLbl}
+                          </button>
+                        ))}
                       </div>
 
-                      {/* DETAILED 6-SECTOR TAX SYSTEM */}
-                      <div className="p-3 cmd-surface space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-bold text-amber-300">
-                              {isTr ? 'Detaylı Vergi Politikası' : 'Detailed Tax Policy'}
+                      {budgetSection === 'overview' && (
+                        <div className="space-y-2.5">
+                          {/* Visual Income vs Expense Breakdown Card */}
+                          <div className="p-3 cmd-surface space-y-2.5">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-semibold text-slate-200">{isTr ? 'Gelir / Gider Dengesi' : 'Cashflow Balance'}</span>
+                              <span className="text-[10px] font-mono-num text-slate-400">
+                                {isTr ? 'Vergi' : 'Tax'} %{taxShare} · {isTr ? 'Bina' : 'Bld'} %{bldShare} · {isTr ? 'Tic.' : 'Trd'} %{trdShare}
+                              </span>
                             </div>
-                            <div className="text-[10px] text-slate-400">
-                              {isTr
-                                ? `Ağırlıklı oran %${effTaxRate} · Tahsilat %${budget.collectionEfficiencyPct ?? 88} · Kayıt dışı %${budget.taxEvasionPct ?? 12}`
-                                : `Effective ${effTaxRate}% · Collection ${budget.collectionEfficiencyPct ?? 88}% · Evasion ${budget.taxEvasionPct ?? 12}%`}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-2 text-[10px] font-mono-num">
+                                <span className="w-10 text-emerald-400 shrink-0">{isTr ? 'Gelir' : 'In'}</span>
+                                <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden flex">
+                                  <div className="h-full bg-emerald-500" style={{ width: `${Math.round((incRatio * taxShare) / 100)}%` }} />
+                                  <div className="h-full bg-sky-500" style={{ width: `${Math.round((incRatio * bldShare) / 100)}%` }} />
+                                  <div className="h-full bg-amber-400" style={{ width: `${Math.round((incRatio * trdShare) / 100)}%` }} />
+                                </div>
+                                <span className="w-16 text-right text-emerald-400">+{budget.income.toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] font-mono-num">
+                                <span className="w-10 text-rose-400 shrink-0">{isTr ? 'Gider' : 'Out'}</span>
+                                <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden">
+                                  <div className="h-full bg-rose-500/85" style={{ width: `${expRatio}%` }} />
+                                </div>
+                                <span className="w-16 text-right text-rose-300">-{budget.expense.toLocaleString('tr-TR')}</span>
+                              </div>
                             </div>
+
+                            <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-800/80 font-mono-num text-[11px]">
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Vergiler' : 'Taxes'}</span>
+                                <span className="text-emerald-400">+{(budget.breakdown?.taxIncome ?? 0).toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Personel' : 'Personnel'}</span>
+                                <span className="text-rose-300">-{(budget.breakdown?.personnelCost ?? 0).toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Bina / Boğaz' : 'Bld / Strait'}</span>
+                                <span className="text-sky-300">+{(budget.breakdown?.buildingAndStraitRev ?? 0).toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Ordu & Yakıt' : 'Mil & Fuel'}</span>
+                                <span className="text-rose-300">-{((budget.breakdown?.milCost ?? 0) + (budget.breakdown?.fuelCost ?? 0)).toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Tic. / Borsa' : 'Trade / Div'}</span>
+                                <span className="text-amber-300">+{(budget.breakdown?.tradeIncome ?? 0).toLocaleString('tr-TR')}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">{isTr ? 'Kamu & Bakım' : 'State & Upkeep'}</span>
+                                <span className="text-rose-300">-{((budget.breakdown?.stateSpendingCost ?? 0) + (budget.breakdown?.buildingUpkeep ?? 0) + (budget.breakdown?.interestAndVetCost ?? 0)).toLocaleString('tr-TR')}</span>
+                              </div>
+                            </div>
+                            {(budget.breakdown?.armedGroupDragCost || 0) > 0 && (
+                              <div className="flex justify-between text-[11px] font-mono-num pt-1 border-t border-rose-900/50 text-rose-300">
+                                <span>{isTr ? 'Silahlı Örgüt Kaybı' : 'Armed Group Drag'}</span>
+                                <span>-{(budget.breakdown?.armedGroupDragCost || 0).toLocaleString('tr-TR')}</span>
+                              </div>
+                            )}
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {([
-                              [isTr ? 'Düşük' : 'Low', { incomeTax: 14, corporateTax: 12, vatTax: 10, customsTax: 8, wealthTax: 6, agriTax: 6 }],
-                              [isTr ? 'Dengeli' : 'Bal.', { incomeTax: 22, corporateTax: 20, vatTax: 18, customsTax: 12, wealthTax: 10, agriTax: 10 }],
-                              [isTr ? 'Yüksek' : 'High', { incomeTax: 32, corporateTax: 28, vatTax: 24, customsTax: 20, wealthTax: 20, agriTax: 16 }],
-                            ] as const).map(([lbl, preset]) => (
-                              <button
-                                key={lbl}
-                                type="button"
-                                disabled={playerC.isOppositionMode}
-                                onClick={() => mutate((d) => {
-                                  const tc = d.countries[playerC.id];
-                                  if (!tc) return;
-                                  tc.economy.taxBreakdown = { ...preset };
-                                  tc.economy.taxRate = computeWeightedTaxRate(tc.economy.taxBreakdown);
-                                })}
-                                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[9px] font-semibold text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50"
-                              >
-                                {lbl}
-                              </button>
-                            ))}
+
+                          {/* Treasury Quick Actions */}
+                          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 12000).msg)}
+                              className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 hover:bg-rose-500/25 font-semibold whitespace-nowrap shrink-0 transition"
+                            >
+                              {isTr ? 'Para Bas (+12K)' : 'Print (+12K)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => { takeLoan(d, playerC.id, 10000); return isTr ? '10.000 Dış Borç Alındı.' : '10,000 loan taken.'; })}
+                              className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
+                            >
+                              {isTr ? 'Kredi (+10K)' : 'Loan (+10K)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => { repayDebt(d, playerC.id, 10000); return isTr ? 'Borç Ödemesi Yapıldı.' : 'Debt repaid.'; })}
+                              className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
+                            >
+                              {isTr ? 'Borç Öde (10K)' : 'Repay (10K)'}
+                            </button>
+                          </div>
+
+                          {/* Quick Emergency Oil Purchase */}
+                          <div className="p-2.5 cmd-surface flex items-center justify-between gap-2 text-[11px]">
+                            <div className="min-w-0">
+                              <div className="text-slate-200 font-semibold">
+                                {isTr ? 'Petrol Stoku' : 'Oil Reserve'}: <span className="font-mono-num text-amber-300">{Math.round(playerC.economy.resources.oil)}</span>
+                                {fuelProfile && (
+                                  <span className="text-[10px] text-slate-400 ml-1.5 font-mono-num">
+                                    ({fuelProfile.monthsRemaining >= 999 ? '∞' : isTr ? `${fuelProfile.monthsRemaining} ay yeter` : `${fuelProfile.monthsRemaining} mo`})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => mutate((d) => buyEmergencyOil(d, playerC.id).msg)}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[10px] whitespace-nowrap shrink-0 transition"
+                            >
+                              {isTr ? 'Acil Petrol (+60)' : 'Buy Oil (+60)'}
+                            </button>
+                          </div>
+
+                          {/* Ask Economic Advisor */}
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => setAdvisorOpen(!advisorOpen)}
+                              className="w-full py-2 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-200 font-semibold text-xs hover:bg-blue-600/30 transition"
+                            >
+                              {isTr ? 'Ekonomi Danışmanına Sor' : 'Consult Economic Advisor'}
+                            </button>
+                            {advisor && (
+                              <div className="p-3 cmd-surface space-y-2">
+                                <div className={`text-xs font-semibold ${advisor.statusColor === 'rose' ? 'text-rose-400' : advisor.statusColor === 'amber' ? 'text-amber-300' : 'text-emerald-400'}`}>
+                                  {advisor.headline}
+                                </div>
+                                {advisor.recommendations.map((rec) => (
+                                  <button
+                                    key={rec.id}
+                                    type="button"
+                                    onClick={() =>
+                                      mutate((d) => {
+                                        rec.apply(d);
+                                        return isTr ? `Uygulandı: ${rec.label}` : `Applied: ${rec.label}`;
+                                      })
+                                    }
+                                    className="w-full text-left p-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 transition"
+                                  >
+                                    <div className="text-slate-100 text-[11px] font-medium">{rec.label}</div>
+                                    <div className="text-[10px] text-emerald-400">{rec.impact}</div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
+                      )}
 
-                        {/* Laffer Collection Bar */}
-                        <div className="space-y-1">
+                      {budgetSection === 'tax' && (
+                        <div className="p-3 cmd-surface space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-amber-300">
+                                {isTr ? '6 Sektörlü Vergi Politikası' : '6-Sector Tax Policy'}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono-num">
+                                {isTr
+                                  ? `Ort. %${effTaxRate} · Tahsilat %${budget.collectionEfficiencyPct ?? 88} · Kaçak %${budget.taxEvasionPct ?? 12}`
+                                  : `Avg ${effTaxRate}% · Coll. ${budget.collectionEfficiencyPct ?? 88}% · Evade ${budget.taxEvasionPct ?? 12}%`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {([
+                                [isTr ? 'Düşük' : 'Low', { incomeTax: 14, corporateTax: 12, vatTax: 10, customsTax: 8, wealthTax: 6, agriTax: 6 }],
+                                [isTr ? 'Dengeli' : 'Bal.', { incomeTax: 22, corporateTax: 20, vatTax: 18, customsTax: 12, wealthTax: 10, agriTax: 10 }],
+                                [isTr ? 'Yüksek' : 'High', { incomeTax: 32, corporateTax: 28, vatTax: 24, customsTax: 20, wealthTax: 20, agriTax: 16 }],
+                              ] as const).map(([lbl, preset]) => (
+                                <button
+                                  key={lbl}
+                                  type="button"
+                                  disabled={playerC.isOppositionMode}
+                                  onClick={() => mutate((d) => {
+                                    const tc = d.countries[playerC.id];
+                                    if (!tc) return;
+                                    tc.economy.taxBreakdown = { ...preset };
+                                    tc.economy.taxRate = computeWeightedTaxRate(tc.economy.taxBreakdown);
+                                  })}
+                                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[9px] font-semibold text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50"
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Laffer Collection Bar */}
                           <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden flex">
                             <div
                               className={`h-full transition-all ${(budget.collectionEfficiencyPct ?? 88) < 65 ? 'bg-rose-500' : (budget.collectionEfficiencyPct ?? 88) < 82 ? 'bg-amber-400' : 'bg-emerald-500'}`}
@@ -1540,173 +1641,91 @@ const GameHUDInner: React.FC<Props> = ({
                               style={{ width: `${Math.max(0, Math.min(95, budget.taxEvasionPct ?? 12))}%` }}
                             />
                           </div>
-                        </div>
 
-                        {/* 6 Sector Sliders */}
-                        <div className="grid grid-cols-1 gap-2 pt-0.5">
-                          {taxSectors.map((sec) => {
-                            const lim = TAX_SECTOR_LIMITS[sec.key];
-                            const val = taxBd[sec.key];
-                            return (
-                              <div key={sec.key} className="p-2 rounded-lg bg-slate-950/75 border border-slate-800/80 space-y-1">
-                                <div className="flex items-center justify-between text-[11px] gap-2">
-                                  <span className="font-medium text-slate-200 truncate">{sec.label}</span>
-                                  <span className={`font-mono-num font-bold shrink-0 ${sec.tone}`}>%{val}</span>
+                          {/* Compact 2-Column Sector Sliders */}
+                          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                            {taxSectors.map((sec) => {
+                              const lim = TAX_SECTOR_LIMITS[sec.key];
+                              const val = taxBd[sec.key];
+                              return (
+                                <div key={sec.key} className="p-2 rounded-lg bg-slate-950/80 border border-slate-800/80 space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] gap-1">
+                                    <span className="font-medium text-slate-200 truncate">{sec.label}</span>
+                                    <span className={`font-mono-num font-bold shrink-0 ${sec.tone}`}>%{val}</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={lim.min}
+                                    max={lim.max}
+                                    disabled={playerC.isOppositionMode}
+                                    value={val}
+                                    onChange={(e) => mutate((d) => {
+                                      const tc = d.countries[playerC.id];
+                                      if (tc) setCountryTaxSector(tc, sec.key, Number(e.target.value));
+                                    })}
+                                    className="w-full accent-amber-500 h-1.5"
+                                  />
+                                  <div className="text-[9px] text-slate-400 truncate">{sec.hint}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {effTaxRate > 34 && (
+                            <div className="text-[10px] text-amber-300/95 leading-snug bg-amber-500/10 border border-amber-500/25 rounded-lg p-2">
+                              {isTr
+                                ? 'Yüksek vergi Laffer eğrisi gereği kayıt dışılığı büyütür ve enflasyonu artırır.'
+                                : 'High effective taxes raise evasion and cost-push inflation along the Laffer curve.'}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {budgetSection === 'spending' && (
+                        <div className="p-3 cmd-surface space-y-2.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-200">{isTr ? 'Politika Faizi' : 'Policy Interest Rate'}</span>
+                            <span className="font-mono-num font-bold text-sky-300">%{playerC.economy.interestRate}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={2}
+                            max={40}
+                            step={0.5}
+                            disabled={playerC.isOppositionMode}
+                            value={playerC.economy.interestRate}
+                            onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.interestRate = Number(e.target.value); })}
+                            className="w-full accent-sky-500 h-1.5"
+                          />
+                          <div className="border-t border-slate-800 pt-2 space-y-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              {isTr ? 'Kamu Harcama Dağılımı' : 'Public Spending Mix'}
+                            </div>
+                            {(['military', 'welfare', 'research', 'intel', 'media'] as const).map((sk) => (
+                              <div key={sk}>
+                                <div className="flex justify-between text-[11px] text-slate-300">
+                                  <span>
+                                    {sk === 'military' ? (isTr ? 'Savunma' : 'Defense')
+                                      : sk === 'welfare' ? (isTr ? 'Halk Refahı' : 'Welfare')
+                                      : sk === 'research' ? (isTr ? 'Araştırma & Ar-Ge' : 'Research & R&D')
+                                      : sk === 'intel' ? (isTr ? 'İstihbarat & Denetim' : 'Intel & Audit')
+                                      : (isTr ? 'Medya & İletişim' : 'Media & Comms')}
+                                  </span>
+                                  <span className="font-mono-num text-slate-200">%{playerC.economy.spending[sk]}</span>
                                 </div>
                                 <input
                                   type="range"
-                                  min={lim.min}
-                                  max={lim.max}
-                                  disabled={playerC.isOppositionMode}
-                                  value={val}
-                                  onChange={(e) => mutate((d) => {
-                                    const tc = d.countries[playerC.id];
-                                    if (tc) setCountryTaxSector(tc, sec.key, Number(e.target.value));
-                                  })}
-                                  className="w-full accent-amber-500 h-1.5"
+                                  min={0}
+                                  max={100}
+                                  value={playerC.economy.spending[sk]}
+                                  onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.spending[sk] = Number(e.target.value); })}
+                                  className="w-full accent-blue-500 h-1.5"
                                 />
-                                <div className="flex justify-between text-[9px] text-slate-400">
-                                  <span>{sec.hint}</span>
-                                  <span className="font-mono-num">%{lim.min}–%{lim.max}</span>
-                                </div>
                               </div>
-                            );
-                          })}
-                        </div>
-
-                        {effTaxRate > 34 && (
-                          <div className="text-[10px] text-amber-300/95 leading-snug bg-amber-500/10 border border-amber-500/25 rounded-lg p-2">
-                            {isTr
-                              ? 'Yüksek vergi Laffer eğrisi gereği kayıt dışılığı büyütür, sermaye çıkışını ve enflasyonu artırır.'
-                              : 'High effective taxes raise evasion, capital flight, and cost-push inflation along the Laffer curve.'}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Policy Interest Rate & 5 Public Spending Sliders */}
-                      <div className="p-3 cmd-surface space-y-2.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-slate-200">{isTr ? 'Merkez Bankası Politika Faizi' : 'Central Bank Policy Rate'}</span>
-                          <span className="font-mono-num font-bold text-sky-300">%{playerC.economy.interestRate}</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={2}
-                          max={40}
-                          step={0.5}
-                          disabled={playerC.isOppositionMode}
-                          value={playerC.economy.interestRate}
-                          onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.interestRate = Number(e.target.value); })}
-                          className="w-full accent-sky-500 h-1.5"
-                        />
-                        <div className="border-t border-slate-800 pt-2 space-y-1.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                            {isTr ? 'Kamu Harcama Dağılımı' : 'Public Spending Mix'}
-                          </div>
-                          {(['military', 'welfare', 'research', 'intel', 'media'] as const).map((sk) => (
-                            <div key={sk}>
-                              <div className="flex justify-between text-[11px] text-slate-300">
-                                <span>
-                                  {sk === 'military' ? (isTr ? 'Savunma' : 'Defense')
-                                    : sk === 'welfare' ? (isTr ? 'Halk Refahı' : 'Welfare')
-                                    : sk === 'research' ? (isTr ? 'Bilim & Ar-Ge' : 'R&D')
-                                    : sk === 'intel' ? (isTr ? 'İstihbarat & Denetim' : 'Intel & Audit')
-                                    : (isTr ? 'Medya & İletişim' : 'Media & Comms')}
-                                </span>
-                                <span className="font-mono-num text-slate-200">%{playerC.economy.spending[sk]}</span>
-                              </div>
-                              <input
-                                type="range"
-                                min={0}
-                                max={100}
-                                value={playerC.economy.spending[sk]}
-                                onChange={(e) => mutate((d) => { d.countries[playerC.id].economy.spending[sk] = Number(e.target.value); })}
-                                className="w-full accent-blue-500 h-1.5"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Quick Emergency Oil Purchase */}
-                      <div className="p-2.5 cmd-surface flex items-center justify-between gap-2 text-[11px]">
-                        <div className="min-w-0">
-                          <div className="text-slate-200 font-semibold">
-                            {isTr ? 'Petrol Stoku' : 'Oil Reserve'}: <span className="font-mono-num text-amber-300">{Math.round(playerC.economy.resources.oil)}</span>
-                            {fuelProfile && (
-                              <span className="text-[10px] text-slate-400 ml-1.5 font-mono-num">
-                                ({fuelProfile.monthsRemaining >= 999 ? '∞' : isTr ? `${fuelProfile.monthsRemaining} ay yeter` : `${fuelProfile.monthsRemaining} mo`})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => mutate((d) => buyEmergencyOil(d, playerC.id).msg)}
-                          className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[10px] whitespace-nowrap shrink-0 transition"
-                        >
-                          {isTr ? 'Acil Petrol (+60)' : 'Emergency Oil (+60)'}
-                        </button>
-                      </div>
-
-                      {/* Ask Economic Advisor */}
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => setAdvisorOpen(!advisorOpen)}
-                          className="w-full py-2 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-200 font-semibold text-xs hover:bg-blue-600/30 transition"
-                        >
-                          {isTr ? 'Ekonomi Danışmanına Sor' : 'Consult Economic Advisor'}
-                        </button>
-                        {advisor && (
-                          <div className="p-3 cmd-surface space-y-2">
-                            <div className={`text-xs font-semibold ${advisor.statusColor === 'rose' ? 'text-rose-400' : advisor.statusColor === 'amber' ? 'text-amber-300' : 'text-emerald-400'}`}>
-                              {advisor.headline}
-                            </div>
-                            {advisor.recommendations.map((rec) => (
-                              <button
-                                key={rec.id}
-                                type="button"
-                                onClick={() =>
-                                  mutate((d) => {
-                                    rec.apply(d);
-                                    return isTr ? `Uygulandı: ${rec.label}` : `Applied: ${rec.label}`;
-                                  })
-                                }
-                                className="w-full text-left p-2 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 transition"
-                              >
-                                <div className="text-slate-100 text-[11px] font-medium">{rec.label}</div>
-                                <div className="text-[10px] text-emerald-400">{rec.impact}</div>
-                              </button>
                             ))}
                           </div>
-                        )}
-                      </div>
-
-                      {/* Treasury Actions */}
-                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 12000).msg)}
-                          className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 hover:bg-rose-500/25 font-semibold whitespace-nowrap shrink-0 transition"
-                        >
-                          {isTr ? 'Para Bas (+12K)' : 'Print (+12K)'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => mutate((d) => { takeLoan(d, playerC.id, 10000); return isTr ? '10.000 Dış Borç Alındı.' : '10,000 loan taken.'; })}
-                          className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
-                        >
-                          {isTr ? 'Kredi (+10K)' : 'Loan (+10K)'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => mutate((d) => { repayDebt(d, playerC.id, 10000); return isTr ? 'Borç Ödemesi Yapıldı.' : 'Debt repaid.'; })}
-                          className="p-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 font-semibold whitespace-nowrap shrink-0 transition"
-                        >
-                          {isTr ? 'Borç Öde (10K)' : 'Repay (10K)'}
-                        </button>
-                      </div>
+                        </div>
+                      )}
 
                       {/* Shortcut to dedicated Agreements Menu */}
                       <div className="p-2.5 cmd-surface flex items-center justify-between gap-2">
@@ -2093,17 +2112,17 @@ const GameHUDInner: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Politics 7 Sub-Tabs */}
-                  <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
+                  {/* Politics 7 Sub-Tabs (Balanced 4+3 Flex Grid, TR/EN Parity) */}
+                  <div className="cmd-subtabs flex flex-wrap gap-1 text-[10px]">
                     {(
                       [
-                        ['general', 'Parti & İç Yapılar'],
-                        ['central_bank', 'Merkez Bankası'],
-                        ['classes', 'Sınıflar'],
-                        ['parliament', 'Meclis'],
-                        ['cabinet', 'Kabine'],
-                        ['secrets', 'Sırlar'],
-                        ['crises', 'Afet & Göç'],
+                        ['general', lang === 'en' ? 'Parties' : 'Partiler'],
+                        ['central_bank', lang === 'en' ? 'Central Bank' : 'Merkez Bankası'],
+                        ['classes', lang === 'en' ? 'Classes' : 'Sınıflar'],
+                        ['parliament', lang === 'en' ? 'Parliament' : 'Meclis'],
+                        ['cabinet', lang === 'en' ? 'Cabinet' : 'Kabine'],
+                        ['secrets', lang === 'en' ? 'Secrets' : 'Sırlar'],
+                        ['crises', lang === 'en' ? 'Crises' : 'Afet & Göç'],
                       ] as const
                     ).map(([id, lbl]) => {
                       const demandBadge =
@@ -2113,7 +2132,7 @@ const GameHUDInner: React.FC<Props> = ({
                           key={id}
                           type="button"
                           onClick={() => setPoliticsSubTab(id)}
-                          className={`relative py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
+                          className={`flex-1 min-w-[22%] py-1.5 px-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
                             politicsSubTab === id
                               ? 'bg-amber-500 text-slate-950'
                               : 'text-slate-300 hover:bg-slate-800'
@@ -4114,14 +4133,13 @@ const GameHUDInner: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Military 4 Sub-Tabs */}
-                  <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
+                  {/* Military 3 Sub-Tabs */}
+                  <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
                     {(
                       [
-                        ['forces', 'Kuvvetler'],
-                        ['plans', 'Savaş Planı'],
-                        ['arms', 'Silah & İhracat'],
-                        ['veterans', 'Gaziler'],
+                        ['forces', lang === 'en' ? 'Forces' : 'Kuvvetler'],
+                        ['plans', lang === 'en' ? 'War Plans' : 'Savaş Planı'],
+                        ['veterans', lang === 'en' ? 'Veterans' : 'Gaziler'],
                       ] as const
                     ).map(([id, lbl]) => (
                       <button
@@ -4146,14 +4164,25 @@ const GameHUDInner: React.FC<Props> = ({
                     {(['none', 'partial', 'general'] as const).map((m) => (
                       <button
                         key={m}
-                        onClick={() => mutate((d) => { setMobilization(d, playerC.id, m); return `Seferberlik: ${m}`; })}
-                        className={`py-1.5 rounded border text-[11px] font-semibold ${
-                          playerC.mobilization === m ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-900 border-slate-800 text-slate-300'
+                        onClick={() => mutate((d) => { setMobilization(d, playerC.id, m); return lang === 'en' ? `Mobilization: ${m}` : `Seferberlik: ${m}`; })}
+                        className={`py-1.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition ${
+                          playerC.mobilization === m ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
                         }`}
                       >
-                        {m === 'none' ? 'Barış Düzeni' : m === 'partial' ? 'Kısmi Seferberlik' : 'Genel Seferberlik'}
+                        {m === 'none' ? (lang === 'en' ? 'Peacetime' : 'Barış Düzeni') : m === 'partial' ? (lang === 'en' ? 'Partial' : 'Kısmi') : (lang === 'en' ? 'General' : 'Genel')}
                       </button>
                     ))}
+                  </div>
+                  {/* Open-Sea Fleet Quick Command Hint */}
+                  <div className="px-2.5 py-2 rounded-lg bg-sky-950/45 border border-sky-500/30 flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-sky-200 leading-snug">
+                      {lang === 'en'
+                        ? 'Naval fleets can sail freely anywhere on open water — select a fleet and click any sea point.'
+                        : 'Deniz filoları açık denizde istediğiniz noktaya gider — bir filo seçip denizde herhangi bir yere tıklayın.'}
+                    </span>
+                    <span className="font-mono-num text-sky-300 font-bold shrink-0">
+                      {myArmies.filter((a) => isNavalUnit(a.unitType)).length} {lang === 'en' ? 'fleets' : 'filo'}
+                    </span>
                   </div>
 
                   {/* Military Fuel & Conscription Status Summary */}
@@ -4931,278 +4960,7 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Military Sub-Tab 3: Demand-Driven Arms Export & Defense Stock */}
-                  {milSubTab === 'arms' && (() => {
-                    const designs = getUnlockedWeaponSystemsForCountry(playerC);
-                    const embargoTargetId = armsEmbargoTargetId || targetC?.id || foreignTargetCountries[0]?.id || 'USA';
-                    const contracts = (state.armsContracts || []).filter(
-                      (c) => c.sellerId === playerC.id || c.buyerId === playerC.id
-                    );
-                    const incomingOffers = (state.incomingArmsOffers || []).filter(
-                      (o) => o.sellerCountryId === playerC.id && o.expiresDay >= state.day
-                    );
-                    return (
-                      <div className="space-y-2.5">
-                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[11px]">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-amber-300">Savunma Sanayisi & Stok Yönetimi</span>
-                            <button
-                              type="button"
-                              onClick={() => onSetTab('research')}
-                              className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-[10px] font-semibold whitespace-nowrap shrink-0"
-                            >
-                              Bilim & Silah Ağacı
-                            </button>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-                            <span>
-                              Teknoloji Sızıntı Riski: <b className="text-amber-300 font-mono-num">%{Math.round(playerC.techLeakRisk || 0)}</b> · Lisans Geliri: <b className="text-emerald-300 font-mono-num">+{(playerC.licensedRoyaltiesMonthly || 0).toLocaleString('tr-TR')} USD/ay</b>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => mutate((d) => triggerDebugArmsOffer(d, playerC.id).msg)}
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold whitespace-nowrap shrink-0"
-                            >
-                              Test Silah Talebi Üret
-                            </button>
-                          </div>
-
-                          {designs.length === 0 ? (
-                            <div className="text-[10px] text-slate-400">
-                              Henüz araştırma ağacından açılmış silah sistemi yok. Bilim sekmesinden silah teknolojilerini araştırın.
-                            </div>
-                          ) : (
-                            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
-                              {designs.map((w) => {
-                                const stock = playerC.weaponInventory?.[w.id] ?? 0;
-                                return (
-                                  <div key={w.id} className="p-2 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-[10px]">
-                                    <div className="min-w-0">
-                                      <div className="text-slate-100 font-semibold truncate">{w.name}</div>
-                                      <div className="text-slate-400 font-mono-num">
-                                        Stok: <b className={stock < 10 ? 'text-amber-300' : 'text-emerald-400'}>{stock}</b> · Kalite {w.quality} · +%{w.powerBonusPct}
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => mutate((d) => produceWeaponStock(d, playerC.id, w.id, 10).msg)}
-                                      className="px-2 py-1 rounded bg-emerald-800/60 hover:bg-emerald-700 text-emerald-100 font-semibold whitespace-nowrap shrink-0"
-                                    >
-                                      +10 Üret
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Gelen Silah Talepleri */}
-                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-emerald-300">Gelen Silah Talepleri ({incomingOffers.length})</span>
-                            <span className="text-[10px] text-slate-400">Talep odaklı ihracat</span>
-                          </div>
-
-                          {incomingOffers.length === 0 ? (
-                            <div className="p-3 rounded bg-slate-950 border border-slate-800 text-center space-y-1">
-                              <div className="text-slate-200 font-semibold">Şu an teklif yok</div>
-                              <div className="text-slate-500">
-                                Savaş, gerilim veya modernizasyon yaşayan ülkeler envanterinize ve ambargo durumunuza göre resmi silah talebi gönderir.
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-2">
-                              {incomingOffers.map((offer) => {
-                                const buyer = state.countries[offer.buyerCountryId];
-                                const curStock = playerC.weaponInventory?.[offer.weaponId] ?? 0;
-                                const hasEnough = curStock >= offer.quantity;
-                                const remDays = Math.max(0, offer.expiresDay - state.day);
-                                const isCountering = armsCounterId === offer.id;
-                                return (
-                                  <div key={offer.id} className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-1.5">
-                                    <div className="flex items-start justify-between gap-2">
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] font-bold text-slate-100 truncate">
-                                          {buyer?.nameTR || offer.buyerCountryId} → {offer.quantity}x {offer.weaponName}
-                                        </div>
-                                        <div className="text-[10px] text-slate-400">{offer.reasonTR}</div>
-                                      </div>
-                                      <span className="font-mono-num text-[10px] text-amber-300 shrink-0">{remDays}g kaldı</span>
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-1.5 font-mono-num bg-slate-900/70 p-1.5 rounded border border-slate-800/80">
-                                      <div>
-                                        <div className="text-slate-500">Alıcı Ödemesi</div>
-                                        <div className="text-slate-200">
-                                          {offer.buyerCurrencyAmount.toLocaleString('tr-TR')} {buyer?.currencyCode || 'USD'} (${offer.totalPriceUsd.toLocaleString('tr-TR')})
-                                        </div>
-                                      </div>
-                                      <div>
-                                        <div className="text-slate-500">Bütçene Geçen</div>
-                                        <div className="text-emerald-400 font-semibold">
-                                          +{offer.sellerCurrencyAmount.toLocaleString('tr-TR')} {playerC.currencyCode}
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                                      <span className={hasEnough ? 'text-emerald-400 font-mono-num' : 'text-rose-400 font-mono-num'}>
-                                        Stok Durumu: {curStock} / {offer.quantity}
-                                      </span>
-                                      {offer.wantsLicensedProduction && (
-                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200">
-                                          Lisanslı Üretim Talebi (Sızıntı Riski +8%)
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    {isCountering && (
-                                      <div className="p-2 rounded bg-slate-900 border border-sky-500/40 space-y-1.5">
-                                        <div className="grid grid-cols-2 gap-1.5">
-                                          <label className="space-y-0.5">
-                                            <span className="text-slate-400 block">Miktar (Adet)</span>
-                                            <input
-                                              type="number"
-                                              min={1}
-                                              max={Math.max(1, curStock)}
-                                              value={armsCounterQty}
-                                              onChange={(e) => setArmsCounterQty(Number(e.target.value))}
-                                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
-                                            />
-                                          </label>
-                                          <label className="space-y-0.5">
-                                            <span className="text-slate-400 block">Toplam Fiyat (USD)</span>
-                                            <input
-                                              type="number"
-                                              min={100}
-                                              value={armsCounterUsd}
-                                              onChange={(e) => setArmsCounterUsd(Number(e.target.value))}
-                                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono-num"
-                                            />
-                                          </label>
-                                        </div>
-                                        <div className="flex gap-1">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              mutate((d) => {
-                                                const res = respondArmsOffer(d, playerC.id, offer.id, 'counter', {
-                                                  quantity: armsCounterQty,
-                                                  totalPriceUsd: armsCounterUsd,
-                                                });
-                                                if (res.ok) setArmsCounterId(null);
-                                                return res.msg;
-                                              })
-                                            }
-                                            className="flex-1 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold"
-                                          >
-                                            Karşı Teklifi Gönder
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setArmsCounterId(null)}
-                                            className="px-2 py-1 rounded bg-slate-800 text-slate-300"
-                                          >
-                                            İptal
-                                          </button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    <div className="grid grid-cols-3 gap-1">
-                                      <button
-                                        type="button"
-                                        disabled={!hasEnough}
-                                        onClick={() => mutate((d) => respondArmsOffer(d, playerC.id, offer.id, 'accept').msg)}
-                                        className={`py-1 rounded font-semibold whitespace-nowrap shrink-0 ${
-                                          hasEnough
-                                            ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                                        }`}
-                                      >
-                                        Kabul Et
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (isCountering) {
-                                            setArmsCounterId(null);
-                                          } else {
-                                            setArmsCounterId(offer.id);
-                                            setArmsCounterQty(offer.quantity);
-                                            setArmsCounterUsd(Math.round(offer.totalPriceUsd * 1.12));
-                                          }
-                                        }}
-                                        className="py-1 rounded bg-sky-800/70 hover:bg-sky-700 text-sky-100 font-semibold whitespace-nowrap shrink-0"
-                                      >
-                                        Karşı Teklif
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => mutate((d) => respondArmsOffer(d, playerC.id, offer.id, 'decline').msg)}
-                                        className="py-1 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 font-semibold whitespace-nowrap shrink-0"
-                                      >
-                                        Reddet
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Silah Ambargosu (Context-aware DiplomacyActionsBar) */}
-                        <div className="p-2.5 rounded bg-slate-900 border border-slate-800 space-y-2 text-[10px]">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-sky-300">Silah Ambargosu Yönetimi</span>
-                          </div>
-                          <select
-                            value={embargoTargetId}
-                            onChange={(e) => setArmsEmbargoTargetId(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
-                          >
-                            {foreignTargetCountries.slice(0, 60).map((c) => (
-                              <option key={c.id} value={c.id}>#{c.globalRank} {c.nameTR}</option>
-                            ))}
-                          </select>
-                          {embargoTargetId && embargoTargetId !== playerC.id && (
-                            <DiplomacyActionsBar
-                              state={state}
-                              targetCountryId={embargoTargetId}
-                              context="military"
-                              lang={lang}
-                              compact
-                              mutate={mutate}
-                              onOpenPeace={onOpenPeace}
-                              onRequestWarModal={onRequestDeclareWar}
-                            />
-                          )}
-                          {playerC.armsEmbargoes && playerC.armsEmbargoes.length > 0 && (
-                            <div className="text-slate-400">
-                              Ambargolu Ülkeler: {playerC.armsEmbargoes.map((id) => state.countries[id]?.nameTR || id).join(', ')}
-                            </div>
-                          )}
-                        </div>
-
-                        {contracts.length > 0 && (
-                          <div className="p-2 rounded bg-slate-900 border border-slate-800 space-y-1 text-[10px]">
-                            <div className="font-semibold text-slate-300">Aktif Savunma Sözleşmeleri ({contracts.length})</div>
-                            {contracts.map((ac) => (
-                              <div key={ac.id} className="flex justify-between font-mono-num text-slate-300">
-                                <span className="truncate">{ac.weaponName} → {state.countries[ac.buyerId]?.nameTR}</span>
-                                <span className="text-emerald-400 shrink-0">
-                                  {ac.isLicensed ? `+${ac.monthlyRevenue}/ay Lisans` : 'Teslimat'}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
+                  {/* Military Sub-Tab 3: Veterans & Combat Experience */}
                   {/* Military Sub-Tab 4: Veterans & Combat Experience */}
                   {milSubTab === 'veterans' && (() => {
                     const tiers = { Acemi: 0, Kıdemli: 0, Gazi: 0, Efsane: 0 };
@@ -5399,14 +5157,37 @@ const GameHUDInner: React.FC<Props> = ({
                                 <span className="font-mono-num text-[11px] font-bold text-slate-200">
                                   #{targetC.globalRank}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenFamilyTree(targetC.id)}
-                                  className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
-                                >
-                                  <GitFork className="w-3 h-3" />
-                                  {lang === 'en' ? 'Dynasty Tree' : 'Soy Ağacı'}
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      mutate((d) => {
+                                        const opened = triggerContextualLeaderDialogue(d, 'diplomatic_action', targetC.id, {
+                                          force: true,
+                                          lang,
+                                        });
+                                        if (!opened) {
+                                          return lang === 'en' ? 'Dialogue window is already open.' : 'Açık bir görüşme penceresi zaten var.';
+                                        }
+                                        return lang === 'en'
+                                          ? `Summoned ${state.characters[targetC.leaderId]?.name || targetC.nameEN} for talks.`
+                                          : `${state.characters[targetC.leaderId]?.name || targetC.nameTR} ile görüşme başlatıldı.`;
+                                      })
+                                    }
+                                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/45 text-sky-200 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                                  >
+                                    <Send className="w-3 h-3" />
+                                    {lang === 'en' ? 'Talk' : 'Görüş'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenFamilyTree(targetC.id)}
+                                    className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                                  >
+                                    <GitFork className="w-3 h-3" />
+                                    {lang === 'en' ? 'Dynasty Tree' : 'Soy Ağacı'}
+                                  </button>
+                                </div>
                               </div>
                             </div>
 
@@ -7757,9 +7538,36 @@ const GameHUDInner: React.FC<Props> = ({
                       </div>
                     )}
 
-                    <button onClick={() => onOpenFamilyTree(playerC.id)} className="w-full py-2 rounded bg-amber-500 text-slate-950 font-semibold">
-                      Görsel Soy Ağacını Aç
-                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenFamilyTree(playerC.id)}
+                        className="py-2 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap"
+                      >
+                        {lang === 'en' ? 'Family Tree' : 'Görsel Soy Ağacı'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutate((d) => {
+                            const opened = triggerContextualLeaderDialogue(d, 'domestic_cabinet', playerC.id, {
+                              force: true,
+                              lang,
+                            });
+                            return opened
+                              ? lang === 'en'
+                                ? 'Cabinet briefing started.'
+                                : 'Kabine ve danışman görüşmesi başlatıldı.'
+                              : lang === 'en'
+                                ? 'A dialogue is already open.'
+                                : 'Zaten açık bir görüşme penceresi var.';
+                          })
+                        }
+                        className="py-2 px-2 rounded bg-sky-600/85 hover:bg-sky-500 text-white font-semibold whitespace-nowrap"
+                      >
+                        {lang === 'en' ? 'Meet Cabinet' : 'Kabineyle Görüş'}
+                      </button>
+                    </div>
                   </div>
                 );
               })()}

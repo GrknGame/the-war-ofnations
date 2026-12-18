@@ -45,9 +45,13 @@ import {
   OCEAN_ONLY_UNIT_TYPES,
   canSpawnNavalInProvince,
   ensurePortAnchorsOnState,
+  findNearestCoastalProvince,
+  findOpenSeaWaypoints,
   findSeaRoute,
+  getNavalWorldPosition,
   hasWaterPortCapability,
   refreshNavalPortOffsets,
+  snapToNearestWater,
   spawnNavalUnit,
 } from './navalAnchors';
 
@@ -1117,6 +1121,102 @@ export function findArmyPath(
   return { ok: true, path: fullPath, isNaval: true };
 }
 
+/**
+ * Orders a naval fleet to sail freely to ANY open-sea world coordinate (wx, wy).
+ * Uses fast O(1) spatial grid + bounded coarse A* so it NEVER freezes the browser.
+ */
+export function orderNavalMoveToCoord(
+  state: GameState,
+  countryId: string,
+  armyId: string,
+  targetX: number,
+  targetY: number,
+  dockProvinceId?: number
+): { ok: boolean; msg: string } {
+  const army = state.armies[armyId];
+  if (!army || army.ownerId !== countryId) {
+    return { ok: false, msg: 'Geçersiz birlik.' };
+  }
+  if (!isNavalUnit(army.unitType)) {
+    return { ok: false, msg: 'Yalnızca deniz birimleri açık denize sevk edilebilir.' };
+  }
+
+  const moveSpec = UNIT_COSTS[army.unitType];
+  const ownerFuelC = state.countries[countryId];
+  if (moveSpec?.usesFuel && (army.outOfFuel || (ownerFuelC && ownerFuelC.economy.resources.oil <= 0))) {
+    return {
+      ok: false,
+      msg: `Yakıt stoğu tükendi! ${army.name} yakıt olmadan denize açılamaz.`,
+    };
+  }
+
+  ensurePortAnchorsOnState(state);
+  const startProv = state.provinces[army.provinceId];
+  if (
+    startProv &&
+    (startProv.isLakePortOnly || startProv.portAnchor?.waterKind === 'lake') &&
+    OCEAN_ONLY_UNIT_TYPES.has(army.unitType)
+  ) {
+    return { ok: false, msg: 'Kapalı göl filosu açık denize çıkamaz.' };
+  }
+
+  const waterDest = snapToNearestWater(state, targetX, targetY, 22);
+  if (!waterDest) {
+    return {
+      ok: false,
+      msg: 'Seçilen nokta kara içinde; deniz birimleri yalnızca deniz/okyanus veya kıyı noktalarına sevk edilebilir.',
+    };
+  }
+
+  const curPos = getNavalWorldPosition(army, state);
+  const waypoints = findOpenSeaWaypoints(state, curPos.x, curPos.y, waterDest.x, waterDest.y);
+  if (waypoints.length === 0) {
+    return { ok: true, msg: `${army.name} zaten bu deniz koordinatında.` };
+  }
+
+  // Detach from active battle if sailing away
+  if (army.inBattleId && state.battles?.[army.inBattleId]) {
+    const b = state.battles[army.inBattleId];
+    b.attackerArmyIds = b.attackerArmyIds.filter((id) => id !== army.id);
+    b.defenderArmyIds = b.defenderArmyIds.filter((id) => id !== army.id);
+    army.inBattleId = null;
+  }
+
+  army.seaX = curPos.x;
+  army.seaY = curPos.y;
+  army.isAtOpenSea = true;
+  army.targetSeaX = waterDest.x;
+  army.targetSeaY = waterDest.y;
+  army.seaWaypoints = waypoints;
+  army.targetProvinceId = null;
+  army.destinationProvinceId = dockProvinceId ?? null;
+  army.routeQueue = [];
+  army.isNavalTransport = true;
+  army.moveProgress = 0;
+  army.orderType = 'march';
+
+  let totalDist = 0;
+  let px = curPos.x;
+  let py = curPos.y;
+  for (const wp of waypoints) {
+    totalDist += Math.hypot(wp.x - px, wp.y - py);
+    px = wp.x;
+    py = wp.y;
+  }
+  const speedPerDay = army.unitType === 'submarine' ? 28 : army.unitType === 'carrier' ? 24 : army.unitType === 'navy' ? 26 : 20;
+  const etaDays = Math.max(1, Math.ceil(totalDist / speedPerDay));
+  army.moveDaysRemaining = etaDays;
+
+  const dockName = dockProvinceId && state.provinces[dockProvinceId]
+    ? `${state.provinces[dockProvinceId].name} açıkları`
+    : 'Açık Deniz';
+
+  return {
+    ok: true,
+    msg: `${army.name} → ${dockName} (${etaDays} gün) seyir rotası çizildi.`,
+  };
+}
+
 export function orderArmyMove(
   state: GameState,
   countryId: string,
@@ -1130,6 +1230,25 @@ export function orderArmyMove(
   if (!army || army.ownerId !== countryId || !fromProv || !toProv) {
     return { ok: false, msg: 'Geçersiz birlik veya hedef.' };
   }
+
+  // Naval fleets use fast open-sea waypoint sailing directly to target portAnchor (zero freeze!)
+  if (isNavalUnit(army.unitType)) {
+    if (!isCoastalWatersProvince(toProv)) {
+      return {
+        ok: false,
+        msg: 'Deniz birimleri kara içine giremez. Açık denizde herhangi bir noktaya veya bir kıyı iline tıklayın.',
+      };
+    }
+    ensurePortAnchorsOnState(state);
+    if ((toProv.isLakePortOnly || toProv.portAnchor?.waterKind === 'lake') && OCEAN_ONLY_UNIT_TYPES.has(army.unitType)) {
+      return { ok: false, msg: 'Açık deniz savaş filoları kapalı iç göllere giremez.' };
+    }
+    if (toProv.portAnchor) {
+      if (stance) army.stance = stance;
+      return orderNavalMoveToCoord(state, countryId, armyId, toProv.portAnchor.x, toProv.portAnchor.y, toProv.id);
+    }
+  }
+
   if (army.provinceId === targetProvinceId) {
     army.targetProvinceId = null;
     army.destinationProvinceId = null;
@@ -1214,6 +1333,9 @@ export function cancelArmyOrder(state: GameState, countryId: string, armyId: str
   army.targetProvinceId = null;
   army.destinationProvinceId = null;
   army.routeQueue = [];
+  army.targetSeaX = null;
+  army.targetSeaY = null;
+  army.seaWaypoints = [];
   army.isNavalTransport = false;
   army.moveProgress = 0;
   army.orderType = 'defend';
@@ -1922,7 +2044,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     }
     const actMult = army.inBattleId
       ? FUEL_RATE_COMBAT_MULT
-      : army.targetProvinceId !== null
+      : army.targetProvinceId !== null || (army.seaWaypoints && army.seaWaypoints.length > 0)
       ? FUEL_RATE_MOVE_MULT
       : countriesAtWar.has(army.ownerId)
       ? FUEL_RATE_WAR_MULT
@@ -1976,6 +2098,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
   }
 
   // 1. Daily unit supply, fuel grounding, recovery, and march progress
+  let needNavalPortRefresh = false;
   for (const army of Object.values(state.armies)) {
     if (army.manpower <= 0) {
       delete state.armies[army.id];
@@ -1984,8 +2107,8 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
     if (army.equipment === undefined) army.equipment = 100;
     if (army.training === undefined) army.training = UNIT_COSTS[army.unitType].baseTraining;
 
-    // Safeguard: Naval fleets must strictly remain in coastal/port/strait waters, never inland
-    if (isNavalUnit(army.unitType)) {
+    // Safeguard: Naval fleets must strictly remain in coastal/port/strait waters or open sea, never inland
+    if (isNavalUnit(army.unitType) && !army.isAtOpenSea) {
       const curCheck = state.provinces[army.provinceId];
       if (curCheck && !isCoastalWatersProvince(curCheck)) {
         const seaFallback = Object.values(state.provinces).find(
@@ -1996,6 +2119,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
           army.targetProvinceId = null;
           army.routeQueue = [];
           army.moveProgress = 0;
+          needNavalPortRefresh = true;
         } else {
           delete state.armies[army.id];
           continue;
@@ -2012,12 +2136,82 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
       if (noOil) {
         army.targetProvinceId = null;
         army.routeQueue = [];
+        army.seaWaypoints = [];
+        army.targetSeaX = null;
+        army.targetSeaY = null;
         army.moveProgress = 0;
         army.morale = Math.max(10, army.morale - 2);
       }
     } else {
       army.outOfFuel = false;
       army.fuelLevel = 100;
+    }
+
+    // Free open-sea sailing advancement (smooth world-coordinate travel across oceans/seas)
+    if (isNavalUnit(army.unitType) && army.seaWaypoints && army.seaWaypoints.length > 0 && !army.outOfFuel) {
+      let curPos = getNavalWorldPosition(army, state);
+      let remMove = army.unitType === 'submarine' ? 28 : army.unitType === 'carrier' ? 24 : army.unitType === 'navy' ? 26 : 20;
+      while (remMove > 0 && army.seaWaypoints.length > 0) {
+        const nextWp = army.seaWaypoints[0];
+        const dx = nextWp.x - curPos.x;
+        const dy = nextWp.y - curPos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= remMove) {
+          curPos = { x: nextWp.x, y: nextWp.y };
+          remMove -= dist;
+          army.seaWaypoints.shift();
+        } else {
+          const frac = remMove / dist;
+          curPos = {
+            x: Number((curPos.x + dx * frac).toFixed(2)),
+            y: Number((curPos.y + dy * frac).toFixed(2)),
+          };
+          remMove = 0;
+        }
+      }
+      army.seaX = curPos.x;
+      army.seaY = curPos.y;
+      army.isAtOpenSea = true;
+
+      if (army.seaWaypoints.length === 0) {
+        army.targetSeaX = null;
+        army.targetSeaY = null;
+        army.isNavalTransport = false;
+        army.orderType = 'defend';
+        army.moveDaysRemaining = 0;
+        const dockId = army.destinationProvinceId;
+        army.destinationProvinceId = null;
+        if (dockId !== null && dockId !== undefined && state.provinces[dockId]?.portAnchor) {
+          const dp = state.provinces[dockId];
+          if (Math.hypot(dp.portAnchor!.x - curPos.x, dp.portAnchor!.y - curPos.y) <= 10) {
+            army.provinceId = dockId;
+            army.isAtOpenSea = false;
+            needNavalPortRefresh = true;
+          }
+        } else {
+          const nearestCoast = findNearestCoastalProvince(state, curPos.x, curPos.y, 40);
+          if (nearestCoast) {
+            army.provinceId = nearestCoast.id;
+            if (nearestCoast.portAnchor && Math.hypot(nearestCoast.portAnchor.x - curPos.x, nearestCoast.portAnchor.y - curPos.y) <= 7) {
+              army.isAtOpenSea = false;
+              needNavalPortRefresh = true;
+            }
+          }
+        }
+      } else {
+        let totalLeft = 0;
+        let lx = curPos.x;
+        let ly = curPos.y;
+        for (const wp of army.seaWaypoints) {
+          totalLeft += Math.hypot(wp.x - lx, wp.y - ly);
+          lx = wp.x;
+          ly = wp.y;
+        }
+        const spd = army.unitType === 'submarine' ? 28 : army.unitType === 'carrier' ? 24 : army.unitType === 'navy' ? 26 : 20;
+        army.moveDaysRemaining = Math.max(1, Math.ceil(totalLeft / spd));
+      }
+      army.supply = Math.min(100, army.supply + 2);
+      continue;
     }
 
     const supplied = army.isRebelMilitia ? true : hasSupplyConnection(state, army);
@@ -2107,7 +2301,7 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         army.provinceId = targetProv.id;
         army.targetProvinceId = null;
         if (isNavalUnit(army.unitType)) {
-          refreshNavalPortOffsets(state);
+          needNavalPortRefresh = true;
         } else if (army.ownerId === state.playerCountryId) {
           checkBorderTroopBuildupDialogue(state, army.ownerId, targetProv.id);
         }
@@ -2169,6 +2363,9 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         }
       }
     }
+  }
+  if (needNavalPortRefresh) {
+    refreshNavalPortOffsets(state);
   }
 
   // 1b. Ensure any province containing opposing armies immediately engages in battle

@@ -52,7 +52,6 @@ import {
 } from '../engine/internationalTrade';
 import { getCanalAvailable, WORLD_CANALS } from '../data/worldWaterAndDams';
 import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
-import { triggerContextualLeaderDialogue } from '../engine/leaderDialogues';
 
 type TradeTabId =
   | 'market'
@@ -627,9 +626,6 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
                                 transitCountryId: ctTransitId || null,
                                 participantIds: ctMultilateral ? [playerC.id, partnerId, ctExtraPartnerId] : undefined,
                               });
-                              if (res.ok) {
-                                triggerContextualLeaderDialogue(d, 'trade_summit', partnerId, { actionId: ctCommodity });
-                              }
                               return res.msg;
                             })
                           }

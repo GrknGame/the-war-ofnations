@@ -302,6 +302,7 @@ export function refreshNavalPortOffsets(state: GameState): void {
   const byProv = new Map<number, ArmyUnit[]>();
   for (const a of Object.values(state.armies)) {
     if (!isNavalUnitType(a.unitType)) continue;
+    if (a.isAtOpenSea && a.seaX !== undefined && a.seaY !== undefined) continue;
     if (!byProv.has(a.provinceId)) byProv.set(a.provinceId, []);
     byProv.get(a.provinceId)!.push(a);
   }
@@ -393,7 +394,7 @@ export function spawnNavalUnit(
   }
 
   const sameProvShips = Object.values(state.armies).filter(
-    (a) => a.provinceId === portProvinceId && isNavalUnitType(a.unitType)
+    (a) => a.provinceId === portProvinceId && isNavalUnitType(a.unitType) && !a.isAtOpenSea
   );
   const offset = computeNavalSlotOffset(sameProvShips.length);
   const id = `ARMY_${Date.now()}_${Math.floor(Math.random() * 99999)}`;
@@ -420,92 +421,463 @@ export function spawnNavalUnit(
     fuelLevel: opts.noFuel ? 0 : 100,
     outOfFuel: opts.noFuel,
     mapOffset: offset,
+    seaX: prov.portAnchor?.x,
+    seaY: prov.portAnchor?.y,
+    targetSeaX: null,
+    targetSeaY: null,
+    seaWaypoints: [],
+    isAtOpenSea: false,
   };
 
   state.armies[id] = unit;
   return { ok: true, army: unit, msg: `${prov.name} limanında deniz birimi göreve hazır.` };
 }
 
-// ── SEA-ONLY WATER GRAPH & PATHFINDING ─────────────────────────────────────
+// ── FAST CACHED SPATIAL LAND GRID & FREE OPEN-SEA A* PATHFINDING ────────────
 
-interface SeaGraphCache {
+const SEA_GRID_CELL = 6; // High-resolution navigation grid (~367x200) keeps Bosphorus/Dardanelles/Gibraltar open
+const SEA_MAP_W = 2200;
+const SEA_MAP_H = 1200;
+const SUB_OFFSETS: ReadonlyArray<[number, number]> = [
+  [0, 0],
+  [-1.5, -1.5],
+  [1.5, -1.5],
+  [-1.5, 1.5],
+  [1.5, 1.5],
+  [0, -2.2],
+  [0, 2.2],
+  [-2.2, 0],
+  [2.2, 0],
+];
+
+interface LandGridCache {
   provCount: number;
-  adj: Map<number, Array<{ to: number; dist: number }>>;
+  scenarioId: string;
+  boxes: LandBBox[];
+  grid: Map<string, LandBBox[]>;
+  oceanCols: number;
+  oceanRows: number;
+  oceanWalkable: Uint8Array; // 0 = solid land, 1 = open water, 2 = narrow strait water edge
+  coastalProvs: Province[];
 }
 
-let cachedSeaGraph: SeaGraphCache | null = null;
+let cachedLandGrid: LandGridCache | null = null;
+let cachedSeaGraph: { provCount: number; scenarioId: string; adj: Map<number, Array<{ to: number; dist: number }>> } | null = null;
 
-function isSegmentClearOfLand(
+function getOrBuildLandCache(state: GameState): LandGridCache {
+  const provList = Object.values(state.provinces);
+  if (
+    cachedLandGrid &&
+    cachedLandGrid.provCount === provList.length &&
+    cachedLandGrid.scenarioId === state.scenarioId
+  ) {
+    return cachedLandGrid;
+  }
+
+  const boxes = buildProvinceBBoxes(state.provinces);
+  const grid = buildLandSpatialGrid(boxes);
+  const oceanCols = Math.ceil(SEA_MAP_W / SEA_GRID_CELL);
+  const oceanRows = Math.ceil(SEA_MAP_H / SEA_GRID_CELL);
+  const oceanWalkable = new Uint8Array(oceanCols * oceanRows);
+
+  for (let r = 0; r < oceanRows; r++) {
+    const wy = (r + 0.5) * SEA_GRID_CELL;
+    for (let c = 0; c < oceanCols; c++) {
+      const wx = (c + 0.5) * SEA_GRID_CELL;
+      if (!isInsideAnyLandGrid(wx, wy, grid)) {
+        oceanWalkable[r * oceanCols + c] = 1;
+      } else {
+        // Keep narrow navigable straits (Bosphorus, Dardanelles, Suez, Gibraltar) open as high-cost edges
+        let hasWaterSub = false;
+        for (let k = 1; k < 5; k++) {
+          const [ox, oy] = SUB_OFFSETS[k];
+          if (!isInsideAnyLandGrid(wx + ox, wy + oy, grid)) {
+            hasWaterSub = true;
+            break;
+          }
+        }
+        oceanWalkable[r * oceanCols + c] = hasWaterSub ? 2 : 0;
+      }
+    }
+  }
+
+  const coastalProvs = provList.filter((p) => p.portAnchor && p.portAnchor.waterKind === 'sea');
+  cachedLandGrid = {
+    provCount: provList.length,
+    scenarioId: state.scenarioId,
+    boxes,
+    grid,
+    oceanCols,
+    oceanRows,
+    oceanWalkable,
+    coastalProvs,
+  };
+  return cachedLandGrid;
+}
+
+function getSafeCellWaterPoint(cache: LandGridCache, col: number, row: number): { x: number; y: number } {
+  const cx = (col + 0.5) * SEA_GRID_CELL;
+  const cy = (row + 0.5) * SEA_GRID_CELL;
+  if (!isInsideAnyLandGrid(cx, cy, cache.grid)) {
+    return { x: Number(cx.toFixed(2)), y: Number(cy.toFixed(2)) };
+  }
+  for (let k = 1; k < SUB_OFFSETS.length; k++) {
+    const tx = cx + SUB_OFFSETS[k][0];
+    const ty = cy + SUB_OFFSETS[k][1];
+    if (!isInsideAnyLandGrid(tx, ty, cache.grid)) {
+      return { x: Number(tx.toFixed(2)), y: Number(ty.toFixed(2)) };
+    }
+  }
+  return { x: Number(cx.toFixed(2)), y: Number(cy.toFixed(2)) };
+}
+
+export function isWorldPointOnLand(state: GameState, wx: number, wy: number): boolean {
+  const cache = getOrBuildLandCache(state);
+  return isInsideAnyLandGrid(wx, wy, cache.grid);
+}
+
+export function isWaterSegmentClear(
+  state: GameState,
   ax: number,
   ay: number,
   bx: number,
   by: number,
-  boxes: LandBBox[],
-  samples: number
+  maxSamples = 140
 ): boolean {
+  const dist = Math.hypot(bx - ax, by - ay);
+  if (dist < 1) return true;
+  const cache = getOrBuildLandCache(state);
+  const samples = Math.min(maxSamples, Math.max(3, Math.ceil(dist / 2.2)));
   for (let s = 1; s < samples; s++) {
     const t = s / samples;
     const x = ax + (bx - ax) * t;
     const y = ay + (by - ay) * t;
-    if (isInsideAnyLandBox(x, y, boxes)) return false;
+    if (isInsideAnyLandGrid(x, y, cache.grid)) return false;
   }
   return true;
 }
 
+export function snapToNearestWater(
+  state: GameState,
+  wx: number,
+  wy: number,
+  maxRadius = 18
+): { x: number; y: number } | null {
+  const clampedX = Math.max(4, Math.min(SEA_MAP_W - 4, wx));
+  const clampedY = Math.max(4, Math.min(SEA_MAP_H - 4, wy));
+  const cache = getOrBuildLandCache(state);
+  if (!isInsideAnyLandGrid(clampedX, clampedY, cache.grid)) {
+    return { x: Number(clampedX.toFixed(2)), y: Number(clampedY.toFixed(2)) };
+  }
+  for (let r = 2.5; r <= maxRadius; r += 2.5) {
+    const steps = r <= 6 ? 12 : 20;
+    for (let k = 0; k < steps; k++) {
+      const ang = (k * Math.PI * 2) / steps;
+      const tx = Math.max(4, Math.min(SEA_MAP_W - 4, clampedX + Math.cos(ang) * r));
+      const ty = Math.max(4, Math.min(SEA_MAP_H - 4, clampedY + Math.sin(ang) * r));
+      if (!isInsideAnyLandGrid(tx, ty, cache.grid)) {
+        return { x: Number(tx.toFixed(2)), y: Number(ty.toFixed(2)) };
+      }
+    }
+  }
+  return null;
+}
+
+export function findNearestCoastalProvince(
+  state: GameState,
+  wx: number,
+  wy: number,
+  maxDist = 48
+): Province | null {
+  const cache = getOrBuildLandCache(state);
+  let best: Province | null = null;
+  let bestD = maxDist;
+  for (const p of cache.coastalProvs) {
+    if (!p.portAnchor) continue;
+    const d = Math.hypot(p.portAnchor.x - wx, p.portAnchor.y - wy);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+export function getNavalWorldPosition(unit: ArmyUnit, state: GameState): { x: number; y: number } {
+  if (unit.seaX !== undefined && unit.seaY !== undefined && Number.isFinite(unit.seaX) && Number.isFinite(unit.seaY)) {
+    return { x: unit.seaX, y: unit.seaY };
+  }
+  const p = state.provinces[unit.provinceId];
+  if (p?.portAnchor) return { x: p.portAnchor.x, y: p.portAnchor.y };
+  if (p) return { x: p.cx, y: p.cy };
+  return { x: 1100, y: 500 };
+}
+
+/**
+ * Fast, bounded open-sea pathfinder (always terminates in <10ms, ZERO browser freezes).
+ * Routes accurately through Bosphorus, Dardanelles, Aegean, Gibraltar, and around peninsulas
+ * without jumping across land.
+ */
+export function findOpenSeaWaypoints(
+  state: GameState,
+  startX: number,
+  startY: number,
+  goalX: number,
+  goalY: number
+): Array<{ x: number; y: number }> {
+  const sx = Math.max(4, Math.min(SEA_MAP_W - 4, startX));
+  const sy = Math.max(4, Math.min(SEA_MAP_H - 4, startY));
+  const gx = Math.max(4, Math.min(SEA_MAP_W - 4, goalX));
+  const gy = Math.max(4, Math.min(SEA_MAP_H - 4, goalY));
+
+  if (Math.hypot(gx - sx, gy - sy) < 1.5) return [];
+
+  // 1. Direct open-water fast path (strict 2.2-unit spacing so narrow peninsulas are never crossed)
+  if (isWaterSegmentClear(state, sx, sy, gx, gy, 180)) {
+    return [{ x: Number(gx.toFixed(2)), y: Number(gy.toFixed(2)) }];
+  }
+
+  // 2. High-resolution bounded ocean-grid A* (routes around peninsulas, islands, and through straits)
+  const cache = getOrBuildLandCache(state);
+  const { oceanCols: cols, oceanRows: rows, oceanWalkable: walk } = cache;
+
+  const nearestWalkableCell = (wx: number, wy: number): [number, number] | null => {
+    const c0 = Math.max(0, Math.min(cols - 1, Math.floor(wx / SEA_GRID_CELL)));
+    const r0 = Math.max(0, Math.min(rows - 1, Math.floor(wy / SEA_GRID_CELL)));
+    if (walk[r0 * cols + c0] > 0) return [c0, r0];
+    for (let rad = 1; rad <= 6; rad++) {
+      for (let dr = -rad; dr <= rad; dr++) {
+        for (let dc = -rad; dc <= rad; dc++) {
+          if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+          const nc = c0 + dc;
+          const nr = r0 + dr;
+          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows && walk[nr * cols + nc] > 0) {
+            return [nc, nr];
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const startCell = nearestWalkableCell(sx, sy);
+  const goalCell = nearestWalkableCell(gx, gy);
+  if (!startCell || !goalCell) {
+    return [];
+  }
+
+  const startIdx = startCell[1] * cols + startCell[0];
+  const goalIdx = goalCell[1] * cols + goalCell[0];
+  if (startIdx === goalIdx) {
+    return [{ x: Number(gx.toFixed(2)), y: Number(gy.toFixed(2)) }];
+  }
+
+  const totalCells = cols * rows;
+  const gScore = new Float32Array(totalCells);
+  gScore.fill(1e9);
+  const parent = new Int32Array(totalCells);
+  parent.fill(-1);
+  const closed = new Uint8Array(totalCells);
+
+  gScore[startIdx] = 0;
+  const heapIdx: number[] = [startIdx];
+  const heapF: number[] = [Math.hypot(goalCell[0] - startCell[0], goalCell[1] - startCell[1])];
+
+  const heapPush = (idx: number, f: number) => {
+    let i = heapIdx.length;
+    heapIdx.push(idx);
+    heapF.push(f);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heapF[p] <= heapF[i]) break;
+      const ti = heapIdx[p]; heapIdx[p] = heapIdx[i]; heapIdx[i] = ti;
+      const tf = heapF[p]; heapF[p] = heapF[i]; heapF[i] = tf;
+      i = p;
+    }
+  };
+  const heapPop = (): number => {
+    const top = heapIdx[0];
+    const lastI = heapIdx.pop()!;
+    const lastF = heapF.pop()!;
+    if (heapIdx.length > 0) {
+      heapIdx[0] = lastI;
+      heapF[0] = lastF;
+      let i = 0;
+      const n = heapIdx.length;
+      while (true) {
+        let best = i;
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        if (l < n && heapF[l] < heapF[best]) best = l;
+        if (r < n && heapF[r] < heapF[best]) best = r;
+        if (best === i) break;
+        const ti = heapIdx[best]; heapIdx[best] = heapIdx[i]; heapIdx[i] = ti;
+        const tf = heapF[best]; heapF[best] = heapF[i]; heapF[i] = tf;
+        i = best;
+      }
+    }
+    return top;
+  };
+
+  const dirs: ReadonlyArray<[number, number, number]> = [
+    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+    [1, 1, 1.414], [-1, 1, 1.414], [1, -1, 1.414], [-1, -1, 1.414],
+  ];
+
+  let found = false;
+  let bestIdx = startIdx;
+  let bestH = Math.hypot(goalCell[0] - startCell[0], goalCell[1] - startCell[1]);
+  let iters = 0;
+  const MAX_ITERS = 6500;
+  while (heapIdx.length > 0 && iters < MAX_ITERS) {
+    iters++;
+    const cur = heapPop();
+    if (cur === goalIdx) {
+      found = true;
+      break;
+    }
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const cr = Math.floor(cur / cols);
+    const cc = cur - cr * cols;
+    const curG = gScore[cur];
+
+    for (const [dc, dr, stepCost] of dirs) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const nIdx = nr * cols + nc;
+      const cellType = walk[nIdx];
+      if (closed[nIdx] || cellType === 0) continue;
+      // Prefer open water (1.0x) and only squeeze through narrow strait cells (2.4x) when needed
+      const penalty = cellType === 2 ? 2.4 : 1.0;
+      const tentativeG = curG + stepCost * penalty;
+      if (tentativeG < gScore[nIdx]) {
+        gScore[nIdx] = tentativeG;
+        parent[nIdx] = cur;
+        const h = Math.hypot(goalCell[0] - nc, goalCell[1] - nr);
+        if (h < bestH) {
+          bestH = h;
+          bestIdx = nIdx;
+        }
+        heapPush(nIdx, tentativeG + h);
+      }
+    }
+  }
+
+  // If disconnected or past iteration budget, sail as close as legally possible over water (never across land!)
+  const endIdx = found ? goalIdx : bestIdx;
+  if (endIdx === startIdx) {
+    return [];
+  }
+
+  const rawPts: Array<{ x: number; y: number }> = [];
+  let trace = endIdx;
+  while (trace !== -1 && trace !== startIdx) {
+    const tr = Math.floor(trace / cols);
+    const tc = trace - tr * cols;
+    rawPts.push(getSafeCellWaterPoint(cache, tc, tr));
+    trace = parent[trace];
+  }
+  rawPts.reverse();
+  if (found && rawPts.length > 0) {
+    rawPts[rawPts.length - 1] = { x: Number(gx.toFixed(2)), y: Number(gy.toFixed(2)) };
+  }
+
+  // Greedy water-safe line-of-sight smoothing (strict 2.2-unit checks keep routes off beaches and peninsulas)
+  const smoothed: Array<{ x: number; y: number }> = [];
+  let curPt = { x: sx, y: sy };
+  let i = 0;
+  while (i < rawPts.length) {
+    let farthest = i;
+    const lookLimit = Math.min(rawPts.length - 1, i + 12);
+    for (let j = lookLimit; j > i; j--) {
+      if (isWaterSegmentClear(state, curPt.x, curPt.y, rawPts[j].x, rawPts[j].y, 48)) {
+        farthest = j;
+        break;
+      }
+    }
+    smoothed.push(rawPts[farthest]);
+    curPt = rawPts[farthest];
+    i = farthest + 1;
+  }
+
+  return smoothed;
+}
+
 function getOrBuildSeaGraph(state: GameState): Map<number, Array<{ to: number; dist: number }>> {
   const provList = Object.values(state.provinces);
-  if (cachedSeaGraph && cachedSeaGraph.provCount === provList.length) {
+  if (
+    cachedSeaGraph &&
+    cachedSeaGraph.provCount === provList.length &&
+    cachedSeaGraph.scenarioId === state.scenarioId
+  ) {
     return cachedSeaGraph.adj;
   }
 
   ensurePortAnchorsOnState(state);
-  const boxes = buildProvinceBBoxes(state.provinces);
-  const seaNodes = provList.filter((p) => p.portAnchor && p.portAnchor.waterKind === 'sea');
+  const cache = getOrBuildLandCache(state);
+  const seaNodes = cache.coastalProvs;
   const adj = new Map<number, Array<{ to: number; dist: number }>>();
   for (const p of seaNodes) adj.set(p.id, []);
 
-  // Connect adjacent coastal neighbors first + short/medium clear-water hops
-  for (let i = 0; i < seaNodes.length; i++) {
-    const a = seaNodes[i];
+  // Spatial-grid accelerated sparse coastal adjacency (O(N * local neighbors), ZERO freeze!)
+  const nodeGrid = new Map<string, Province[]>();
+  const CELL = 90;
+  for (const p of seaNodes) {
+    const key = `${Math.floor(p.portAnchor!.x / CELL)},${Math.floor(p.portAnchor!.y / CELL)}`;
+    let arr = nodeGrid.get(key);
+    if (!arr) {
+      arr = [];
+      nodeGrid.set(key, arr);
+    }
+    arr.push(p);
+  }
+
+  for (const a of seaNodes) {
     const pa = a.portAnchor!;
+    const cx = Math.floor(pa.x / CELL);
+    const cy = Math.floor(pa.y / CELL);
     const directSet = new Set(a.neighbors);
-    const localCandidates: Array<{ id: number; dist: number; direct: boolean }> = [];
+    const candidates: Array<{ b: Province; dist: number; direct: boolean }> = [];
 
-    for (let j = i + 1; j < seaNodes.length; j++) {
-      const b = seaNodes[j];
-      const pb = b.portAnchor!;
-      const d = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-      const isDirect = directSet.has(b.id);
-      if (!isDirect && d > 340) continue;
-
-      const sampleCount = d > 180 ? 9 : d > 85 ? 5 : 3;
-      if (isDirect && d < 65) {
-        adj.get(a.id)!.push({ to: b.id, dist: d });
-        adj.get(b.id)!.push({ to: a.id, dist: d });
-      } else if (isSegmentClearOfLand(pa.x, pa.y, pb.x, pb.y, boxes, sampleCount)) {
-        localCandidates.push({ id: b.id, dist: d, direct: isDirect });
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        const list = nodeGrid.get(`${cx + dx},${cy + dy}`);
+        if (!list) continue;
+        for (const b of list) {
+          if (b.id <= a.id) continue;
+          const pb = b.portAnchor!;
+          const d = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+          const isDirect = directSet.has(b.id);
+          if (!isDirect && d > 190) continue;
+          candidates.push({ b, dist: d, direct: isDirect });
+        }
       }
     }
 
-    // Keep graph sparse & fast (direct + nearest clear-water sea lanes)
-    localCandidates.sort((x, y) => x.dist - y.dist);
+    candidates.sort((x, y) => x.dist - y.dist);
     let kept = 0;
-    for (const c of localCandidates) {
-      if (c.direct || c.dist <= 95 || kept < 12) {
-        adj.get(a.id)!.push({ to: c.id, dist: c.dist });
-        adj.get(c.id)!.push({ to: a.id, dist: c.dist });
+    for (const c of candidates) {
+      if (kept >= 10 && !c.direct) break;
+      const pb = c.b.portAnchor!;
+      if (
+        (c.direct && c.dist < 55) ||
+        isWaterSegmentClear(state, pa.x, pa.y, pb.x, pb.y, 12)
+      ) {
+        adj.get(a.id)!.push({ to: c.b.id, dist: c.dist });
+        adj.get(c.b.id)!.push({ to: a.id, dist: c.dist });
         kept++;
       }
     }
   }
 
-  cachedSeaGraph = { provCount: provList.length, adj };
+  cachedSeaGraph = { provCount: provList.length, scenarioId: state.scenarioId, adj };
   return adj;
 }
 
 /**
- * Computes a sea-only multi-hop waypoint path between coastal/strait provinces so naval units
- * travel around coastlines & across open seas instead of cutting inland across continents.
+ * Computes a fast, spatial-grid-accelerated sea route between coastal/strait provinces.
  */
 export function findSeaRoute(
   state: GameState,
@@ -518,7 +890,6 @@ export function findSeaRoute(
   const goalP = state.provinces[goalProvId];
   if (!startP?.portAnchor || !goalP?.portAnchor) return null;
 
-  // Same closed lake movement
   if (startP.portAnchor.waterKind === 'lake' || goalP.portAnchor.waterKind === 'lake') {
     if (startP.lakeNearId && startP.lakeNearId === goalP.lakeNearId) {
       return [goalProvId];
@@ -527,9 +898,7 @@ export function findSeaRoute(
   }
 
   const adj = getOrBuildSeaGraph(state);
-  const startNeighbors = adj.get(startProvId);
-  const goalNeighbors = adj.get(goalProvId);
-  if (!startNeighbors || !goalNeighbors) return null;
+  if (!adj.has(startProvId) || !adj.has(goalProvId)) return null;
 
   const dist = new Map<number, number>([[startProvId, 0]]);
   const prev = new Map<number, number>();
@@ -537,7 +906,7 @@ export function findSeaRoute(
   const pq: Array<{ id: number; cost: number }> = [{ id: startProvId, cost: 0 }];
 
   let iters = 0;
-  while (pq.length > 0 && iters < 3500) {
+  while (pq.length > 0 && iters < 2400) {
     iters++;
     let best = 0;
     for (let i = 1; i < pq.length; i++) {

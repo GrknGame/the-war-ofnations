@@ -345,12 +345,17 @@ export function renderPortraitSVG(
   const headFill = style === 'simple' ? skin : `url(#pskin_${uid})`;
   const studioShading =
     style === 'realistic'
-      ? `<ellipse cx="47" cy="54" rx="4.5" ry="2.2" fill="#e11d48" opacity="0.08"/>
-         <ellipse cx="73" cy="54" rx="4.5" ry="2.2" fill="#e11d48" opacity="0.08"/>
-         <ellipse cx="60" cy="33" rx="11" ry="4.5" fill="${skinLight}" opacity="0.32"/>`
+      ? `<ellipse cx="47" cy="54" rx="5" ry="2.6" fill="#d9534f" opacity="0.1"/>
+         <ellipse cx="73" cy="54" rx="5" ry="2.6" fill="#d9534f" opacity="0.1"/>
+         <ellipse cx="60" cy="32" rx="12" ry="5" fill="${skinLight}" opacity="0.34"/>
+         <path d="M44,58 C48,68 54,73 60,74 C66,73 72,68 76,58 C72,65 66,69 60,70 C54,69 48,65 44,58 Z" fill="${skinShadow}" opacity="0.38"/>
+         <path d="M51,70 Q60,77 69,70 L69,75 Q60,81 51,75 Z" fill="${skinDeepShadow}" opacity="0.35"/>`
+      : style === 'illustration'
+      ? `<ellipse cx="60" cy="33" rx="10" ry="4" fill="${skinLight}" opacity="0.24"/>
+         <path d="M51,70 Q60,76 69,70 L69,74 Q60,79 51,74 Z" fill="${skinShadow}" opacity="0.32"/>`
       : '';
 
-  const svg = `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block;border-radius:6px;">
+  const svg = `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block;border-radius:8px;">
     ${bgGradient}
     <g ${filterAttr}>
       ${backHairSvg}
@@ -358,10 +363,12 @@ export function renderPortraitSVG(
       <path d="M51,70 L51,86 C54,90 66,90 69,86 L69,70 Z" fill="${skinShadow}"/>
       <ellipse cx="38" cy="49" rx="3.5" ry="6" fill="${skinShadow}"/>
       <ellipse cx="82" cy="49" rx="3.5" ry="6" fill="${skinShadow}"/>
-      <path d="${headPath}" fill="${headFill}" stroke="${skinShadow}" stroke-width="0.8"/>
+      <path d="${headPath}" fill="${headFill}" stroke="${skinShadow}" stroke-width="0.7"/>
       ${studioShading}
-      <path d="M60,44 L58,55 L62,55" fill="none" stroke="${skinShadow}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="${mouthPath}" fill="none" stroke="#9f584c" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M60,43 L57.8,54.5 Q60,56.2 62.2,54.5" fill="none" stroke="${skinShadow}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="60" cy="55.3" rx="2.8" ry="1.1" fill="${skinShadow}" opacity="0.28"/>
+      <path d="${mouthPath}" fill="none" stroke="#8f4c42" stroke-width="1.75" stroke-linecap="round"/>
+      <path d="M55.5,67.2 Q60,68.8 64.5,67.2" fill="none" stroke="${skinShadow}" stroke-width="0.9" opacity="0.4" stroke-linecap="round"/>
       ${eyesSvg}
       ${wrinklesSvg}
       ${facialHairSvg}

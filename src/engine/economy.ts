@@ -215,7 +215,7 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
 
   const leader = state.characters[country.leaderId];
   const leaderFinance = leader ? leader.stats.finance : 25;
-  const economistBonus = 1 + (country.cabinet.economistSkill || 20) * 0.0035;
+  const economistBonus = Math.max(0.94, Math.min(1.07, 1 + ((country.cabinet.economistSkill || 50) - 50) * 0.0014));
   const taxBd = getEffectiveTaxBreakdown(country);
   const taxSectorFx = computeDetailedTaxEffects(taxBd);
   const effectiveHeadlineRate = country.economy.taxBreakdown
@@ -320,8 +320,8 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
   }
 
   // Scale pre-built & province building cashflow realistically so tax revenue remains the core national income (65-75%)
-  const BUILDING_REV_SCALE = 0.075;
-  const BUILDING_UPKEEP_SCALE = 0.065;
+  const BUILDING_REV_SCALE = 0.055;
+  const BUILDING_UPKEEP_SCALE = 0.072;
 
   const totalResMult = mods.resourceMult * (1 + leaderFinance * 0.0025);
   for (const k of Object.keys(resProd) as TradableResource[]) {
@@ -346,10 +346,10 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
       ? (24 + (controlledOwnedCount - 24) * 0.45) / controlledOwnedCount
       : 1.0;
 
-  // Tax income is the primary revenue pillar; sector taxes affect real corporate/trade activity
+  // Tax income is the primary revenue pillar; tight near-break-even baseline rewards growth, trade, and smart budgeting
   const rawTaxIncome =
     baseTax *
-    2.45 *
+    2.12 *
     polyScale *
     mods.taxMult *
     lawMod.taxMult *
@@ -360,7 +360,7 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     armedDragFactor *
     classFactor;
   const scaledBuildingAndStrait =
-    (buildingRev * BUILDING_REV_SCALE * polyScale * taxSectorFx.corpActivityMult + straitBonus * 0.65) *
+    (buildingRev * BUILDING_REV_SCALE * polyScale * taxSectorFx.corpActivityMult + straitBonus * 0.52) *
     warEconomyDrag *
     sanctionFactor *
     armedDragFactor *
@@ -374,7 +374,7 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     180,
     (rawTaxIncome + scaledBuildingAndStrait * 0.35) / Math.max(0.25, taxMetrics.effectiveTaxFactor)
   );
-  const fiscalScale = Math.max(controlledOwnedCount * 11.5, effectiveTaxAt22Baseline * 0.56);
+  const fiscalScale = Math.max(controlledOwnedCount * 11.0, effectiveTaxAt22Baseline * 0.53);
 
   // Expenses (balanced military, personnel salaries, fuel logistics, state programs & armed-group drag)
   const armies = preIndexed ? preIndexed.armies : Object.values(state.armies).filter((a) => a.ownerId === country.id);
@@ -390,11 +390,11 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
 
   // Personel maaşları (kamu görevlileri + mevcut asker/subay maaşı)
   const personnelCost = Math.round(
-    (fiscalScale * 0.4 + (totalDeployedTroops / 1000) * 4.8) * mobilizationMult
+    (fiscalScale * 0.38 + (totalDeployedTroops / 1000) * 5.0) * mobilizationMult
   );
   // Askerî bakım & teçhizat gideri
   const milCost = Math.round(
-    (armyCount * 40 + (country.economy.spending.military / 100) * Math.max(12, fiscalScale * 0.54)) *
+    (armyCount * 42 + (country.economy.spending.military / 100) * Math.max(12, fiscalScale * 0.52)) *
       mobilizationMult *
       warMaintMult
   );
@@ -408,13 +408,13 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
   );
 
   const welfareCost = Math.round(
-    (country.economy.spending.welfare / 100) * Math.max(10, fiscalScale * 0.52) * lawMod.welfareCostMult +
+    (country.economy.spending.welfare / 100) * Math.max(10, fiscalScale * 0.50) * lawMod.welfareCostMult +
       (country.policyState?.subsidyExpenseMonthly || 0)
   );
-  const researchCost = Math.round((country.economy.spending.research / 100) * Math.max(8, fiscalScale * 0.4));
-  const intelCost = Math.round((country.economy.spending.intel / 100) * Math.max(6, fiscalScale * 0.3));
+  const researchCost = Math.round((country.economy.spending.research / 100) * Math.max(8, fiscalScale * 0.38));
+  const intelCost = Math.round((country.economy.spending.intel / 100) * Math.max(6, fiscalScale * 0.28));
   const mediaCostMult = leader?.traits.includes('charismatic_orator') ? 0.7 : 1.0;
-  const mediaCost = Math.round((country.mediaControl / 100) * Math.max(6, fiscalScale * 0.22) * mediaCostMult);
+  const mediaCost = Math.round((country.mediaControl / 100) * Math.max(6, fiscalScale * 0.20) * mediaCostMult);
   const interestPayment = Math.round((country.economy.debt * (country.economy.interestRate / 100)) / 12);
   const veteranCost = country.veteranPensionActive ? Math.round(65 + controlledOwnedCount * 4) : 0;
 

@@ -36,7 +36,6 @@ import {
   terminateAgreement,
 } from '../engine/internationalTrade';
 import { cancelTradeContract } from '../engine/economy';
-import { triggerContextualLeaderDialogue } from '../engine/leaderDialogues';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
 import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
 import { getCountryNameIntl, useTranslation } from '../i18n/translations';
@@ -1122,7 +1121,6 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           settlementCurrency,
                         });
                         if (res.ok) {
-                          triggerContextualLeaderDialogue(d, 'treaty_summit', partnerId, { actionId: agType, lang });
                           setWizardStep(1);
                           setSubTab('active');
                         }

@@ -1,5 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Dices, Search, ArrowLeft, Play, Users, Plus, Trash2 } from 'lucide-react';
+import {
+  Dices,
+  Search,
+  ArrowLeft,
+  Play,
+  Users,
+  Plus,
+  Trash2,
+  Upload,
+  Image as ImageIcon,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  X,
+} from 'lucide-react';
 import {
   GOVERNMENTS,
   HISTORICAL_CHARACTERS,
@@ -19,7 +33,7 @@ import {
 import { CustomExtendedRelative, GameSetupOptions, WorldMapRaw } from '../engine/state';
 import { GovernmentType, Language, PortraitDNA, ScenarioId } from '../types/game';
 import { TRANSLATIONS, getCountryNameIntl } from '../i18n/translations';
-import { PortraitAvatar } from './PortraitAvatar';
+import { PORTRAIT_GALLERY, PortraitAvatar } from './PortraitAvatar';
 import { generateRandomDNA, generateSeededPeopleDNA } from '../visuals/portrait';
 import {
   generateRandomPartyLeaderName,
@@ -28,6 +42,7 @@ import {
   getScenarioRealLeaderName,
 } from '../data/politicalParties';
 import { getRealLeaderFamily } from '../data/realLeaderFamilies';
+import menuBackdrop from '../assets/images/menu_warroom_globe_1797688399169.jpg';
 
 interface Props {
   mapData: WorldMapRaw;
@@ -37,6 +52,7 @@ interface Props {
 }
 
 export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }) => {
+  const isEn = lang === 'en';
   const t = TRANSLATIONS[lang] || TRANSLATIONS.tr;
   const [scenarioId, setScenarioId] = useState<ScenarioId>('2026');
   const [countryId, setCountryId] = useState<string>('TUR');
@@ -74,6 +90,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
       selectedMeta?.iso3 || 'TUR'
     )
   );
+
+  // Custom Leader portrait source: random auto-aging vs real selected preset / uploaded image
+  const [portraitMode, setPortraitMode] = useState<'random' | 'real'>('random');
+  const [selectedPortraitPreset, setSelectedPortraitPreset] = useState<string | undefined>(undefined);
+  const [customLeaderImageUrl, setCustomLeaderImageUrl] = useState<string | undefined>(undefined);
+  const [showAdvancedDna, setShowAdvancedDna] = useState(false);
 
   // Custom ancestry builder (available only when creating a custom leader)
   const [ancestryEnabled, setAncestryEnabled] = useState(false);
@@ -122,17 +144,17 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
   const realLeaderAge = histPreset?.age || 44 + ((selectedMeta?.rank || 1) % 15);
   const selectedScenarioMeta = useMemo(
-    () =>
-      selectedMeta
-        ? getScenarioCountryMeta(selectedMeta.iso3, scenarioId, selectedMeta)
-        : undefined,
+    () => (selectedMeta ? getScenarioCountryMeta(selectedMeta.iso3, scenarioId, selectedMeta) : undefined),
     [selectedMeta, scenarioId]
   );
 
   const realLeaderDna = useMemo(
     () =>
       histPreset?.dna ||
-      generateRandomDNA('male', (selectedScenarioMeta?.government || selectedMeta?.gov) === 'military_dict' ? 'military' : 'suit'),
+      generateRandomDNA(
+        'male',
+        (selectedScenarioMeta?.government || selectedMeta?.gov) === 'military_dict' ? 'military' : 'suit'
+      ),
     [histPreset?.dna, countryId, scenarioId, selectedScenarioMeta?.government, selectedMeta?.gov]
   );
   const realFamilyPreview = useMemo(
@@ -171,6 +193,34 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         })
       );
     }
+  };
+
+  const handleRandomizePortrait = () => {
+    setDna(generateRandomDNA(gender, dna.outfit));
+    if (portraitMode === 'real') {
+      const pool = PORTRAIT_GALLERY.filter((p) => p.gender === gender);
+      const list = pool.length > 0 ? pool : PORTRAIT_GALLERY;
+      const picked = list[Math.floor(Math.random() * list.length)];
+      setCustomLeaderImageUrl(undefined);
+      setSelectedPortraitPreset(picked.id);
+    } else {
+      setCustomLeaderImageUrl(undefined);
+      setSelectedPortraitPreset(undefined);
+    }
+  };
+
+  const handleLeaderImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPortraitMode('real');
+        setSelectedPortraitPreset(undefined);
+        setCustomLeaderImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleFillCulturalAncestry = () => {
@@ -245,20 +295,62 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const activeRel = RELIGIONS.find((r) => r.id === religionId);
   const activeGov = GOVERNMENTS.find((g) => g.id === government);
 
+  const selectedCountryDisplay = selectedMeta
+    ? getCountryNameIntl(
+        {
+          id: selectedMeta.iso3,
+          iso2: selectedMeta.iso2,
+          iso3: selectedMeta.iso3,
+          nameTR: selectedScenarioMeta?.nameTR || selectedMeta.nameTR,
+          nameEN: selectedScenarioMeta?.nameEN || selectedMeta.nameEN,
+        },
+        lang
+      )
+    : '';
+
+  const filteredGallery = useMemo(() => {
+    const matchesGender = PORTRAIT_GALLERY.filter((p) => p.gender === gender);
+    const others = PORTRAIT_GALLERY.filter((p) => p.gender !== gender);
+    return [...matchesGender, ...others];
+  }, [gender]);
+
   return (
-    <div className="min-h-screen w-full bg-[#090e17] text-slate-100 flex flex-col">
-      <header className="px-6 py-4 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
+    <div className="min-h-screen w-full bg-[#060b14] text-slate-100 flex flex-col relative overflow-hidden">
+      {/* Subtle atmospheric war-room backdrop */}
+      <img
+        src={menuBackdrop}
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        className="pointer-events-none fixed inset-0 w-full h-full object-cover object-center opacity-28 scale-[1.02]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#050912]/90 via-[#060b14]/88 to-[#050912]/95"
+      />
+
+      {/* Modern Sticky Top Bar */}
+      <header className="relative z-20 sticky top-0 px-6 lg:px-8 py-4 border-b border-white/10 bg-[#060b14]/75 backdrop-blur-xl flex items-center justify-between gap-4">
         <button
+          type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          className="px-3.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/12 text-xs font-medium text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           {t.back}
         </button>
-        <h2 className="font-display text-lg text-amber-400 tracking-wide truncate px-3">
-          {t.newGame} — {selectedMeta ? getCountryNameIntl({ id: selectedMeta.iso3, iso2: selectedMeta.iso2, iso3: selectedMeta.iso3, nameTR: selectedScenarioMeta?.nameTR || selectedMeta.nameTR, nameEN: selectedScenarioMeta?.nameEN || selectedMeta.nameEN }, lang) : ''}
-        </h2>
+
+        <div className="min-w-0 text-center">
+          <div className="text-[11px] uppercase tracking-[0.18em] text-amber-400/90 font-semibold">
+            {t.newGame} · {scenarioId}
+          </div>
+          <h2 className="font-display text-lg sm:text-xl font-bold text-white tracking-wide truncate">
+            {selectedCountryDisplay}
+          </h2>
+        </div>
+
         <button
+          type="button"
           onClick={() =>
             onStart({
               scenarioId,
@@ -281,6 +373,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               government,
               traits,
               dna: { ...dna, gender },
+              customLeaderImageUrl:
+                !useHistoricalLeader && portraitMode === 'real' ? customLeaderImageUrl : undefined,
+              leaderPortraitPreset:
+                !useHistoricalLeader && portraitMode === 'real' && !customLeaderImageUrl
+                  ? selectedPortraitPreset
+                  : undefined,
               customAncestry:
                 !useHistoricalLeader && ancestryEnabled
                   ? {
@@ -302,109 +400,160 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   : undefined,
             })
           }
-          className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm flex items-center gap-2 whitespace-nowrap shrink-0"
+          className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 shadow-[0_8px_24px_rgba(245,158,11,0.28)] transition"
         >
           <Play className="w-4 h-4 fill-current" />
           {t.startGame}
         </button>
       </header>
 
-      <div className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto">
-        {/* Column 1: Era & 195-Country Selector */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">{t.selectScenario}</div>
-            {SCENARIOS.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => handleSelectScenario(s.id)}
-                className={`w-full text-left p-2.5 rounded border text-xs transition ${
-                  scenarioId === s.id
-                    ? 'bg-amber-500/15 border-amber-500 text-amber-200'
-                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                <div className="font-semibold">{lang === 'tr' ? s.nameTR : s.nameEN}</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">{lang === 'tr' ? s.descTR : s.descEN}</div>
-              </button>
-            ))}
+      {/* Main 3-Column Glass Workspace */}
+      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto p-5 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto items-start">
+        {/* Column 1: Scenario & Country Selection */}
+        <div className="lg:col-span-4 space-y-5">
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                {t.selectScenario}
+              </span>
+              <span className="text-[11px] text-slate-400 tabular-nums">{scenarioId}</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {SCENARIOS.map((s) => {
+                const active = scenarioId === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSelectScenario(s.id)}
+                    className={`w-full text-left p-3 rounded-xl border text-xs transition ${
+                      active
+                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-100 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.2)]'
+                        : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/25 hover:bg-slate-900/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[13px]">{isEn ? s.nameEN : s.nameTR}</span>
+                      {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                      {isEn ? s.descEN : s.descTR}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">{t.selectCountry}</div>
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                {t.selectCountry}
+              </span>
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {filteredCountries.length}
+              </span>
+            </div>
+
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.searchCountry}
-                className="w-full bg-slate-950 border border-slate-700 rounded pl-8 pr-3 py-1.5 text-xs text-slate-100"
+                className="w-full bg-slate-950/75 border border-white/12 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 transition"
               />
             </div>
-            <div className="flex flex-wrap gap-1">
+
+            <div className="flex flex-wrap gap-1.5">
               {[
-                ['all', lang === 'en' ? 'All' : 'Tümü'],
+                ['all', isEn ? 'All' : 'Tümü'],
                 ['mena', 'MENA'],
-                ['west', lang === 'en' ? 'Europe/West' : 'Avrupa/Batı'],
-                ['asia', lang === 'en' ? 'Asia' : 'Asya'],
-                ['africa', lang === 'en' ? 'Africa' : 'Afrika'],
+                ['west', isEn ? 'Europe/West' : 'Avrupa/Batı'],
+                ['asia', isEn ? 'Asia' : 'Asya'],
+                ['africa', isEn ? 'Africa' : 'Afrika'],
                 ['latam', 'Latin Am.'],
               ].map(([k, lbl]) => (
                 <button
                   key={k}
+                  type="button"
                   onClick={() => setRegionFilter(k)}
-                  className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap shrink-0 ${
-                    regionFilter === k ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
+                    regionFilter === k
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'bg-slate-950/70 border border-white/10 text-slate-300 hover:border-white/25'
                   }`}
                 >
                   {lbl}
                 </button>
               ))}
             </div>
-            <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
+
+            <div className="max-h-[340px] overflow-y-auto space-y-1.5 pr-1">
               {filteredCountries.map((c) => {
                 const eraMeta = getScenarioCountryMeta(c.iso3, scenarioId, c);
+                const active = countryId === c.iso3;
                 return (
-                <button
-                  key={c.iso3}
-                  onClick={() => handleSelectCountry(c.iso3)}
-                  className={`w-full text-left px-2.5 py-2 rounded border text-xs flex items-center justify-between gap-2 ${
-                    countryId === c.iso3
-                      ? 'bg-blue-600/20 border-blue-500 text-white'
-                      : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <span className="min-w-0 truncate">
-                    <span className="text-slate-500 font-mono-num mr-1.5">#{c.rank}</span>
-                    {getCountryNameIntl({ id: c.iso3, iso2: c.iso2, iso3: c.iso3, nameTR: eraMeta.nameTR, nameEN: eraMeta.nameEN }, lang)}
-                  </span>
-                  <span className="text-[11px] font-mono-num text-amber-400 shrink-0">{c.currencyCode}</span>
-                </button>
+                  <button
+                    key={c.iso3}
+                    type="button"
+                    onClick={() => handleSelectCountry(c.iso3)}
+                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${
+                      active
+                        ? 'bg-sky-500/20 border-sky-400/70 text-white font-medium'
+                        : 'bg-slate-950/60 border-white/8 text-slate-300 hover:border-white/20 hover:bg-slate-900/70'
+                    }`}
+                  >
+                    <span className="min-w-0 truncate">
+                      <span className="text-slate-500 tabular-nums mr-1.5">#{c.rank}</span>
+                      {getCountryNameIntl(
+                        {
+                          id: c.iso3,
+                          iso2: c.iso2,
+                          iso3: c.iso3,
+                          nameTR: eraMeta.nameTR,
+                          nameEN: eraMeta.nameEN,
+                        },
+                        lang
+                      )}
+                    </span>
+                    <span className="text-[11px] tabular-nums text-amber-300/90 shrink-0">
+                      {c.currencyCode}
+                    </span>
+                  </button>
                 );
               })}
             </div>
           </div>
         </div>
 
-        {/* Column 2: Leader, Party & Custom Ancestry Customizer */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
+        {/* Column 2: Leader, Real Portrait Gallery/Upload, Party & Ancestry */}
+        <div className="lg:col-span-4 space-y-5">
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                {lang === 'en' ? 'Leader & State Identity' : 'Lider & Devlet Kimliği'}
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                {isEn ? 'Leader & Identity' : 'Lider & Devlet Kimliği'}
               </span>
-              <div className="flex rounded overflow-hidden border border-slate-700 text-[11px] shrink-0">
+              <div className="flex rounded-lg bg-slate-950/80 border border-white/12 p-0.5 text-[11px] shrink-0">
                 <button
                   type="button"
                   onClick={() => setUseHistoricalLeader(true)}
-                  className={`px-2 py-1 whitespace-nowrap shrink-0 ${useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
+                  className={`px-2.5 py-1 rounded-md whitespace-nowrap shrink-0 transition ${
+                    useHistoricalLeader
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
                 >
-                  {scenarioId === '2026' ? (lang === 'en' ? 'Real Leader' : 'Gerçek Lider') : t.historicalLeader}
+                  {scenarioId === '2026' ? (isEn ? 'Real Leader' : 'Gerçek Lider') : t.historicalLeader}
                 </button>
                 <button
                   type="button"
                   onClick={() => setUseHistoricalLeader(false)}
-                  className={`px-2 py-1 whitespace-nowrap shrink-0 ${!useHistoricalLeader ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400'}`}
+                  className={`px-2.5 py-1 rounded-md whitespace-nowrap shrink-0 transition ${
+                    !useHistoricalLeader
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
                 >
                   {t.customLeader}
                 </button>
@@ -412,58 +561,66 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             </div>
 
             {useHistoricalLeader ? (
-              <div className="space-y-2.5">
-                <div className="p-3 rounded bg-slate-950 border border-slate-800 flex items-center gap-3">
-                  <PortraitAvatar dna={realLeaderDna} age={realLeaderAge} size={76} />
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-100 truncate">{realLeaderName}</div>
-                    <div className="text-xs text-slate-400">
-                      {lang === 'en'
-                        ? `Age ${realLeaderAge} · ${scenarioId} Era Historical Leader`
-                        : `Yaş ${realLeaderAge} · ${scenarioId} Dönemi Gerçek Lideri`}
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-center gap-3.5">
+                  <PortraitAvatar dna={realLeaderDna} age={realLeaderAge} size={78} className="rounded-xl" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-base text-white truncate">{realLeaderName}</div>
+                    <div className="text-xs text-slate-400 tabular-nums">
+                      {isEn
+                        ? `Age ${realLeaderAge} · ${scenarioId} Era Leader`
+                        : `Yaş ${realLeaderAge} · ${scenarioId} Dönemi Lideri`}
                     </div>
-                    <div className="text-[11px] text-amber-400 mt-1 truncate">
-                      {lang === 'en' ? 'Ruling:' : 'İktidar:'} {scenarioParties[0]?.name}
+                    <div className="text-xs text-amber-300 truncate pt-0.5">
+                      {isEn ? 'Ruling:' : 'İktidar:'} {scenarioParties[0]?.name}
                     </div>
                     {realFamilyPreview && (
-                      <div className="text-[10px] text-emerald-400 mt-0.5 truncate">
-                        {lang === 'en' ? 'Family:' : 'Aile:'}{' '}
+                      <div className="text-[11px] text-emerald-400 truncate">
+                        {isEn ? 'Family:' : 'Aile:'}{' '}
                         {realFamilyPreview.spouse
-                          ? `${lang === 'en' ? 'Spouse' : 'Eş'} (${realFamilyPreview.spouse.name})`
-                          : lang === 'en'
+                          ? `${isEn ? 'Spouse' : 'Eş'} (${realFamilyPreview.spouse.name})`
+                          : isEn
                           ? 'Dynasty recorded'
                           : 'Aile kayıtlı'}
                         {realFamilyPreview.children?.length
-                          ? ` · ${realFamilyPreview.children.length} ${lang === 'en' ? 'Children' : 'Çocuk'}`
+                          ? ` · ${realFamilyPreview.children.length} ${isEn ? 'Children' : 'Çocuk'}`
                           : ''}
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded bg-slate-950/70 border border-slate-800 space-y-1">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    {lang === 'en' ? `${scenarioId} Era Opposition & Parties` : `${scenarioId} Dönemi Muhalefet & Partiler`}
+                <div className="p-3 rounded-xl bg-slate-950/55 border border-white/10 space-y-1.5">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                    {isEn ? `${scenarioId} Opposition & Parties` : `${scenarioId} Dönemi Partileri`}
                   </div>
                   {scenarioParties.slice(1).map((p) => (
-                    <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-xs text-slate-300">
                       <span className="truncate">{p.name}</span>
-                      <span className="text-amber-300 shrink-0 truncate max-w-[45%]">{p.leaderName}</span>
+                      <span className="text-amber-300/90 shrink-0 truncate max-w-[45%]">{p.leaderName}</span>
                     </div>
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <PortraitAvatar dna={{ ...dna, gender }} age={leaderAge} size={76} />
-                  <div className="flex-1 space-y-1.5">
-                    <div className="flex gap-1">
+              <div className="space-y-3.5">
+                {/* Leader Avatar Preview + Name/Age/Gender */}
+                <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 flex items-center gap-3.5">
+                  <PortraitAvatar
+                    dna={{ ...dna, gender }}
+                    age={leaderAge}
+                    customImageUrl={portraitMode === 'real' ? customLeaderImageUrl : undefined}
+                    presetId={portraitMode === 'real' && !customLeaderImageUrl ? selectedPortraitPreset : undefined}
+                    size={80}
+                    className="rounded-xl border-amber-400/45"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex gap-1.5">
                       <input
                         value={leaderName}
                         onChange={(e) => setLeaderName(e.target.value)}
                         placeholder={t.leaderName}
-                        className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                        className="flex-1 min-w-0 bg-slate-900/90 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
                       />
                       <button
                         type="button"
@@ -477,8 +634,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                             })
                           )
                         }
-                        title="Rastgele Lider Adı Üret"
-                        className="px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
+                        title={isEn ? 'Random Name' : 'Rastgele Lider Adı Üret'}
+                        className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-amber-300 shrink-0 transition"
                       >
                         <Dices className="w-3.5 h-3.5" />
                       </button>
@@ -489,112 +646,252 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         min={20}
                         max={75}
                         value={leaderAge}
-                        onChange={(e) => setLeaderAge(Number(e.target.value))}
-                        className="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono-num"
+                        onChange={(e) => setLeaderAge(Math.max(20, Math.min(75, Number(e.target.value) || 40)))}
+                        className="w-16 bg-slate-900/90 border border-white/15 rounded-lg px-2 py-1 text-xs tabular-nums text-white"
                       />
                       <select
                         value={gender}
-                        onChange={(e) => setGender(e.target.value as 'male' | 'female')}
-                        className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs"
+                        onChange={(e) => {
+                          const g = e.target.value as 'male' | 'female';
+                          setGender(g);
+                          setDna((prev) => ({ ...prev, gender: g }));
+                          if (portraitMode === 'real' && selectedPortraitPreset) {
+                            const match = PORTRAIT_GALLERY.find((p) => p.id === selectedPortraitPreset);
+                            if (match && match.gender !== g) {
+                              const next = PORTRAIT_GALLERY.find((p) => p.gender === g);
+                              setSelectedPortraitPreset(next?.id);
+                            }
+                          }
+                        }}
+                        className="flex-1 bg-slate-900/90 border border-white/15 rounded-lg px-2 py-1 text-xs text-white"
                       >
                         <option value="male">{t.male}</option>
                         <option value="female">{t.female}</option>
                       </select>
                       <button
                         type="button"
-                        onClick={() => setDna(generateRandomDNA(gender, dna.outfit))}
-                        className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-400"
-                        title="Rastgele Portre"
+                        onClick={handleRandomizePortrait}
+                        className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-amber-300 transition"
+                        title={isEn ? 'Random Portrait' : 'Rastgele Portre'}
                       >
-                        <Dices className="w-4 h-4" />
+                        <Dices className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                 </div>
 
-                {/* Portrait Feature Selectors */}
-                <div className="grid grid-cols-3 gap-2 text-[11px]">
-                  <select
-                    value={dna.faceShape}
-                    onChange={(e) => setDna({ ...dna, faceShape: e.target.value as PortraitDNA['faceShape'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="oval">Oval Yüz</option>
-                    <option value="square">Kare Çene</option>
-                    <option value="round">Yuvarlak Yüz</option>
-                  </select>
-                  <select
-                    value={dna.hairStyle}
-                    onChange={(e) => setDna({ ...dna, hairStyle: e.target.value as PortraitDNA['hairStyle'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="short">Kısa Saç</option>
-                    <option value="slickBack">Arkaya Taralı</option>
-                    <option value="sidePart">Yandan Ayırmalı</option>
-                    <option value="long">Uzun Saç</option>
-                    <option value="bun">Topuz</option>
-                    <option value="bald">Kel</option>
-                  </select>
-                  <select
-                    value={dna.facialHair}
-                    onChange={(e) => setDna({ ...dna, facialHair: e.target.value as PortraitDNA['facialHair'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="none">Sakalsız</option>
-                    <option value="mustache">Bıyıklı</option>
-                    <option value="beard">Tam Sakal</option>
-                    <option value="goatee">Top Sakal</option>
-                  </select>
-                  <select
-                    value={dna.outfit}
-                    onChange={(e) => setDna({ ...dna, outfit: e.target.value as PortraitDNA['outfit'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="suit">Takım Elbise</option>
-                    <option value="military">Mareşal Üniforma</option>
-                    <option value="royal">Hükümdar Kağtanı</option>
-                    <option value="traditional">Geleneksel</option>
-                  </select>
-                  <select
-                    value={dna.accessory}
-                    onChange={(e) => setDna({ ...dna, accessory: e.target.value as PortraitDNA['accessory'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="none">Aksesuarsız</option>
-                    <option value="kalpak">Kalpak</option>
-                    <option value="glasses">Gözlük</option>
-                    <option value="medals">Madalya</option>
-                    <option value="scar">Yara İzi</option>
-                  </select>
-                  <select
-                    value={dna.eyeStyle}
-                    onChange={(e) => setDna({ ...dna, eyeStyle: e.target.value as PortraitDNA['eyeStyle'] })}
-                    className="bg-slate-950 border border-slate-800 rounded px-2 py-1"
-                  >
-                    <option value="calm">Sakin Bakış</option>
-                    <option value="stern">Sert Bakış</option>
-                    <option value="cunning">Kurnaz Bakış</option>
-                  </select>
+                {/* Portrait Mode: Random (Auto-Aging) vs Real Image (Gallery / Upload) */}
+                <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      {isEn ? 'Leader Appearance' : 'Lider Görünümü'}
+                    </span>
+                    <div className="flex rounded-lg bg-slate-900 border border-white/12 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPortraitMode('random');
+                          setCustomLeaderImageUrl(undefined);
+                          setSelectedPortraitPreset(undefined);
+                        }}
+                        className={`px-2.5 py-1 rounded-md flex items-center gap-1 whitespace-nowrap transition ${
+                          portraitMode === 'random'
+                            ? 'bg-amber-500 text-slate-950 font-semibold'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Dices className="w-3 h-3" />
+                        {isEn ? 'Random' : 'Rastgele'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPortraitMode('real');
+                          if (!customLeaderImageUrl && !selectedPortraitPreset) {
+                            const pick = PORTRAIT_GALLERY.find((p) => p.gender === gender) || PORTRAIT_GALLERY[0];
+                            setSelectedPortraitPreset(pick.id);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-md flex items-center gap-1 whitespace-nowrap transition ${
+                          portraitMode === 'real'
+                            ? 'bg-amber-500 text-slate-950 font-semibold'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        {isEn ? 'Real Image' : 'Gerçek Görsel'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {portraitMode === 'random' ? (
+                    <div className="text-[11px] text-slate-400 leading-relaxed flex items-center justify-between gap-2">
+                      <span>
+                        {isEn
+                          ? 'Uses a realistic portrait that ages automatically with your leader, spouse, and children.'
+                          : 'Lideriniz, eşiniz ve çocuklarınızla birlikte zamanla otomatik yaşlanan gerçekçi portre kullanılır.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedDna((v) => !v)}
+                        className="text-amber-300 hover:text-amber-200 flex items-center gap-0.5 whitespace-nowrap shrink-0"
+                      >
+                        {isEn ? 'Details' : 'Detay'}
+                        {showAdvancedDna ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 py-2 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition whitespace-nowrap">
+                          <Upload className="w-3.5 h-3.5" />
+                          {isEn ? 'Upload Real Photo' : 'Cihazdan Gerçek Görsel Yükle'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleLeaderImageUpload}
+                            className="hidden"
+                          />
+                        </label>
+                        {customLeaderImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomLeaderImageUrl(undefined)}
+                            className="p-2 rounded-lg bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-200 transition"
+                            title={isEn ? 'Clear Uploaded Image' : 'Yüklenen Görseli Kaldır'}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        {isEn ? 'Or choose from realistic gallery:' : 'Veya hazır gerçekçi galeriden seç:'}
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {filteredGallery.map((item) => {
+                          const selected = !customLeaderImageUrl && selectedPortraitPreset === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setCustomLeaderImageUrl(undefined);
+                                setSelectedPortraitPreset(item.id);
+                                setGender(item.gender);
+                                setDna((prev) => ({ ...prev, gender: item.gender, outfit: item.outfit }));
+                              }}
+                              title={isEn ? item.labelEN : item.labelTR}
+                              className={`relative aspect-square rounded-lg overflow-hidden border transition ${
+                                selected
+                                  ? 'border-amber-400 ring-2 ring-amber-400/40 scale-[1.03]'
+                                  : 'border-white/15 hover:border-white/40 opacity-85 hover:opacity-100'
+                              }`}
+                            >
+                              <img
+                                src={item.url}
+                                alt={isEn ? item.labelEN : item.labelTR}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-top"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {portraitMode === 'random' && showAdvancedDna && (
+                    <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10 text-[11px]">
+                      <select
+                        value={dna.faceShape}
+                        onChange={(e) => setDna({ ...dna, faceShape: e.target.value as PortraitDNA['faceShape'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="oval">{isEn ? 'Oval Face' : 'Oval Yüz'}</option>
+                        <option value="square">{isEn ? 'Square Jaw' : 'Kare Çene'}</option>
+                        <option value="round">{isEn ? 'Round Face' : 'Yuvarlak Yüz'}</option>
+                      </select>
+                      <select
+                        value={dna.hairStyle}
+                        onChange={(e) => setDna({ ...dna, hairStyle: e.target.value as PortraitDNA['hairStyle'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="short">{isEn ? 'Short' : 'Kısa Saç'}</option>
+                        <option value="slickBack">{isEn ? 'Slick Back' : 'Arkaya Taralı'}</option>
+                        <option value="sidePart">{isEn ? 'Side Part' : 'Yandan Ayırmalı'}</option>
+                        <option value="long">{isEn ? 'Long' : 'Uzun Saç'}</option>
+                        <option value="bun">{isEn ? 'Bun' : 'Topuz'}</option>
+                        <option value="bald">{isEn ? 'Bald' : 'Kel'}</option>
+                      </select>
+                      <select
+                        value={dna.facialHair}
+                        onChange={(e) => setDna({ ...dna, facialHair: e.target.value as PortraitDNA['facialHair'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="none">{isEn ? 'Clean' : 'Sakalsız'}</option>
+                        <option value="mustache">{isEn ? 'Mustache' : 'Bıyıklı'}</option>
+                        <option value="beard">{isEn ? 'Full Beard' : 'Tam Sakal'}</option>
+                        <option value="goatee">{isEn ? 'Goatee' : 'Top Sakal'}</option>
+                      </select>
+                      <select
+                        value={dna.outfit}
+                        onChange={(e) => setDna({ ...dna, outfit: e.target.value as PortraitDNA['outfit'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="suit">{isEn ? 'Suit' : 'Takım Elbise'}</option>
+                        <option value="military">{isEn ? 'Uniform' : 'Mareşal Üniforma'}</option>
+                        <option value="royal">{isEn ? 'Royal' : 'Hükümdar Kaftanı'}</option>
+                        <option value="traditional">{isEn ? 'Traditional' : 'Geleneksel'}</option>
+                      </select>
+                      <select
+                        value={dna.accessory}
+                        onChange={(e) => setDna({ ...dna, accessory: e.target.value as PortraitDNA['accessory'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="none">{isEn ? 'None' : 'Aksesuarsız'}</option>
+                        <option value="kalpak">Kalpak</option>
+                        <option value="glasses">{isEn ? 'Glasses' : 'Gözlük'}</option>
+                        <option value="medals">{isEn ? 'Medals' : 'Madalya'}</option>
+                        <option value="scar">{isEn ? 'Scar' : 'Yara İzi'}</option>
+                      </select>
+                      <select
+                        value={dna.eyeStyle}
+                        onChange={(e) => setDna({ ...dna, eyeStyle: e.target.value as PortraitDNA['eyeStyle'] })}
+                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
+                      >
+                        <option value="calm">{isEn ? 'Calm' : 'Sakin Bakış'}</option>
+                        <option value="stern">{isEn ? 'Stern' : 'Sert Bakış'}</option>
+                        <option value="cunning">{isEn ? 'Cunning' : 'Kurnaz Bakış'}</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {/* Party Selection Mode: Existing vs New Party */}
-                <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-300">Siyasi Parti Tercihi</span>
-                    <div className="flex rounded overflow-hidden border border-slate-700 text-[11px]">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      {isEn ? 'Political Party' : 'Siyasi Parti Tercihi'}
+                    </span>
+                    <div className="flex rounded-lg bg-slate-900 border border-white/12 p-0.5 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setPartyMode('existing')}
-                        className={`px-2 py-0.5 whitespace-nowrap shrink-0 ${partyMode === 'existing' ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-400'}`}
+                        className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
+                          partyMode === 'existing' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
+                        }`}
                       >
-                        Var Olan Parti
+                        {isEn ? 'Existing' : 'Var Olan'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setPartyMode('new')}
-                        className={`px-2 py-0.5 whitespace-nowrap shrink-0 ${partyMode === 'new' ? 'bg-amber-500 text-slate-950 font-semibold' : 'bg-slate-900 text-slate-400'}`}
+                        className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
+                          partyMode === 'new' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
+                        }`}
                       >
-                        Yeni Parti Kur
+                        {isEn ? 'New Party' : 'Yeni Parti'}
                       </button>
                     </div>
                   </div>
@@ -603,31 +900,26 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     <select
                       value={activeExistingPartyId}
                       onChange={(e) => setSelectedExistingPartyId(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                      className="w-full bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       {scenarioParties.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} (Lider: {p.leaderName})
+                          {p.name} ({isEn ? 'Leader' : 'Lider'}: {p.leaderName})
                         </option>
                       ))}
                     </select>
                   ) : (
-                    <div className="flex gap-1">
+                    <div className="flex gap-1.5">
                       <input
                         value={customPartyName}
                         onChange={(e) => setCustomPartyName(e.target.value)}
-                        placeholder="Yeni Parti Adı (Boşsa rastgele)"
-                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                        placeholder={isEn ? 'New party name (blank = random)' : 'Yeni Parti Adı (Boşsa rastgele)'}
+                        className="flex-1 min-w-0 bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
-                        onClick={() =>
-                          setCustomPartyName(
-                            generateRandomPartyName({ kind: 'custom', government })
-                          )
-                        }
-                        title="Rastgele Siyasi Parti Adı Üret"
-                        className="px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 shrink-0"
+                        onClick={() => setCustomPartyName(generateRandomPartyName({ kind: 'custom', government }))}
+                        className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-amber-300 shrink-0"
                       >
                         <Dices className="w-3.5 h-3.5" />
                       </button>
@@ -635,8 +927,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   )}
                 </div>
 
-                {/* Custom Ancestry Builder (only for custom leaders) */}
-                <div className="p-2.5 rounded bg-slate-950 border border-slate-800 space-y-2">
+                {/* Custom Ancestry Builder */}
+                <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="flex items-center gap-2 text-xs font-semibold text-amber-300 cursor-pointer">
                       <input
@@ -646,16 +938,16 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         className="accent-amber-500"
                       />
                       <Users className="w-3.5 h-3.5" />
-                      Geçmiş Soyağacını Oluştur
+                      {isEn ? 'Custom Family Ancestry' : 'Geçmiş Soyağacını Oluştur'}
                     </label>
                     {ancestryEnabled && (
                       <button
                         type="button"
                         onClick={handleFillCulturalAncestry}
-                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                        className="px-2 py-0.5 rounded-md bg-white/8 hover:bg-white/15 border border-white/10 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
                         <Dices className="w-3 h-3" />
-                        Otomatik Doldur
+                        {isEn ? 'Auto Fill' : 'Otomatik Doldur'}
                       </button>
                     )}
                   </div>
@@ -666,8 +958,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         <input
                           value={fatherName}
                           onChange={(e) => setFatherName(e.target.value)}
-                          placeholder="Baba Adı"
-                          className="col-span-6 bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Father Name' : 'Baba Adı'}
+                          className="col-span-6 bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                         <input
                           type="number"
@@ -675,8 +967,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                           max={105}
                           value={fatherAge}
                           onChange={(e) => setFatherAge(Number(e.target.value))}
-                          className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
-                          title="Baba Yaşı"
+                          className="col-span-2 bg-slate-900 border border-white/12 rounded-md px-1.5 py-1 tabular-nums"
                         />
                         <label className="col-span-4 flex items-center gap-1 text-[10px] text-slate-300 justify-end cursor-pointer">
                           <input
@@ -685,7 +976,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                             onChange={(e) => setFatherAlive(e.target.checked)}
                             className="accent-emerald-500"
                           />
-                          Hayatta
+                          {isEn ? 'Alive' : 'Hayatta'}
                         </label>
                       </div>
 
@@ -693,8 +984,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         <input
                           value={motherName}
                           onChange={(e) => setMotherName(e.target.value)}
-                          placeholder="Anne Adı"
-                          className="col-span-6 bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Mother Name' : 'Anne Adı'}
+                          className="col-span-6 bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                         <input
                           type="number"
@@ -702,8 +993,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                           max={105}
                           value={motherAge}
                           onChange={(e) => setMotherAge(Number(e.target.value))}
-                          className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono-num"
-                          title="Anne Yaşı"
+                          className="col-span-2 bg-slate-900 border border-white/12 rounded-md px-1.5 py-1 tabular-nums"
                         />
                         <label className="col-span-4 flex items-center gap-1 text-[10px] text-slate-300 justify-end cursor-pointer">
                           <input
@@ -712,7 +1002,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                             onChange={(e) => setMotherAlive(e.target.checked)}
                             className="accent-emerald-500"
                           />
-                          Hayatta
+                          {isEn ? 'Alive' : 'Hayatta'}
                         </label>
                       </div>
 
@@ -720,34 +1010,33 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         <input
                           value={paternalGF}
                           onChange={(e) => setPaternalGF(e.target.value)}
-                          placeholder="Baba Tarafı Dede"
-                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Paternal Grandfather' : 'Baba Tarafı Dede'}
+                          className="bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                         <input
                           value={paternalGM}
                           onChange={(e) => setPaternalGM(e.target.value)}
-                          placeholder="Baba Tarafı Babaanne"
-                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Paternal Grandmother' : 'Baba Tarafı Babaanne'}
+                          className="bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                         <input
                           value={maternalGF}
                           onChange={(e) => setMaternalGF(e.target.value)}
-                          placeholder="Anne Tarafı Dede"
-                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Maternal Grandfather' : 'Anne Tarafı Dede'}
+                          className="bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                         <input
                           value={maternalGM}
                           onChange={(e) => setMaternalGM(e.target.value)}
-                          placeholder="Anne Tarafı Anneanne"
-                          className="bg-slate-900 border border-slate-700 rounded px-2 py-1"
+                          placeholder={isEn ? 'Maternal Grandmother' : 'Anne Tarafı Anneanne'}
+                          className="bg-slate-900 border border-white/12 rounded-md px-2 py-1"
                         />
                       </div>
 
-                      {/* Extended Relatives: Amca, Hala, Dayı, Teyze */}
-                      <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <div className="pt-2 border-t border-white/10 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                            Amca, Hala, Dayı & Teyzeler
+                            {isEn ? 'Uncles & Aunts' : 'Amca, Hala, Dayı & Teyzeler'}
                           </span>
                           <button
                             type="button"
@@ -762,10 +1051,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                                 },
                               ])
                             }
-                            className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                            className="px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                           >
                             <Plus className="w-3 h-3" />
-                            Akraba Ekle
+                            {isEn ? 'Add' : 'Akraba Ekle'}
                           </button>
                         </div>
                         {extendedRelatives.map((rel, idx) => (
@@ -781,12 +1070,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                                   )
                                 )
                               }
-                              className="col-span-3 bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10px] text-slate-200"
+                              className="col-span-3 bg-slate-900 border border-white/12 rounded-md px-1 py-1 text-[10px] text-slate-200"
                             >
-                              <option value="uncle_paternal">Amca</option>
-                              <option value="aunt_paternal">Hala</option>
-                              <option value="uncle_maternal">Dayı</option>
-                              <option value="aunt_maternal">Teyze</option>
+                              <option value="uncle_paternal">{isEn ? 'P. Uncle' : 'Amca'}</option>
+                              <option value="aunt_paternal">{isEn ? 'P. Aunt' : 'Hala'}</option>
+                              <option value="uncle_maternal">{isEn ? 'M. Uncle' : 'Dayı'}</option>
+                              <option value="aunt_maternal">{isEn ? 'M. Aunt' : 'Teyze'}</option>
                             </select>
                             <input
                               value={rel.name}
@@ -795,8 +1084,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                                   prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
                                 )
                               }
-                              placeholder="Ad Soyad"
-                              className="col-span-4 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px]"
+                              placeholder={isEn ? 'Full Name' : 'Ad Soyad'}
+                              className="col-span-4 bg-slate-900 border border-white/12 rounded-md px-1.5 py-1 text-[11px]"
                             />
                             <input
                               type="number"
@@ -808,8 +1097,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                                   prev.map((item, i) => (i === idx ? { ...item, age: Number(e.target.value) } : item))
                                 )
                               }
-                              className="col-span-2 bg-slate-900 border border-slate-700 rounded px-1 py-1 font-mono-num text-[11px]"
-                              title="Yaş"
+                              className="col-span-2 bg-slate-900 border border-white/12 rounded-md px-1 py-1 tabular-nums text-[11px]"
                             />
                             <label className="col-span-2 flex items-center gap-1 text-[10px] text-slate-300 justify-center cursor-pointer">
                               <input
@@ -822,23 +1110,17 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                                 }
                                 className="accent-emerald-500"
                               />
-                              Hayatta
+                              {isEn ? 'Alive' : 'Hayatta'}
                             </label>
                             <button
                               type="button"
                               onClick={() => setExtendedRelatives((prev) => prev.filter((_, i) => i !== idx))}
                               className="col-span-1 flex justify-center text-slate-500 hover:text-rose-400"
-                              title="Kaldır"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         ))}
-                        {extendedRelatives.length > 0 && (
-                          <div className="text-[10px] text-slate-500">
-                            Hayatta seçtiğiniz akrabalar oyun içinde devlet kademelerinde görev alabilir ve kuracağınız kukla devletlerin başına geçebilir.
-                          </div>
-                        )}
                       </div>
                     </div>
                   )}
@@ -846,32 +1128,41 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             )}
 
-            <div className="pt-1">
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1">{t.countryName}</label>
               <input
                 value={customCountryName}
                 onChange={(e) => setCustomCountryName(e.target.value)}
-                placeholder={`${t.countryName} (${selectedScenarioMeta?.nameTR || selectedMeta?.nameTR})`}
-                className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs"
+                placeholder={selectedScenarioMeta?.nameTR || selectedMeta?.nameTR}
+                className="w-full bg-slate-950/75 border border-white/12 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
             </div>
           </div>
 
           {/* 2 Leader Traits */}
-          <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">{t.traits}</div>
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                {t.traits}
+              </span>
+              <span className="text-[11px] text-slate-400 tabular-nums">{traits.length}/2</span>
+            </div>
             <div className="grid grid-cols-1 gap-1.5">
               {LEADER_TRAITS.map((tr) => {
                 const active = traits.includes(tr.id);
                 return (
                   <button
                     key={tr.id}
+                    type="button"
                     onClick={() => toggleTrait(tr.id)}
-                    className={`text-left p-2 rounded border text-xs ${
-                      active ? 'bg-amber-500/15 border-amber-500 text-amber-100' : 'bg-slate-950 border-slate-800 text-slate-300'
+                    className={`text-left p-2.5 rounded-xl border text-xs transition ${
+                      active
+                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-100'
+                        : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/20'
                     }`}
                   >
-                    <div className="font-semibold">{lang === 'tr' ? tr.nameTR : tr.nameEN}</div>
-                    <div className="text-[11px] text-slate-400">{lang === 'tr' ? tr.descTR : tr.descEN}</div>
+                    <div className="font-semibold">{isEn ? tr.nameEN : tr.nameTR}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{isEn ? tr.descEN : tr.descTR}</div>
                   </button>
                 );
               })}
@@ -879,17 +1170,18 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </div>
         </div>
 
-        {/* Column 3: Halk / Etnik Köken (38), Religion (10), Government (5) */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
-            <div className="space-y-2">
+        {/* Column 3: People / Ethnicity, Religion & Government */}
+        <div className="lg:col-span-4 space-y-5">
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-4">
+            {/* People */}
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                  {lang === 'en' ? 'People / Ethnicity (38 Options)' : 'Halk / Etnik Köken (38 Seçenek)'}
+                <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+                  {isEn ? 'People / Ethnicity (38)' : 'Halk / Etnik Köken (38)'}
                 </label>
                 {isAltHistory && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-semibold whitespace-nowrap shrink-0">
-                    {lang === 'en' ? 'Alternate History' : 'Alternatif Tarih'}
+                  <span className="text-[10px] font-semibold text-amber-300 whitespace-nowrap shrink-0">
+                    {isEn ? 'Alt History' : 'Alternatif Tarih'}
                   </span>
                 )}
               </div>
@@ -898,15 +1190,15 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <input
                   value={peopleSearch}
                   onChange={(e) => setPeopleSearch(e.target.value)}
-                  placeholder={lang === 'en' ? 'Search people / language...' : 'Halk / dil ailesi ara...'}
-                  className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                  placeholder={isEn ? 'Search people...' : 'Halk / dil ara...'}
+                  className="bg-slate-950/75 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                 />
                 <select
                   value={peopleGroupFilter}
                   onChange={(e) => setPeopleGroupFilter(e.target.value)}
-                  className="bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                  className="bg-slate-950/75 border border-white/12 rounded-lg px-2 py-1.5 text-xs text-slate-100"
                 >
-                  <option value="all">{lang === 'en' ? 'All Regions (6 Groups)' : 'Tüm Bölgeler (6 Grup)'}</option>
+                  <option value="all">{isEn ? 'All Regions' : 'Tüm Bölgeler'}</option>
                   {PEOPLE_GROUPS.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.nameTR}
@@ -927,10 +1219,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         setPeopleId(p.id);
                         setDna(generateSeededPeopleDNA(p.id, gender, dna.outfit, countryId));
                       }}
-                      className={`w-full text-left p-2 rounded border text-xs transition ${
+                      className={`w-full text-left p-2.5 rounded-xl border text-xs transition ${
                         selected
-                          ? 'bg-amber-500/15 border-amber-500 text-amber-100'
-                          : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                          ? 'bg-amber-500/15 border-amber-400/70 text-amber-100'
+                          : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/25'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -938,9 +1230,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         <span className="text-[10px] text-slate-400 shrink-0">{grp?.nameTR}</span>
                       </div>
                       <div className="text-[10px] text-sky-300 mt-0.5">
-                        {p.regionTR} · Dil Ailesi: {p.languageFamilyTR}
+                        {p.regionTR} · {p.languageFamilyTR}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{p.descTR}</div>
                       <div className="text-[10px] text-emerald-400 mt-0.5">{p.bonusSummaryTR}</div>
                     </button>
                   );
@@ -948,72 +1239,69 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
 
               {activePeople && (
-                <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[11px] space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-amber-300">Seçili: {activePeople.nameTR}</span>
-                    {isAltHistory && (
-                      <span className="text-[10px] text-amber-300">Alternatif Tarih</span>
-                    )}
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    {activePeople.regionTR} · {activePeople.languageFamilyTR}
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-white/10 text-[11px] space-y-0.5">
+                  <div className="font-semibold text-amber-300">
+                    {isEn ? 'Selected:' : 'Seçili:'} {activePeople.nameTR}
                   </div>
                   <div className="text-[10px] text-emerald-400">{activePeople.bonusSummaryTR}</div>
                 </div>
               )}
             </div>
 
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1.5">
-                {t.religion} ({lang === 'en' ? '10 Options' : '10 Seçenek'})
+            {/* Religion */}
+            <div className="pt-2 border-t border-white/10">
+              <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300 block mb-2">
+                {t.religion} ({isEn ? '10' : '10 Seçenek'})
               </label>
               <select
                 value={religionId}
                 onChange={(e) => setReligionId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-xs text-slate-100"
+                className="w-full bg-slate-950/75 border border-white/12 rounded-lg px-3 py-2 text-xs text-slate-100"
               >
                 {RELIGIONS.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {lang === 'tr' ? r.nameTR : r.nameEN}
+                    {isEn ? r.nameEN : r.nameTR}
                   </option>
                 ))}
               </select>
               {activeRel && (
-                <div className="mt-1.5 p-2 rounded bg-slate-950 border border-slate-800 text-[11px]">
-                  <div className="text-emerald-400">+ {lang === 'tr' ? activeRel.prosTR : activeRel.prosEN}</div>
-                  <div className="text-rose-400">− {lang === 'tr' ? activeRel.consTR : activeRel.consEN}</div>
+                <div className="mt-2 p-2.5 rounded-xl bg-slate-950/65 border border-white/10 text-[11px] space-y-0.5">
+                  <div className="text-emerald-400">+ {isEn ? activeRel.prosEN : activeRel.prosTR}</div>
+                  <div className="text-rose-400">− {isEn ? activeRel.consEN : activeRel.consTR}</div>
                 </div>
               )}
             </div>
 
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 block mb-1.5">
-                {t.government} ({lang === 'en' ? '5 Systems' : '5 Sistem'})
+            {/* Government */}
+            <div className="pt-2 border-t border-white/10">
+              <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300 block mb-2">
+                {t.government} ({isEn ? '5 Systems' : '5 Sistem'})
               </label>
               <div className="space-y-1.5">
                 {GOVERNMENTS.map((g) => (
                   <button
                     key={g.id}
+                    type="button"
                     onClick={() => setGovernment(g.id)}
-                    className={`w-full text-left p-2 rounded border text-xs ${
+                    className={`w-full text-left p-2.5 rounded-xl border text-xs transition ${
                       government === g.id
-                        ? 'bg-amber-500/15 border-amber-500 text-amber-100'
-                        : 'bg-slate-950 border-slate-800 text-slate-300'
+                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-100'
+                        : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/20'
                     }`}
                   >
-                    <div className="font-semibold">{lang === 'tr' ? g.nameTR : g.nameEN}</div>
-                    <div className="text-[11px] text-emerald-400">+ {lang === 'tr' ? g.prosTR : g.prosEN}</div>
-                    <div className="text-[11px] text-rose-400">− {lang === 'tr' ? g.consTR : g.consEN}</div>
+                    <div className="font-semibold">{isEn ? g.nameEN : g.nameTR}</div>
+                    <div className="text-[11px] text-emerald-400 mt-0.5">+ {isEn ? g.prosEN : g.prosTR}</div>
+                    <div className="text-[11px] text-rose-400">− {isEn ? g.consEN : g.consTR}</div>
                   </button>
                 ))}
               </div>
               {activeGov && (
-                <div className="mt-2 text-[11px] text-slate-400">
+                <div className="mt-2 text-[11px] text-slate-400 leading-relaxed">
                   {activeGov.hasElections
-                    ? lang === 'en'
+                    ? isEn
                       ? 'Parliamentary/presidential elections are held every 5 years.'
                       : '5 yılda bir meclis/başkanlık seçimi yapılır.'
-                    : lang === 'en'
+                    : isEn
                     ? 'Authoritarian rule without elections; carries coup and sanction risk.'
                     : 'Seçimsiz otoriter yönetim; darbe ve yaptırım riski.'}
                 </div>
@@ -1021,7 +1309,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

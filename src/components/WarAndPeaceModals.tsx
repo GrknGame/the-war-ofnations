@@ -599,31 +599,59 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
 
   if (mapPickMode && onToggleMapPickMode) {
     return (
-      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-auto max-w-[95vw] w-[660px] bg-slate-950/95 border border-amber-500/80 rounded-lg shadow-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-auto max-w-[96vw] w-[760px] bg-slate-950/95 border border-amber-500/80 rounded-xl shadow-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="min-w-0">
           <div className="font-display font-bold text-amber-400 flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span>Haritadan İşgal / İlhak Edilecek Toprakları Seçin ({annexProvinceIds.length} il)</span>
+            <span>Toprak Boyama & İlhak Seçimi ({annexProvinceIds.length} il)</span>
+            <span className="text-[10px] font-sans font-normal text-sky-300">
+              · Sol tık sürükleyerek boya / sil
+            </span>
           </div>
           <div className="text-[11px] font-mono-num text-slate-300 mt-0.5 flex flex-wrap items-center gap-3">
-            <span>Teklif Ağırlığı: <b className="text-amber-300">{evaluation.offerCost}</b></span>
-            <span>Düşman Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b></span>
+            <span>Teklif: <b className="text-amber-300">{evaluation.offerCost}</b></span>
+            <span>Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b></span>
             <span>
-              Dünya Kabul Edilebilirliği:{' '}
+              Dünya Kabulü:{' '}
               <b className={evaluation.worldAcceptancePct > 100 ? 'text-rose-400' : 'text-emerald-400'}>
                 %{evaluation.worldAcceptancePct}
               </b>
-              {evaluation.worldAcceptancePct > 100 ? ' · İlk 15 Güç Savaş Açabilir!' : ''}
+              {evaluation.worldAcceptancePct > 100 ? ' · Risk!' : ''}
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          {occupiedByMeProvs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => updateAnnexIds(occupiedByMeProvs.map((p) => p.id))}
+              className="px-2.5 py-1.5 rounded-lg bg-cyan-600/85 hover:bg-cyan-500 text-white font-semibold text-[11px] whitespace-nowrap shrink-0"
+            >
+              İşgal Edilenleri Seç ({occupiedByMeProvs.length})
+            </button>
+          )}
+          {annexProvinceIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => updateAnnexIds([])}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] whitespace-nowrap shrink-0"
+            >
+              Temizle
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSubmitOffer}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] whitespace-nowrap shrink-0"
+          >
+            Teklifi Gönder
+          </button>
           <button
             type="button"
             onClick={() => onToggleMapPickMode(false)}
-            className="px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] whitespace-nowrap shrink-0"
           >
-            Barış Masasına Dön
+            Barış Masası
           </button>
           <button
             type="button"
@@ -637,6 +665,11 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+        {rejectionMessage && (
+          <div className="w-full px-2.5 py-1 rounded bg-rose-950/70 border border-rose-500/50 text-rose-200 text-[10px]">
+            {rejectionMessage}
+          </div>
+        )}
       </div>
     );
   }
@@ -753,7 +786,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                       className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <MapPin className="w-3.5 h-3.5" />
-                      Haritadan Toprak Seç
+                      Haritada Boyayarak Seç
                     </button>
                   )}
                   {occupiedByMeProvs.length > 0 && (

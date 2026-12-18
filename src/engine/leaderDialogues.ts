@@ -1393,19 +1393,23 @@ export function processLeaderDialoguesDaily(state: GameState, freq: EventFrequen
   if (!playerC || playerC.isExileMode) return news;
 
   if (freq === 'off') return news;
-  const minCooldown = freq === 'frequent' ? 18 : freq === 'rare' ? 52 : 30;
-  const lastDay = state.lastLeaderDialogueDay ?? -10;
-  if (state.day < 10 || state.day - lastDay < minCooldown) {
+  const minCooldown = freq === 'frequent' ? 90 : freq === 'rare' ? 280 : 160;
+  const lastDay = state.lastLeaderDialogueDay ?? -100;
+  if (state.day < 45 || state.day - lastDay < minCooldown) {
     return news;
   }
+  // Check only periodically with realistic chance so time flows peacefully without constant popups
+  if (state.day % 15 !== 0) return news;
+  const rollChance = freq === 'frequent' ? 0.28 : freq === 'rare' ? 0.1 : 0.16;
+  if (Math.random() > rollChance) return news;
 
   const lang = getUiLang();
 
-  const domesticPressure =
-    (playerC.economy.inflation || 0) >= 15 ||
-    (playerC.unrest || 0) >= 32 ||
-    (playerC.economy.resources.oil || 0) < 35;
-  if (domesticPressure || state.day % 2 === 0) {
+  const severeDomesticCrisis =
+    (playerC.economy.inflation || 0) >= 28 ||
+    (playerC.unrest || 0) >= 48 ||
+    (playerC.economy.resources.oil || 0) < 16;
+  if (severeDomesticCrisis) {
     if (triggerContextualLeaderDialogue(state, 'domestic_cabinet', playerC.id, { cooldownDays: minCooldown, lang })) {
       return news;
     }
