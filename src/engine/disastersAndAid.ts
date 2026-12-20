@@ -607,11 +607,12 @@ export function fundHumanitarianAgency(
   state: GameState,
   countryId: string,
   agencyId: HumanitarianAgencyId,
-  amountUsd: number
+  amountUsd: number,
+  displayLocalAmt?: number
 ): { ok: boolean; msg: string } {
   const c = state.countries[countryId];
   if (!c) return { ok: false, msg: 'Ülke bulunamadı.' };
-  const cleanAmt = Math.max(50, Math.round(amountUsd));
+  const cleanAmt = Math.max(0.5, Number.isFinite(amountUsd) ? amountUsd : 0);
   if (c.economy.treasury < cleanAmt) {
     return {
       ok: false,
@@ -623,10 +624,13 @@ export function fundHumanitarianAgency(
   const def = HUMANITARIAN_AGENCY_DEFS.find((d) => d.id === agencyId);
   if (!agency || !def) return { ok: false, msg: 'Kurum bulunamadı.' };
   c.economy.treasury = Math.max(0, c.economy.treasury - cleanAmt);
-  agency.budgetUsd += cleanAmt;
+  agency.budgetUsd = Number((agency.budgetUsd + cleanAmt).toFixed(2));
+  const labelAmt = displayLocalAmt !== undefined
+    ? `${displayLocalAmt.toLocaleString('tr-TR')} ${c.currencyCode}`
+    : formatCurrencyAmount(cleanAmt, c);
   return {
     ok: true,
-    msg: `${def.shortName} bütçesine ${formatCurrencyAmount(cleanAmt, c)} aktarıldı.`,
+    msg: `${def.shortName} bütçesine ${labelAmt} aktarıldı.`,
   };
 }
 

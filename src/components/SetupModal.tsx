@@ -9,8 +9,6 @@ import {
   Trash2,
   Upload,
   Image as ImageIcon,
-  ChevronDown,
-  ChevronUp,
   Check,
   X,
 } from 'lucide-react';
@@ -33,7 +31,7 @@ import {
 import { CustomExtendedRelative, GameSetupOptions, WorldMapRaw } from '../engine/state';
 import { GovernmentType, Language, PortraitDNA, ScenarioId } from '../types/game';
 import { TRANSLATIONS, getCountryNameIntl } from '../i18n/translations';
-import { PORTRAIT_GALLERY, PortraitAvatar } from './PortraitAvatar';
+import { PORTRAIT_ARCHETYPES, PORTRAIT_GALLERY, PortraitAvatar } from './PortraitAvatar';
 import { generateRandomDNA, generateSeededPeopleDNA } from '../visuals/portrait';
 import {
   generateRandomPartyLeaderName,
@@ -95,7 +93,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [portraitMode, setPortraitMode] = useState<'random' | 'real'>('random');
   const [selectedPortraitPreset, setSelectedPortraitPreset] = useState<string | undefined>(undefined);
   const [customLeaderImageUrl, setCustomLeaderImageUrl] = useState<string | undefined>(undefined);
-  const [showAdvancedDna, setShowAdvancedDna] = useState(false);
+  const [selectedArchetypeId, setSelectedArchetypeId] = useState<string>('statesman');
+  const [startAsOpposition, setStartAsOpposition] = useState(false);
 
   // Custom ancestry builder (available only when creating a custom leader)
   const [ancestryEnabled, setAncestryEnabled] = useState(false);
@@ -355,13 +354,16 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             onStart({
               scenarioId,
               countryId,
-              useHistoricalLeader,
+              useHistoricalLeader: startAsOpposition ? false : useHistoricalLeader,
+              startAsOpposition,
               customCountryName: customCountryName.trim() || undefined,
-              partyMode: useHistoricalLeader ? undefined : partyMode,
+              partyMode: !startAsOpposition && useHistoricalLeader ? undefined : partyMode,
               selectedExistingPartyId:
-                !useHistoricalLeader && partyMode === 'existing' ? activeExistingPartyId : undefined,
+                (startAsOpposition || !useHistoricalLeader) && partyMode === 'existing'
+                  ? activeExistingPartyId
+                  : undefined,
               customPartyName:
-                !useHistoricalLeader && partyMode === 'new'
+                (startAsOpposition || !useHistoricalLeader) && partyMode === 'new'
                   ? customPartyName.trim() || undefined
                   : undefined,
               leaderName,
@@ -560,6 +562,72 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             </div>
 
+            {/* Play Role Toggle: Ruling Government vs Opposition Campaign */}
+            <div className="p-2 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-300 font-semibold">
+                  {isEn ? 'Starting Role' : 'Başlangıç Rolü'}
+                </span>
+                <div className="flex gap-1 bg-slate-900 rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setStartAsOpposition(false)}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+                      !startAsOpposition ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {isEn ? 'Ruling Leader' : 'İktidar (Lider)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartAsOpposition(true);
+                      setUseHistoricalLeader(false);
+                      if (scenarioParties[1]) {
+                        setSelectedExistingPartyId(scenarioParties[1].id);
+                        setPartyMode('existing');
+                        setLeaderName(scenarioParties[1].leaderName || '');
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+                      startAsOpposition ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {isEn ? 'Opposition' : 'Muhalefet (Seçim)'}
+                  </button>
+                </div>
+              </div>
+              {startAsOpposition && (
+                <div className="space-y-1.5 text-[10px] text-sky-200/95">
+                  <div>
+                    {isEn
+                      ? 'Start in opposition and campaign (rallies, media, coalitions) until the election in 18 months!'
+                      : 'Muhalefette başla; 18 ay sonraki seçime kadar miting, medya, teşkilat ve ittifakla iktidarı kazan!'}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {scenarioParties.slice(1).map((op) => (
+                      <button
+                        key={op.id}
+                        type="button"
+                        onClick={() => {
+                          setPartyMode('existing');
+                          setSelectedExistingPartyId(op.id);
+                          setLeaderName(op.leaderName || '');
+                        }}
+                        className={`px-2 py-1 rounded border text-[10px] whitespace-nowrap transition ${
+                          partyMode === 'existing' && activeExistingPartyId === op.id
+                            ? 'bg-sky-500/25 border-sky-400 text-white font-semibold'
+                            : 'bg-slate-900/70 border-white/10 text-slate-300 hover:border-sky-400/50'
+                        }`}
+                      >
+                        {op.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {useHistoricalLeader ? (
               <div className="space-y-3">
                 <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-center gap-3.5">
@@ -725,20 +793,64 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   </div>
 
                   {portraitMode === 'random' ? (
-                    <div className="text-[11px] text-slate-400 leading-relaxed flex items-center justify-between gap-2">
-                      <span>
+                    <div className="space-y-2.5">
+                      <div className="text-[11px] text-slate-400 leading-relaxed">
                         {isEn
-                          ? 'Uses a realistic portrait that ages automatically with your leader, spouse, and children.'
-                          : 'Lideriniz, eşiniz ve çocuklarınızla birlikte zamanla otomatik yaşlanan gerçekçi portre kullanılır.'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowAdvancedDna((v) => !v)}
-                        className="text-amber-300 hover:text-amber-200 flex items-center gap-0.5 whitespace-nowrap shrink-0"
-                      >
-                        {isEn ? 'Details' : 'Detay'}
-                        {showAdvancedDna ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                      </button>
+                          ? 'Choose a visual archetype. Your leader, spouse, and children age automatically across life stages.'
+                          : 'Görünüm tarzı seçin. Lideriniz, eşiniz ve çocuklarınız zamanla yaşlarına göre otomatik değişir.'}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {PORTRAIT_ARCHETYPES.map((arch) => {
+                          const active = selectedArchetypeId === arch.id;
+                          return (
+                            <button
+                              key={arch.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedArchetypeId(arch.id);
+                                setLeaderAge(arch.suggestedAge);
+                                setCustomLeaderImageUrl(undefined);
+                                setSelectedPortraitPreset(undefined);
+                                setDna((prev) => ({ ...prev, outfit: arch.outfit, gender }));
+                              }}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition whitespace-nowrap ${
+                                active
+                                  ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                                  : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/25'
+                              }`}
+                            >
+                              {isEn ? arch.labelEN : arch.labelTR}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="pt-2 border-t border-white/10 space-y-1.5">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                          {isEn ? 'Live Aging Preview' : 'Yaşlanma Önizlemesi'}
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {([
+                            [10, isEn ? 'Child (10)' : 'Çocuk (10)'],
+                            [25, isEn ? 'Youth (25)' : 'Genç (25)'],
+                            [45, isEn ? 'Prime (45)' : 'Olgun (45)'],
+                            [66, isEn ? 'Senior (66)' : 'Kıdemli (66)'],
+                          ] as const).map(([sampleAge, label]) => (
+                            <div key={sampleAge} className="flex flex-col items-center gap-1">
+                              <PortraitAvatar
+                                dna={{ ...dna, gender }}
+                                age={sampleAge}
+                                size={44}
+                                className={`rounded-lg ${
+                                  Math.abs(leaderAge - sampleAge) <= 12 ? 'border-amber-400/75 ring-1 ring-amber-400/40' : 'border-white/15 opacity-80'
+                                }`}
+                              />
+                              <span className="text-[10px] text-slate-400 tabular-nums whitespace-nowrap">{label}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -798,72 +910,6 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                           );
                         })}
                       </div>
-                    </div>
-                  )}
-
-                  {portraitMode === 'random' && showAdvancedDna && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/10 text-[11px]">
-                      <select
-                        value={dna.faceShape}
-                        onChange={(e) => setDna({ ...dna, faceShape: e.target.value as PortraitDNA['faceShape'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="oval">{isEn ? 'Oval Face' : 'Oval Yüz'}</option>
-                        <option value="square">{isEn ? 'Square Jaw' : 'Kare Çene'}</option>
-                        <option value="round">{isEn ? 'Round Face' : 'Yuvarlak Yüz'}</option>
-                      </select>
-                      <select
-                        value={dna.hairStyle}
-                        onChange={(e) => setDna({ ...dna, hairStyle: e.target.value as PortraitDNA['hairStyle'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="short">{isEn ? 'Short' : 'Kısa Saç'}</option>
-                        <option value="slickBack">{isEn ? 'Slick Back' : 'Arkaya Taralı'}</option>
-                        <option value="sidePart">{isEn ? 'Side Part' : 'Yandan Ayırmalı'}</option>
-                        <option value="long">{isEn ? 'Long' : 'Uzun Saç'}</option>
-                        <option value="bun">{isEn ? 'Bun' : 'Topuz'}</option>
-                        <option value="bald">{isEn ? 'Bald' : 'Kel'}</option>
-                      </select>
-                      <select
-                        value={dna.facialHair}
-                        onChange={(e) => setDna({ ...dna, facialHair: e.target.value as PortraitDNA['facialHair'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="none">{isEn ? 'Clean' : 'Sakalsız'}</option>
-                        <option value="mustache">{isEn ? 'Mustache' : 'Bıyıklı'}</option>
-                        <option value="beard">{isEn ? 'Full Beard' : 'Tam Sakal'}</option>
-                        <option value="goatee">{isEn ? 'Goatee' : 'Top Sakal'}</option>
-                      </select>
-                      <select
-                        value={dna.outfit}
-                        onChange={(e) => setDna({ ...dna, outfit: e.target.value as PortraitDNA['outfit'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="suit">{isEn ? 'Suit' : 'Takım Elbise'}</option>
-                        <option value="military">{isEn ? 'Uniform' : 'Mareşal Üniforma'}</option>
-                        <option value="royal">{isEn ? 'Royal' : 'Hükümdar Kaftanı'}</option>
-                        <option value="traditional">{isEn ? 'Traditional' : 'Geleneksel'}</option>
-                      </select>
-                      <select
-                        value={dna.accessory}
-                        onChange={(e) => setDna({ ...dna, accessory: e.target.value as PortraitDNA['accessory'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="none">{isEn ? 'None' : 'Aksesuarsız'}</option>
-                        <option value="kalpak">Kalpak</option>
-                        <option value="glasses">{isEn ? 'Glasses' : 'Gözlük'}</option>
-                        <option value="medals">{isEn ? 'Medals' : 'Madalya'}</option>
-                        <option value="scar">{isEn ? 'Scar' : 'Yara İzi'}</option>
-                      </select>
-                      <select
-                        value={dna.eyeStyle}
-                        onChange={(e) => setDna({ ...dna, eyeStyle: e.target.value as PortraitDNA['eyeStyle'] })}
-                        className="bg-slate-900 border border-white/10 rounded-md px-2 py-1"
-                      >
-                        <option value="calm">{isEn ? 'Calm' : 'Sakin Bakış'}</option>
-                        <option value="stern">{isEn ? 'Stern' : 'Sert Bakış'}</option>
-                        <option value="cunning">{isEn ? 'Cunning' : 'Kurnaz Bakış'}</option>
-                      </select>
                     </div>
                   )}
                 </div>

@@ -449,19 +449,21 @@ export const DisastersPanel: React.FC<DisastersPanelProps> = ({
 
                   <div className="flex items-center justify-between gap-1.5 flex-wrap">
                     <div className="flex items-center gap-1">
-                      {[250, 1000, 2500].map((amt) => (
+                      {[250, 1000, 2500].map((localAmt) => (
                         <button
-                          key={amt}
+                          key={localAmt}
                           type="button"
                           onClick={() =>
                             mutate((d) => {
                               ensureHumanitarianAgencies(d);
-                              return fundHumanitarianAgency(d, playerC.id, def.id, amt).msg;
+                              const rate = Math.max(0.01, playerC.usdRate || 1);
+                              const usdEquiv = localAmt / rate;
+                              return fundHumanitarianAgency(d, playerC.id, def.id, usdEquiv, localAmt).msg;
                             })
                           }
                           className="px-2 py-1 rounded bg-slate-800 hover:bg-emerald-700/70 text-[10px] font-mono-num text-slate-100 whitespace-nowrap transition"
                         >
-                          +{amt >= 1000 ? `${amt / 1000}K` : amt}
+                          +{localAmt >= 1000 ? `${localAmt / 1000}K` : localAmt} {playerC.currencyCode}
                         </button>
                       ))}
                     </div>

@@ -449,6 +449,9 @@ export function setDamFlowAction(
   damId: string,
   flowMode: 'open' | 'restricted' | 'closed'
 ): { ok: boolean; msg: string } {
+  if (state.countries[countryId]?.isOppositionMode) {
+    return { ok: false, msg: 'Muhalefetteyken baraj kapaklarına ve su rejimine müdahale edemezsiniz.' };
+  }
   initializeWaterAndStraits(state);
   const check = canControl(state, countryId, 'dam', damId);
   if (!check.izinVar || check.seviye !== 'full') {
@@ -530,6 +533,9 @@ export function setDamFlowAction(
 }
 
 export function covertSabotageDam(state: GameState, countryId: string, damId: string): { ok: boolean; msg: string } {
+  if (state.countries[countryId]?.isOppositionMode) {
+    return { ok: false, msg: 'Muhalefetteyken devlet istihbaratı ile baraj sabotajı yapamazsınız.' };
+  }
   initializeWaterAndStraits(state);
   const dam = state.damStates?.[damId];
   const actor = state.countries[countryId];
@@ -600,6 +606,9 @@ export function covertSabotageDam(state: GameState, countryId: string, damId: st
 }
 
 export function airstrikeDam(state: GameState, countryId: string, damId: string): { ok: boolean; msg: string } {
+  if (state.countries[countryId]?.isOppositionMode) {
+    return { ok: false, msg: 'Muhalefetteyken hava kuvvetlerini kullanamazsınız.' };
+  }
   initializeWaterAndStraits(state);
   const dam = state.damStates?.[damId];
   const actor = state.countries[countryId];
@@ -661,6 +670,9 @@ export function setStraitPolicyAction(
   policy: 'open' | 'closed' | 'toll',
   tollMultiplier?: number
 ): { ok: boolean; msg: string } {
+  if (state.countries[countryId]?.isOppositionMode) {
+    return { ok: false, msg: 'Muhalefetteyken stratejik boğaz rejimini değiştiremezsiniz.' };
+  }
   initializeWaterAndStraits(state);
   const check = canControl(state, countryId, 'strait', straitId);
   if (!check.izinVar || check.seviye !== 'full') {
@@ -730,6 +742,9 @@ export function toggleStraitNavalBlockade(
   countryId: string,
   straitId: StrategicStraitId
 ): { ok: boolean; msg: string } {
+  if (state.countries[countryId]?.isOppositionMode) {
+    return { ok: false, msg: 'Muhalefetteyken deniz ablukası ilan edemezsiniz.' };
+  }
   initializeWaterAndStraits(state);
   const strait = state.straitStates?.[straitId];
   if (!strait) return { ok: false, msg: 'Boğaz bulunamadı.' };

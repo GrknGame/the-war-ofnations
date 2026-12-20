@@ -22,6 +22,7 @@ import { TRANSLATIONS } from '../i18n/translations';
 import { PortraitAvatar } from './PortraitAvatar';
 import { generateRandomDNA } from '../visuals/portrait';
 import { SaveSlotMeta, deleteSaveById, listAllSaves } from '../network/saveSystem';
+import { safeApiFetch } from '../network/apiClient';
 import { RoomLobbyState } from '../network/multiplayer';
 import { WorldMapRaw } from '../engine/state';
 import { SCENARIOS } from '../data/factionsAndLore';
@@ -82,8 +83,7 @@ export const MainMenu: React.FC<Props> = ({
   }, [profile.playerId, panel]);
 
   useEffect(() => {
-    import('../network/apiClient')
-      .then(({ safeApiFetch }) => safeApiFetch('/api/network-info'))
+    safeApiFetch('/api/network-info')
       .then((r) => (r && r.ok ? r.json() : null))
       .then((d) => {
         if (d) setLanIps((d as { lanIps?: string[] }).lanIps || []);

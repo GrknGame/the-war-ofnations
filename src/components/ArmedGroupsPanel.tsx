@@ -37,6 +37,7 @@ import {
 } from '../engine/armedGroups';
 import { PortraitAvatar } from './PortraitAvatar';
 import { convertUsdToCountryTreasury } from '../engine/internationalTrade';
+import { respondToWeakStateOrgAid, WEAK_AID_COSTS } from '../engine/orgAidAndPacts';
 
 interface ArmedGroupsPanelProps {
   state: GameState;
@@ -277,6 +278,71 @@ export const ArmedGroupsPanel: React.FC<ArmedGroupsPanelProps> = ({
 
       {/* Body */}
       <div className={embedded ? 'space-y-3' : 'flex-1 min-h-0 overflow-y-auto p-4 space-y-3'}>
+        {/* Weak-State Org/Sect War Aid Requests */}
+        {(() => {
+          const pendingAid = (state.weakStateAidRequests || []).filter((r) => r.status === 'pending');
+          if (pendingAid.length === 0) return null;
+          return (
+            <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/40 space-y-2 text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-rose-200 uppercase tracking-wider flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span>Yardım Talepleri (Örgüt & Tarikat Savaşı)</span>
+                </span>
+                <span className="font-mono-num text-rose-300 font-bold">{pendingAid.length}</span>
+              </div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                {pendingAid.map((req) => {
+                  const reqC = state.countries[req.requesterCountryId];
+                  return (
+                    <div key={req.id} className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-100 truncate">
+                          {reqC?.nameTR || req.requesterCountryId} · <span className="text-amber-300">{req.groupName}</span>
+                        </span>
+                        <span className="font-mono-num text-[9px] text-rose-400 shrink-0">
+                          {req.groupKind === 'sect' ? 'Tarikat' : 'Örgüt'} · %{req.severity}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 leading-snug">{req.messageTR}</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => respondToWeakStateOrgAid(d, req.id, 'intel_finance').msg)}
+                          className="py-1 px-1.5 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-100 font-semibold whitespace-nowrap"
+                        >
+                          İstihbarat/Mali ({WEAK_AID_COSTS.intel_finance.usd})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => respondToWeakStateOrgAid(d, req.id, 'military_aid').msg)}
+                          className="py-1 px-1.5 rounded bg-amber-600/35 hover:bg-amber-600/55 border border-amber-500/40 text-amber-100 font-semibold whitespace-nowrap"
+                        >
+                          Askerî ({WEAK_AID_COSTS.military_aid.usd}+{WEAK_AID_COSTS.military_aid.oil}P)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => respondToWeakStateOrgAid(d, req.id, 'joint_op').msg)}
+                          className="py-1 px-1.5 rounded bg-emerald-700/45 hover:bg-emerald-700/65 border border-emerald-500/40 text-emerald-100 font-semibold whitespace-nowrap"
+                        >
+                          Ortak Op. ({WEAK_AID_COSTS.joint_op.usd}+{WEAK_AID_COSTS.joint_op.oil}P)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => respondToWeakStateOrgAid(d, req.id, 'decline').msg)}
+                          className="py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold whitespace-nowrap"
+                        >
+                          Reddet
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Horizontal selector list */}
         <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
           {groupsList.map((g) => {

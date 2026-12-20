@@ -12,6 +12,7 @@ import { auditInvalidAgreementsOnSaveLoad } from '../engine/internationalTrade';
 import { getCurrencySpecForMeta } from '../data/currencyData';
 import { ensureCentralBankState } from '../engine/centralBank';
 import { ensureSocialClassesInitialized } from '../engine/socialClasses';
+import { safeApiFetch } from './apiClient';
 import { Language } from '../types/game';
 
 const PROFILE_KEY = 'twon_user_profile_v1';
@@ -298,7 +299,6 @@ export async function saveGameOfflineAndCloud(
 
   // 2. Cloud backup via Express API (skipped automatically on static hosts)
   try {
-    const { safeApiFetch } = await import('./apiClient');
     const serialized = JSON.stringify({
       id: record.id,
       userId: record.userId,
@@ -344,7 +344,6 @@ export async function listAllSaves(userId: string): Promise<SaveSlotMeta[]> {
 
   // Cloud saves
   try {
-    const { safeApiFetch } = await import('./apiClient');
     const res = await safeApiFetch(`/api/saves?userId=${encodeURIComponent(userId)}`);
     if (res && res.ok) {
       const data = (await res.json()) as { saves: SaveSlotMeta[] };
@@ -373,7 +372,6 @@ export async function loadSaveById(id: string): Promise<SaveRecord | null> {
   } catch {}
 
   try {
-    const { safeApiFetch } = await import('./apiClient');
     const res = await safeApiFetch(`/api/saves/${encodeURIComponent(id)}`);
     if (res && res.ok) {
       const data = (await res.json()) as {
@@ -406,7 +404,6 @@ export async function deleteSaveById(id: string) {
     });
   } catch {}
   try {
-    const { safeApiFetch } = await import('./apiClient');
     await safeApiFetch(`/api/saves/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch {}
 }

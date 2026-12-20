@@ -20,12 +20,12 @@ export function getDecisionEventCadenceDays(freq: EventFrequency = 'normal'): nu
     case 'off':
       return Number.POSITIVE_INFINITY;
     case 'rare':
-      return 75;
+      return 320;
     case 'frequent':
-      return 18;
+      return 75;
     case 'normal':
     default:
-      return 38;
+      return 165;
   }
 }
 
@@ -314,7 +314,7 @@ export function processDecisionEventsDaily(
 
   const interval = getDecisionEventCadenceDays(frequency);
   const lastDay = state.lastDecisionEventDay ?? 0;
-  if (state.day - lastDay >= interval) {
+  if (state.day >= 60 && state.day - lastDay >= interval) {
     const ev = pickEligibleDecisionEvent(state, player);
     if (ev) {
       state.pendingModals.decisionEvent = buildActiveDecisionModal(state, player, ev);

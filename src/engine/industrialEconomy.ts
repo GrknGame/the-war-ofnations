@@ -37,7 +37,11 @@ export function getExportSpecialtyForCountry(country: Country): 'chips' | 'oil' 
   return 'food';
 }
 
-export function computeCountryLogisticsMetrics(state: GameState, countryId: string): {
+export function computeCountryLogisticsMetrics(
+  state: GameState,
+  countryId: string,
+  preOwned?: typeof state.provinces[number][]
+): {
   logisticsScore: number;
   railCount: number;
   highwayCount: number;
@@ -46,7 +50,7 @@ export function computeCountryLogisticsMetrics(state: GameState, countryId: stri
   pipelineCount: number;
   disruptedProvinces: number;
 } {
-  const owned = Object.values(state.provinces).filter((p) => p.owner === countryId);
+  const owned = preOwned ?? Object.values(state.provinces).filter((p) => p.owner === countryId);
   if (owned.length === 0) {
     return { logisticsScore: 40, railCount: 0, highwayCount: 0, airportCount: 0, tradePortCount: 0, pipelineCount: 0, disruptedProvinces: 0 };
   }
@@ -217,7 +221,11 @@ export function initializeEconomicChainsAndCompanies(state: GameState): void {
   }
 }
 
-export function processIndustrialChainsMonthly(state: GameState, country: Country): {
+export function processIndustrialChainsMonthly(
+  state: GameState,
+  country: Country,
+  preOwned?: typeof state.provinces[number][]
+): {
   chainRevenue: number;
   electricitySupply: number;
   electricityDemand: number;
@@ -227,8 +235,8 @@ export function processIndustrialChainsMonthly(state: GameState, country: Countr
     country.economy.industrialChains = { steel: 20, machinery: 14, fuel: 25, chips: 8, processedFood: 35, armorHardware: 10 };
   }
   const chains = country.economy.industrialChains;
-  const ownedProvs = Object.values(state.provinces).filter((p) => p.owner === country.id);
-  const metrics = computeCountryLogisticsMetrics(state, country.id);
+  const ownedProvs = preOwned ?? Object.values(state.provinces).filter((p) => p.owner === country.id);
+  const metrics = computeCountryLogisticsMetrics(state, country.id, ownedProvs);
   country.economy.logisticsScore = metrics.logisticsScore;
 
   let steelMills = 0;

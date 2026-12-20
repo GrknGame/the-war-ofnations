@@ -65,6 +65,19 @@ import {
 } from './worldSystems';
 import { processLeaderLifeMonthly } from './modernLeaderLife';
 import { runOrgTick } from './armedGroups';
+import {
+  processCorruptionMonthly,
+  processIntelAutoBudgetMonthly,
+  processMilitaryPayAndCoupMonthly,
+  processOppositionCampaignMonthly,
+} from './statecraftEnhancements';
+import {
+  ensurePartyAlliances,
+  processDamProjectsMonthly,
+  processMunicipalitiesMonthly,
+} from './municipalitiesAndAlliances';
+import { processWeakStateOrgAidRequestsMonthly } from './orgAidAndPacts';
+import { processLeaderMeetingsDaily } from './leaderMeetings';
 import { measureSync, recordPerfSample } from '../utils/perfMonitor';
 
 export function advanceGameDay(
@@ -176,6 +189,9 @@ export function advanceGameDay(
     countryIntelOnGroups: prevState.countryIntelOnGroups
       ? Object.fromEntries(Object.entries(prevState.countryIntelOnGroups).map(([k, v]) => [k, { ...v }]))
       : undefined,
+    weakStateAidRequests: (prevState.weakStateAidRequests || []).map((r) => ({ ...r })),
+    oppositionOrgPacts: (prevState.oppositionOrgPacts || []).map((p) => ({ ...p })),
+    pendingLeaderMeetings: (prevState.pendingLeaderMeetings || []).map((m) => ({ ...m })),
     historyLog: [...prevState.historyLog],
     customEvents: prevState.customEvents.map((e) => ({ ...e })),
     constructionQueue: (prevState.constructionQueue || []).map((q) => ({ ...q })),
@@ -316,6 +332,7 @@ export function advanceGameDay(
   if (state.day % 3 === 0 && Object.keys(state.wars).length > 0) {
     measureSync('tick', 'runAiWartimeTactics', () => runAiWartimeTactics(state));
   }
+  dailyNews.push(...processLeaderMeetingsDaily(state));
 
   // 7. Monthly Tick (every 30 days)
   if (state.day % 30 === 0) {
@@ -334,13 +351,54 @@ export function advanceGameDay(
     dailyNews.push(...measureSync('tick', 'processEraSpecificEventsMonthly', () => processEraSpecificEventsMonthly(state)));
     dailyNews.push(...measureSync('tick', 'process1920IndependenceMilestones', () => process1920IndependenceMilestones(state)));
     measureSync('tick', 'monthlyCountriesGovernanceAndLife', () => {
+      const mProvsByOwner = new Map<string, (typeof state.provinces)[number][]>();
+      let anyUpstreamDamCutoff = false;
+      for (const p of Object.values(state.provinces)) {
+        let arr = mProvsByOwner.get(p.owner);
+        if (!arr) {
+          arr = [];
+          mProvsByOwner.set(p.owner, arr);
+        }
+        arr.push(p);
+        if (
+          !anyUpstreamDamCutoff &&
+          state.countries[p.owner]?.damCutoffActive &&
+          (p.riverRole?.endsWith('_up') || p.riverRole?.endsWith('_upstream') || (p.buildings?.dam || 0) > 0)
+        ) {
+          anyUpstreamDamCutoff = true;
+        }
+      }
+      const mArmiesByOwner = new Map<string, (typeof state.armies)[string][]>();
+      for (const a of Object.values(state.armies)) {
+        let arr = mArmiesByOwner.get(a.ownerId);
+        if (!arr) {
+          arr = [];
+          mArmiesByOwner.set(a.ownerId, arr);
+        }
+        arr.push(a);
+      }
+      const mWarringIds = new Set<string>();
+      for (const w of Object.values(state.wars)) {
+        for (const id of w.attackers) mWarringIds.add(id);
+        for (const id of w.defenders) mWarringIds.add(id);
+      }
       for (const country of Object.values(state.countries)) {
         if (country.isExileMode) continue;
-        updateSocialClassesMonthly(state, country);
+        const cProvs = mProvsByOwner.get(country.id) || [];
+        const cArmies = mArmiesByOwner.get(country.id) || [];
+        updateSocialClassesMonthly(state, country, cProvs, anyUpstreamDamCutoff);
         dailyNews.push(...processCabinetRivalryMonthly(state, country));
         dailyNews.push(...processLeaderLifeMonthly(state, country));
+        dailyNews.push(...processCorruptionMonthly(state, country));
+        dailyNews.push(...processMilitaryPayAndCoupMonthly(state, country, cArmies, mWarringIds.has(country.id)));
+        dailyNews.push(...processIntelAutoBudgetMonthly(state, country));
+        dailyNews.push(...processOppositionCampaignMonthly(state, country));
+        ensurePartyAlliances(country);
+        dailyNews.push(...processMunicipalitiesMonthly(state, country, cProvs));
+        dailyNews.push(...processDamProjectsMonthly(state, country));
       }
     });
+    dailyNews.push(...measureSync('tick', 'processWeakStateOrgAidRequestsMonthly', () => processWeakStateOrgAidRequestsMonthly(state)));
     measureSync('tick', 'processProvinceDemographicsMonthly', () => processProvinceDemographicsMonthly(state));
     measureSync('tick', 'runAiMonthlyDecisions', () => runAiMonthlyDecisions(state));
     measureSync('tick', 'recomputeGlobalRanks', () => recomputeGlobalRanks(state));

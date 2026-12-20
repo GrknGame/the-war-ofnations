@@ -732,27 +732,35 @@ export function proposeParliamentLaw(
   return { ok: true, passed: true, msg };
 }
 
-export function updateSocialClassesMonthly(state: GameState, country: Country) {
+export function updateSocialClassesMonthly(
+  state: GameState,
+  country: Country,
+  preProvs?: typeof state.provinces[number][],
+  preHasAnyUpstreamDamCutoff?: boolean
+) {
   initializeGovernanceForCountry(state, country);
   const classes = country.socialClasses!;
   const laws = country.parliament!.laws;
   const lawMod = getLawModifiers(country);
-  const ownedProvs = Object.values(state.provinces).filter((p) => p.owner === country.id);
+  const ownedProvs = preProvs ?? Object.values(state.provinces).filter((p) => p.owner === country.id);
   const atWar = Object.values(country.relations).some((r) => r.atWar);
+  const hasDownstream = ownedProvs.some(
+    (p) => p.riverRole?.endsWith('_down') || p.riverRole?.endsWith('_mid') || p.riverRole?.endsWith('_downstream')
+  );
   const damCutVictim =
-    ownedProvs.some(
-      (p) => p.riverRole?.endsWith('_down') || p.riverRole?.endsWith('_mid') || p.riverRole?.endsWith('_downstream')
-    ) &&
-    Object.values(state.countries).some(
-      (other) =>
-        other.id !== country.id &&
-        other.damCutoffActive &&
-        Object.values(state.provinces).some(
-          (op) =>
-            op.owner === other.id &&
-            (op.riverRole?.endsWith('_up') || op.riverRole?.endsWith('_upstream') || (op.buildings?.dam || 0) > 0)
-        )
-    );
+    hasDownstream &&
+    (preHasAnyUpstreamDamCutoff !== undefined
+      ? preHasAnyUpstreamDamCutoff
+      : Object.values(state.countries).some(
+          (other) =>
+            other.id !== country.id &&
+            other.damCutoffActive &&
+            Object.values(state.provinces).some(
+              (op) =>
+                op.owner === other.id &&
+                (op.riverRole?.endsWith('_up') || op.riverRole?.endsWith('_upstream') || (op.buildings?.dam || 0) > 0)
+            )
+        ));
 
   const deltaToward = (cls: SocialClassState, target: number) => {
     const clamped = Math.max(8, Math.min(98, target));
@@ -1214,10 +1222,10 @@ export function processPolicyDecisionsDaily(state: GameState, country: Country) 
   }
   initializeGovernanceForCountry(state, country);
   const ps = country.policyState!;
-  if (state.day < 90 || state.day - ps.lastPeriodicDay < 178) return;
+  if (state.day < 180 || state.day - ps.lastPeriodicDay < 365) return;
 
   ps.lastPeriodicDay = state.day;
-  const cycle = Math.floor(state.day / 178) % 4;
+  const cycle = Math.floor(state.day / 365) % 4;
   state.speed = 0;
 
   if (cycle === 1) {

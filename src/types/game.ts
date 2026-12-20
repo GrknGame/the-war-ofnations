@@ -430,6 +430,9 @@ export interface PoliticalParty {
   popularity: number;
   isRuling: boolean;
   isBanned: boolean;
+  allianceId?: string;
+  allianceName?: string;
+  allianceColor?: string;
 }
 
 export interface CountryCabinet {
@@ -890,6 +893,43 @@ export interface CountryEconomy {
   stockDividendMonthly?: number;
   industrialChainRevMonthly?: number;
   industrialChainRevBaseline?: number;
+  corruptionIndex?: number;            // 0-100 (lower is cleaner)
+  antiCorruptionBudget?: number;       // monthly base-USD spending on anti-corruption units
+  antiCorruptionUnits?: string[];      // active unit/reform ids
+  militaryPayRate?: number;            // 50-200% (100% baseline)
+  peakMilitaryPayRate?: number;        // tracks recent highest pay rate to detect pay cuts
+  payCutShock?: number;                // 0-100 penalty memory from slashing troop pay
+  coupRisk?: number;                   // 0-100 military coup probability indicator
+  intelAutoBudget?: {
+    enabled: boolean;
+    monthlyUsd: number;
+    focus: 'counter_intel' | 'espionage' | 'sabotage' | 'influence';
+    opsReadiness: number;              // 0-100
+    totalInvested: number;
+    lastRunDay?: number;
+  };
+  oppositionCampaign?: {
+    partyName: string;
+    leaderName: string;
+    pollPct: number;                   // 5-75%
+    momentum: number;                  // -20 to +30
+    funds: number;                     // campaign budget in base-USD
+    alliedCount: number;
+    lastActionDay: number;
+    actionsTaken: number;
+    electionCycleDays: number;
+  };
+  municipalBudgetPct?: number;         // 0-35% of monthly income allocated to city municipalities
+  damBuildQueue?: Array<{
+    id: string;
+    provinceId: number;
+    damName: string;
+    riverBasinId: RiverBasinId;
+    upstreamRole: 'up' | 'mid' | 'down';
+    startedDay: number;
+    finishDay: number;
+    costUsd: number;
+  }>;
 }
 
 export interface TradeContract {
@@ -1281,6 +1321,10 @@ export interface Province {
   portAnchor?: { x: number; y: number; waterKind: 'sea' | 'lake' };
   isLakePortOnly?: boolean;
   isSeaCoast?: boolean;
+  mayorPartyId?: string;
+  mayorPartyName?: string;
+  municipalBudget?: number;
+  municipalBuiltCount?: number;
 }
 
 export interface ArmyUnit {
@@ -1596,6 +1640,56 @@ export interface ArmedGroupAttackMarker {
   expiresDay: number;
 }
 
+export interface WeakStateOrgAidRequest {
+  id: string;
+  requesterCountryId: string;
+  groupId: string;
+  groupName: string;
+  groupKind: 'org' | 'sect';
+  severity: number; // 1-100
+  appealKind: 'military' | 'intel_finance' | 'joint_op';
+  messageTR: string;
+  messageEN: string;
+  createdDay: number;
+  expiresDay: number;
+  status: 'pending' | 'accepted' | 'declined';
+  resolvedAction?: 'military_aid' | 'intel_finance' | 'joint_op' | 'decline';
+}
+
+export type OppositionPactHelpKind = 'funding' | 'mobilization' | 'propaganda';
+export type OppositionPactDemandKind = 'cabinet_quota' | 'legal_immunity' | 'treasury_tender' | 'local_autonomy';
+
+export interface OppositionOrgPact {
+  id: string;
+  countryId: string;
+  groupId: string;
+  groupName: string;
+  groupKind: 'org' | 'sect';
+  helpKind: OppositionPactHelpKind;
+  helpSummaryTR: string;
+  helpSummaryEN: string;
+  demandKind: OppositionPactDemandKind;
+  demandTitleTR: string;
+  demandTitleEN: string;
+  demandCostUsd?: number;
+  exposureRiskPct: number;
+  signedDay: number;
+  status: 'pending_election' | 'due_now' | 'honored' | 'broken' | 'exposed';
+}
+
+export interface PendingLeaderMeeting {
+  id: string;
+  targetCountryId: string;
+  targetLeaderName: string;
+  distanceKm: number;
+  travelDays: number;
+  departedDay: number;
+  arrivalDay: number;
+  travelMode: 'jet' | 'early_air' | 'rail_sea';
+  status: 'traveling' | 'arrived';
+  lang: 'tr' | 'en';
+}
+
 export type NaturalDisasterType = 'earthquake' | 'tsunami' | 'wildfire' | 'flood' | 'drought' | 'volcano';
 
 export type DisasterAidKind = 'food' | 'shelter' | 'medical' | 'sar' | 'fuel' | 'financial';
@@ -1868,6 +1962,9 @@ export interface GameState {
   armedGroups?: Record<string, ArmedGroup>;
   armedGroupAttackMarkers?: ArmedGroupAttackMarker[];
   countryIntelOnGroups?: Record<string, Record<string, number>>;
+  weakStateAidRequests?: WeakStateOrgAidRequest[];
+  oppositionOrgPacts?: OppositionOrgPact[];
+  pendingLeaderMeetings?: PendingLeaderMeeting[];
   activeDisasters?: NaturalDisaster[];
   aidShipments?: AidShipment[];
   humanitarianPoints?: Record<string, number>;
@@ -1995,6 +2092,7 @@ export interface LeaderDialogueChoiceSpec {
   grantCasusBelli?: boolean;
   grantNonAggressionDays?: number;
   pullBackArmiesFromProvId?: number;
+  ignoreBorderWarning?: boolean;
   riskWar?: boolean;
   isRecommended?: boolean;
 }
@@ -2025,6 +2123,7 @@ export interface ActiveLeaderDialogueModal {
   speakerAge?: number;
   contextProvinceId?: number;
   contextProvinceName?: string;
+  contextIsNaval?: boolean;
   tensionScore: number;
   title: string;
   quote: string;

@@ -388,9 +388,10 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     country.mobilization === 'general' ? 1.72 : country.mobilization === 'partial' ? 1.3 : 1.0;
   const warMaintMult = atWar ? 1.16 : 1.0;
 
-  // Personel maaşları (kamu görevlileri + mevcut asker/subay maaşı)
+  // Personel maaşları (kamu görevlileri + mevcut asker/subay maaşı, asker maaş katsayısıyla ölçeklenir)
+  const milPayMult = Math.max(0.5, Math.min(2.0, (country.economy.militaryPayRate ?? 100) / 100));
   const personnelCost = Math.round(
-    (fiscalScale * 0.38 + (totalDeployedTroops / 1000) * 5.0) * mobilizationMult
+    (fiscalScale * 0.38 + (totalDeployedTroops / 1000) * 5.0 * milPayMult) * mobilizationMult
   );
   // Askerî bakım & teçhizat gideri
   const milCost = Math.round(
@@ -561,7 +562,7 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
 
     const myArmies = armiesByOwner[country.id] || [];
     const mods = getCountryModifiers(state, country);
-    processIndustrialChainsMonthly(state, country);
+    processIndustrialChainsMonthly(state, country, owned);
     const budget = computeMonthlyBudget(state, country, {
       owned,
       occupiedByMe: provsOccupiedBy[country.id] || [],

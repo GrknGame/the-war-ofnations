@@ -57,6 +57,7 @@ import { getCentralBankSeed } from '../data/centralBankData';
 import { ensureCentralBankState } from './centralBank';
 import { computeMonthlyBudget } from './economy';
 import { getScenarioYearFromState } from './construction';
+import { ensureMunicipalitiesInitialized, ensurePartyAlliances } from './municipalitiesAndAlliances';
 
 export interface WorldMapCountryMeta {
   iso3: string;
@@ -152,6 +153,7 @@ export interface GameSetupOptions {
   customLeaderImageUrl?: string;
   leaderPortraitPreset?: string;
   customAncestry?: CustomAncestryOptions;
+  startAsOpposition?: boolean;
   isMultiplayer?: boolean;
   roomCode?: string;
   extraPlayerCountries?: Array<{
@@ -591,6 +593,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       govLockedUntilDay: 0,
       leaderId,
       isPlayer: isPlayer || Boolean(isExtraMp),
+      isOppositionMode: isPlayer && Boolean(opts.startAsOpposition),
       vassalOf: null,
       stability: 64,
       legitimacy: 72,
@@ -611,7 +614,7 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       ],
       activeTechId: null,
       techProgress: 0,
-      nextElectionDay: 365 * 5,
+      nextElectionDay: isPlayer && opts.startAsOpposition ? 540 : 365 * 5,
       ohalUntilDay: 0,
       powerScore: realPowerBase ?? Math.max(20, Math.round((mc.population / 550000) + ownedIds.length * 10)),
       basePowerScore: realPowerBase,
@@ -664,6 +667,40 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
         fxHistory: [currSpec.usdRate],
         stockDividendMonthly: 0,
         industrialChainRevMonthly: 0,
+        corruptionIndex: chosenGov === 'republic' ? 36 : chosenGov === 'monarchy' ? 30 : 50,
+        antiCorruptionBudget: 0,
+        antiCorruptionUnits: [],
+        militaryPayRate: 100,
+        peakMilitaryPayRate: 100,
+        payCutShock: 0,
+        coupRisk: 5,
+        intelAutoBudget: {
+          enabled: false,
+          monthlyUsd: 350,
+          focus: 'counter_intel',
+          opsReadiness: 20,
+          totalInvested: 0,
+        },
+        oppositionCampaign:
+          isPlayer && opts.startAsOpposition
+            ? (() => {
+                const oppParty =
+                  parties.find((p) => p.id === opts.selectedExistingPartyId) ||
+                  parties.find((p) => !p.isRuling) ||
+                  parties[1];
+                return {
+                  partyName: opts.customPartyName?.trim() || oppParty?.name || 'Yeni Muhalefet Hareketi',
+                  leaderName: opts.leaderName?.trim() || oppParty?.leaderName || leaderChar.name,
+                  pollPct: 26,
+                  momentum: 3,
+                  funds: 3000,
+                  alliedCount: 0,
+                  lastActionDay: 0,
+                  actionsTaken: 0,
+                  electionCycleDays: 540,
+                };
+              })()
+            : undefined,
       },
       cabinet: {
         clericId: null,
@@ -789,6 +826,8 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   for (const country of Object.values(state.countries)) {
     initializeGovernanceForCountry(state, country);
     ensureCountryResearchSystem(state, country);
+    ensurePartyAlliances(country);
+    ensureMunicipalitiesInitialized(state, country);
   }
   assignRealDamNamesToProvinces(state.provinces);
   initializeEconomicChainsAndCompanies(state);

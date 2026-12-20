@@ -1211,6 +1211,14 @@ export function orderNavalMoveToCoord(
     ? `${state.provinces[dockProvinceId].name} açıkları`
     : 'Açık Deniz';
 
+  if (countryId === state.playerCountryId) {
+    const warnProvId =
+      dockProvinceId ?? findNearestCoastalProvince(state, waterDest.x, waterDest.y, 48)?.id;
+    if (warnProvId !== undefined) {
+      checkBorderTroopBuildupDialogue(state, countryId, warnProvId, undefined, true);
+    }
+  }
+
   return {
     ok: true,
     msg: `${army.name} → ${dockName} (${etaDays} gün) seyir rotası çizildi.`,
@@ -2197,6 +2205,9 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
               needNavalPortRefresh = true;
             }
           }
+        }
+        if (army.ownerId === state.playerCountryId) {
+          checkBorderTroopBuildupDialogue(state, army.ownerId, army.provinceId, undefined, true);
         }
       } else {
         let totalLeft = 0;

@@ -18,6 +18,14 @@ import { computeCountryRelationsSummary } from '../engine/centralBankAndRelation
 import { computeNavalSlotOffset, getNavalWorldPosition, pointInPolygonRing } from '../engine/navalAnchors';
 import { isUnitVisibleToPlayer } from '../engine/unitVisibility';
 import { measureClick, recordPerfSample } from '../utils/perfMonitor';
+import {
+  buildGlobeCache,
+  drawOrthographicGlobe,
+  lonLatToWorld,
+  pickCountryOnGlobe,
+  worldToLonLat,
+} from './globeRenderer';
+import { ANTARCTIC_BASES, ANTARCTICA_LON_LAT_RING } from '../data/antarctica';
 
 export const MAP_ZOOM_MIN = 0.75;
 export const MAP_ZOOM_MAX = 26;
@@ -793,6 +801,22 @@ export const WorldMapCanvas: React.FC<Props> = ({
   const [boxSelect, setBoxSelect] = useState<{ x1: number; y1: number; x2: number; y2: number; mode: 'zoom' | 'army' } | null>(null);
   const [zoomLabel, setZoomLabel] = useState<{ zoom: number; detailOn: boolean }>({ zoom: 3.0, detailOn: false });
   const [isDraggingLabel, setIsDraggingLabel] = useState(false);
+  const [globeMode, setGlobeMode] = useState(false);
+
+  const globeModeRef = useRef(false);
+  const globeViewRef = useRef<{ lonDeg: number; latDeg: number }>({ lonDeg: 35, latDeg: 39 });
+  const globeDragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    startLon: number;
+    startLat: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, startLon: 35, startLat: 39 });
+  const globeHoveredIsoRef = useRef<string | null>(null);
+  const globeCache = useMemo(() => buildGlobeCache(mapData), [mapData]);
+  const globeCacheRef = useRef(globeCache);
+  globeCacheRef.current = globeCache;
 
   const camRef = useRef({ x: 1100, y: 500, zoom: 3.0 });
   const rafRef = useRef<number | null>(null);
@@ -1990,6 +2014,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       fontScale: curFontScale = 1.0,
       unitBadgeScale: curUnitBadgeScale = UNIT_BADGE_SCALE,
       foreignUnitVisibility: curForeignUnitVisibility = 'war_only',
+      lang: curLang,
       armyDisplayMode: curArmyDisplayMode = 'detailed',
       armySymbolStyle: curArmySymbolStyle = 'nato',
       lowSpecMode: lowSpec,
@@ -2034,6 +2059,23 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
     ctx.fillStyle = '#060e1b';
     ctx.fillRect(0, 0, cw, ch);
+
+    if (globeModeRef.current) {
+      const globeRadius = Math.max(80, Math.min(cw, ch) * 0.43);
+      drawOrthographicGlobe(ctx, cw, ch, {
+        cache: globeCacheRef.current,
+        state: curState,
+        lang: curLang,
+        dominantFillByCore: summary.dominantFillByCore,
+        centerLonDeg: globeViewRef.current.lonDeg,
+        centerLatDeg: globeViewRef.current.latDeg,
+        radius: globeRadius,
+        selectedCountryId: selCountryId,
+        hoveredIso3: globeHoveredIsoRef.current,
+        effDpr,
+      });
+      return;
+    }
 
     const safeCamX = Number.isFinite(camRef.current.x) ? camRef.current.x : 1100;
     const safeCamY = Number.isFinite(camRef.current.y) ? camRef.current.y : 500;
@@ -3227,6 +3269,77 @@ export const WorldMapCanvas: React.FC<Props> = ({
       }
     }
 
+    // 2c. Antarctica Continental Shelf & National Research Bases (flat map southern band)
+    {
+      const antTopPts = ANTARCTICA_LON_LAT_RING.slice(0, -2).map(([lonDeg, latDeg]) =>
+        lonLatToWorld(lonDeg, Math.max(-84, latDeg))
+      );
+      if (antTopPts.length > 4) {
+        const shelfBottomY = (curMap.height || 1100) + 170;
+        const firstX = antTopPts[0].x;
+        const lastX = antTopPts[antTopPts.length - 1].x;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(firstX, antTopPts[0].y);
+        for (let k = 1; k < antTopPts.length; k++) {
+          ctx.lineTo(antTopPts[k].x, antTopPts[k].y);
+        }
+        ctx.lineTo(lastX, shelfBottomY);
+        ctx.lineTo(firstX, shelfBottomY);
+        ctx.closePath();
+        const iceGrad = ctx.createLinearGradient(0, antTopPts[0].y - 60, 0, shelfBottomY);
+        iceGrad.addColorStop(0, 'rgba(203, 213, 225, 0.88)');
+        iceGrad.addColorStop(0.55, 'rgba(186, 206, 228, 0.82)');
+        iceGrad.addColorStop(1, 'rgba(148, 175, 204, 0.78)');
+        ctx.fillStyle = iceGrad;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.65)';
+        ctx.lineWidth = px(1.1);
+        ctx.stroke();
+
+        // Continent label
+        drawPixelText(
+          curLang === 'en' ? 'ANTARCTICA' : 'ANTARKTİKA',
+          (curMap.width || 2200) * 0.5,
+          shelfBottomY - 58,
+          '700 __SIZE__px "Plus Jakarta Sans", sans-serif',
+          px(Math.max(10, Math.min(18, 14 * curFontScale))),
+          'rgba(15, 23, 42, 0.58)'
+        );
+
+        // National Antarctic research bases
+        for (const base of ANTARCTIC_BASES) {
+          const bp = lonLatToWorld(base.lonDeg, Math.max(-83.5, base.latDeg));
+          if (bp.x < vMinX - 40 || bp.x > vMaxX + 40 || bp.y < vMinY - 40 || bp.y > vMaxY + 40) continue;
+          const isMine = base.countryIso3 === curState.playerCountryId || base.secondaryIso3 === curState.playerCountryId;
+          const sz = px(isMine ? 4.2 : 2.9);
+          ctx.beginPath();
+          ctx.moveTo(bp.x, bp.y - sz);
+          ctx.lineTo(bp.x + sz, bp.y);
+          ctx.lineTo(bp.x, bp.y + sz);
+          ctx.lineTo(bp.x - sz, bp.y);
+          ctx.closePath();
+          ctx.fillStyle = isMine ? '#f59e0b' : '#0284c7';
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = px(0.9);
+          ctx.stroke();
+          if (zoom >= 1.5 || isMine) {
+            const bLbl = `${base.countryIso3} · ${zoom >= 4.2 ? base.name : isMine ? base.name : base.countryIso3}`;
+            drawPixelText(
+              bLbl,
+              bp.x,
+              bp.y + px(8.5),
+              `${isMine ? '700' : '600'} __SIZE__px Inter, sans-serif`,
+              px(Math.max(7.5, Math.min(11, 8.2 * curFontScale))),
+              isMine ? '#78350f' : 'rgba(15, 23, 42, 0.88)'
+            );
+          }
+        }
+        ctx.restore();
+      }
+    }
+
     if (edActive && edFilter !== 'countries' && zoom >= 2.6) {
       // Show all visible province labels in viewport for drag-and-drop editing
       let renderedCount = 0;
@@ -4166,13 +4279,55 @@ export const WorldMapCanvas: React.FC<Props> = ({
     const rounded = Math.round(z * 10) / 10;
     const detailOn = z >= PROVINCE_DETAIL_ZOOM;
     if (zoomReadoutRef.current) {
-      zoomReadoutRef.current.textContent = `${rounded}x`;
+      zoomReadoutRef.current.textContent = globeModeRef.current ? (lang === 'en' ? '3D' : '3B') : `${rounded}x`;
     }
     setZoomLabel((prev) => {
       if (prev.detailOn === detailOn && (!forceReactSync || prev.zoom === rounded)) return prev;
       return { zoom: rounded, detailOn };
     });
-  }, []);
+  }, [lang]);
+
+  const enterGlobeMode = useCallback(() => {
+    if (globeModeRef.current) return;
+    const ll = worldToLonLat(camRef.current.x, camRef.current.y);
+    globeViewRef.current = {
+      lonDeg: ll.lonDeg,
+      latDeg: Math.max(-72, Math.min(72, ll.latDeg)),
+    };
+    globeModeRef.current = true;
+    globeHoveredIsoRef.current = null;
+    hoveredProvRef.current = null;
+    setHoveredProv(null);
+    setGlobeMode(true);
+    if (zoomReadoutRef.current) {
+      zoomReadoutRef.current.textContent = lang === 'en' ? '3D' : '3B';
+    }
+    scheduleDraw();
+  }, [lang, scheduleDraw]);
+
+  const exitGlobeMode = useCallback(
+    (targetZoom = 1.25) => {
+      if (!globeModeRef.current) return;
+      const worldPt = lonLatToWorld(globeViewRef.current.lonDeg, globeViewRef.current.latDeg);
+      const w = Math.max(400, mapData.width || 2200);
+      const h = Math.max(300, mapData.height || 1100);
+      let wx = worldPt.x % w;
+      if (wx < 0) wx += w;
+      const wy = Math.max(0, Math.min(h, worldPt.y));
+      camRef.current = {
+        x: wx,
+        y: wy,
+        zoom: Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, targetZoom)),
+      };
+      globeModeRef.current = false;
+      globeDragRef.current.active = false;
+      globeHoveredIsoRef.current = null;
+      setGlobeMode(false);
+      syncZoomBadge(true);
+      scheduleDraw();
+    },
+    [mapData.height, mapData.width, scheduleDraw, syncZoomBadge]
+  );
 
   const clampCamera = useCallback(
     (rawX: number, rawY: number, rawZoom: number) => {
@@ -4185,7 +4340,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const safeRawY = Number.isFinite(rawY) ? rawY : h * 0.42;
       let x = safeRawX % w;
       if (x < 0) x += w;
-      const y = Math.max(-20, Math.min(h + 20, safeRawY));
+      const y = Math.max(-20, Math.min(h + 185, safeRawY));
       return { x, y, zoom: safeZoom };
     },
     [mapData.height, mapData.width]
@@ -4354,6 +4509,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
           window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
       stopMotion();
+      if (globeModeRef.current) {
+        globeModeRef.current = false;
+        globeDragRef.current.active = false;
+        globeHoveredIsoRef.current = null;
+        setGlobeMode(false);
+      }
 
       if (reduced) {
         camRef.current = target;
@@ -4457,13 +4618,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
     scheduleDraw();
   }, [boxSelect, hoveredProv, scheduleDraw]);
 
+  const windowCbRef = useRef({ recomputeLabelCollisions, scheduleDraw, stopMotion });
+  windowCbRef.current = { recomputeLabelCollisions, scheduleDraw, stopMotion };
+
   useEffect(() => {
     const onResize = () => {
-      recomputeLabelCollisions();
-      scheduleDraw();
+      windowCbRef.current.recomputeLabelCollisions();
+      windowCbRef.current.scheduleDraw();
     };
     const onWindowMouseUpOrBlur = () => {
       let changed = false;
+      if (globeDragRef.current.active) {
+        globeDragRef.current.active = false;
+        changed = true;
+      }
       if (dragLabelRef.current) {
         dragLabelRef.current = null;
         setIsDraggingLabel(false);
@@ -4477,7 +4645,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
         changed = true;
       }
       if (changed) {
-        scheduleDraw();
+        windowCbRef.current.scheduleDraw();
       }
     };
     window.addEventListener('resize', onResize);
@@ -4489,12 +4657,21 @@ export const WorldMapCanvas: React.FC<Props> = ({
       window.removeEventListener('mouseup', onWindowMouseUpOrBlur);
       window.removeEventListener('pointercancel', onWindowMouseUpOrBlur);
       window.removeEventListener('blur', onWindowMouseUpOrBlur);
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (interactTimerRef.current !== null) window.clearTimeout(interactTimerRef.current);
-      if (labelCollisionTimerRef.current !== null) window.clearTimeout(labelCollisionTimerRef.current);
-      stopMotion();
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (interactTimerRef.current !== null) {
+        window.clearTimeout(interactTimerRef.current);
+        interactTimerRef.current = null;
+      }
+      if (labelCollisionTimerRef.current !== null) {
+        window.clearTimeout(labelCollisionTimerRef.current);
+        labelCollisionTimerRef.current = null;
+      }
+      windowCbRef.current.stopMotion();
     };
-  }, [recomputeLabelCollisions, scheduleDraw, stopMotion]);
+  }, []);
 
   // Runs even when game speed === 0 (paused), pauses on hidden tab or high zoom, disabled via Settings toggle
   useEffect(() => {
@@ -4733,6 +4910,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       stopMotion();
 
+      if (globeModeRef.current) {
+        if (dy < 0) {
+          exitGlobeMode(1.25);
+        }
+        return;
+      }
+
       const dprRaw = lowSpecMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
       const rawCw = Math.max(300, Math.floor(rect.width * dprRaw));
       const rawCh = Math.max(200, Math.floor(rect.height * dprRaw));
@@ -4745,6 +4929,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       // Exact cursor-anchored zoom using unified live backing-buffer metrics
       const { x: curX, y: curY, zoom: curZoom } = camRef.current;
+      if (dy > 0 && curZoom <= 0.88) {
+        enterGlobeMode();
+        return;
+      }
+
       const curScale = curZoom * (cw / 1600);
       const wx = (sx * effDpr - cw / 2) / curScale + curX;
       const wy = (sy * effDpr - ch / 2) / curScale + curY;
@@ -4752,7 +4941,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const sens = Math.max(0.45, Math.min(2.4, zoomSensitivity));
       const clampedDy = Math.max(-220, Math.min(220, dy));
       const zoomFactor = Math.exp((-clampedDy / 120) * 0.21 * sens);
-      const nextZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, curZoom * zoomFactor));
+      const rawNextZoom = curZoom * zoomFactor;
+      if (dy > 0 && rawNextZoom < MAP_ZOOM_MIN + 0.04) {
+        enterGlobeMode();
+        return;
+      }
+
+      const nextZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, rawNextZoom));
       const nextScale = nextZoom * (cw / 1600);
       const nextCamX = wx - (sx * effDpr - cw / 2) / nextScale;
       const nextCamY = wy - (sy * effDpr - ch / 2) / nextScale;
@@ -4766,7 +4961,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
       markInteracting(120);
       scheduleDraw();
     },
-    [clampCamera, lowSpecMode, markInteracting, scheduleDraw, stopMotion, zoomSensitivity]
+    [clampCamera, enterGlobeMode, exitGlobeMode, lowSpecMode, markInteracting, scheduleDraw, stopMotion, zoomSensitivity]
   );
 
   const handleWheelRef = useRef(handleWheelNative);
@@ -4812,6 +5007,18 @@ export const WorldMapCanvas: React.FC<Props> = ({
     if (!rect) return;
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
+
+    if (globeModeRef.current) {
+      globeDragRef.current = {
+        active: true,
+        moved: false,
+        startX: e.clientX,
+        startY: e.clientY,
+        startLon: globeViewRef.current.lonDeg,
+        startLat: globeViewRef.current.latDeg,
+      };
+      return;
+    }
 
     if (labelEditorActive && e.button === 0 && !e.shiftKey && !e.altKey) {
       const { wx, wy } = screenToWorld(e.clientX, e.clientY);
@@ -4873,15 +5080,52 @@ export const WorldMapCanvas: React.FC<Props> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if ((dragRef.current.active || dragLabelRef.current || peaceBrushRef.current.active) && (e.buttons & 1) === 0) {
+    if ((dragRef.current.active || dragLabelRef.current || peaceBrushRef.current.active || globeDragRef.current.active) && (e.buttons & 1) === 0) {
       dragRef.current.active = false;
       dragRef.current.boxMode = 'none';
       dragLabelRef.current = null;
       peaceBrushRef.current.active = false;
       peaceBrushRef.current.visited.clear();
+      globeDragRef.current.active = false;
       isInteractingRef.current = false;
       setBoxSelect(null);
       setIsDraggingLabel(false);
+    }
+
+    if (globeModeRef.current) {
+      const canvas = canvasRef.current;
+      const rect = canvas?.getBoundingClientRect();
+      if (!canvas || !rect) return;
+      if (globeDragRef.current.active) {
+        const dx = e.clientX - globeDragRef.current.startX;
+        const dy = e.clientY - globeDragRef.current.startY;
+        if (Math.hypot(dx, dy) > 4) globeDragRef.current.moved = true;
+        const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+        const degPerPx = 62 / radiusCss;
+        let nextLon = (globeDragRef.current.startLon - dx * degPerPx) % 360;
+        if (nextLon > 180) nextLon -= 360;
+        if (nextLon < -180) nextLon += 360;
+        const nextLat = Math.max(-75, Math.min(75, globeDragRef.current.startLat + dy * degPerPx));
+        globeViewRef.current = { lonDeg: nextLon, latDeg: nextLat };
+        scheduleDraw();
+        return;
+      }
+      const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+      const iso = pickCountryOnGlobe(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        rect.width * 0.5,
+        rect.height * 0.5,
+        globeViewRef.current.lonDeg,
+        globeViewRef.current.latDeg,
+        radiusCss,
+        globeCache
+      );
+      if (globeHoveredIsoRef.current !== iso) {
+        globeHoveredIsoRef.current = iso;
+        scheduleDraw();
+      }
+      return;
     }
 
     const { wx, wy, sx, sy } = screenToWorld(e.clientX, e.clientY);
@@ -5012,6 +5256,33 @@ export const WorldMapCanvas: React.FC<Props> = ({
   }, [clampCamera, drawNow, lowSpecMode, markInteracting, recomputeLabelCollisions, scheduleDraw]);
 
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (globeModeRef.current && globeDragRef.current.active) {
+      const moved = globeDragRef.current.moved;
+      globeDragRef.current.active = false;
+      if (!moved && e.button === 0) {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (rect) {
+          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+          const iso = pickCountryOnGlobe(
+            e.clientX - rect.left,
+            e.clientY - rect.top,
+            rect.width * 0.5,
+            rect.height * 0.5,
+            globeViewRef.current.lonDeg,
+            globeViewRef.current.latDeg,
+            radiusCss,
+            globeCache
+          );
+          if (iso && state.countries[iso]) {
+            onSelectProvince(null);
+            onSelectCountry(iso);
+            scheduleDraw();
+          }
+        }
+      }
+      return;
+    }
+
     if (peaceBrushRef.current.active) {
       peaceBrushRef.current.active = false;
       peaceBrushRef.current.visited.clear();
@@ -5222,6 +5493,20 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     stopMotion();
+    if (globeModeRef.current) {
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        globeDragRef.current = {
+          active: true,
+          moved: false,
+          startX: t.clientX,
+          startY: t.clientY,
+          startLon: globeViewRef.current.lonDeg,
+          startLat: globeViewRef.current.latDeg,
+        };
+      }
+      return;
+    }
     if (e.touches.length === 1) {
       const t = e.touches[0];
       if (labelEditorActive) {
@@ -5269,6 +5554,23 @@ export const WorldMapCanvas: React.FC<Props> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (globeModeRef.current && e.touches.length === 1 && globeDragRef.current.active) {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const t = e.touches[0];
+      const dx = t.clientX - globeDragRef.current.startX;
+      const dy = t.clientY - globeDragRef.current.startY;
+      if (Math.hypot(dx, dy) > 6) globeDragRef.current.moved = true;
+      const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+      const degPerPx = 62 / radiusCss;
+      let nextLon = (globeDragRef.current.startLon - dx * degPerPx) % 360;
+      if (nextLon > 180) nextLon -= 360;
+      if (nextLon < -180) nextLon += 360;
+      const nextLat = Math.max(-75, Math.min(75, globeDragRef.current.startLat + dy * degPerPx));
+      globeViewRef.current = { lonDeg: nextLon, latDeg: nextLat };
+      scheduleDraw();
+      return;
+    }
     if (e.touches.length === 1 && dragLabelRef.current) {
       const t = e.touches[0];
       const { wx, wy } = screenToWorld(t.clientX, t.clientY);
@@ -5338,6 +5640,33 @@ export const WorldMapCanvas: React.FC<Props> = ({
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (globeModeRef.current) {
+      const moved = globeDragRef.current.moved;
+      globeDragRef.current.active = false;
+      if (!moved && e.changedTouches.length === 1 && e.touches.length === 0) {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        const t = e.changedTouches[0];
+        if (rect) {
+          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+          const iso = pickCountryOnGlobe(
+            t.clientX - rect.left,
+            t.clientY - rect.top,
+            rect.width * 0.5,
+            rect.height * 0.5,
+            globeViewRef.current.lonDeg,
+            globeViewRef.current.latDeg,
+            radiusCss,
+            globeCache
+          );
+          if (iso && state.countries[iso]) {
+            onSelectProvince(null);
+            onSelectCountry(iso);
+            scheduleDraw();
+          }
+        }
+      }
+      return;
+    }
     if (dragLabelRef.current) {
       dragLabelRef.current = null;
       setIsDraggingLabel(false);
@@ -5483,6 +5812,34 @@ export const WorldMapCanvas: React.FC<Props> = ({
       <canvas
         ref={canvasRef}
         onDoubleClick={(e) => {
+          if (globeModeRef.current) {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            if (rect) {
+              const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+              const iso = pickCountryOnGlobe(
+                e.clientX - rect.left,
+                e.clientY - rect.top,
+                rect.width * 0.5,
+                rect.height * 0.5,
+                globeViewRef.current.lonDeg,
+                globeViewRef.current.latDeg,
+                radiusCss,
+                globeCache
+              );
+              if (iso) {
+                const cap =
+                  Object.values(state.provinces).find((p) => p.owner === iso && p.isCapital) ||
+                  Object.values(state.provinces).find((p) => p.owner === iso);
+                if (cap) {
+                  flyTo(cap.cx, cap.cy, 3.2, 220);
+                  onSelectCountry(iso);
+                  return;
+                }
+              }
+            }
+            exitGlobeMode(1.4);
+            return;
+          }
           const { wx, wy } = screenToWorld(e.clientX, e.clientY);
           const p = pickProvinceAtWorld(wx, wy);
           flyTo(
@@ -5560,9 +5917,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
             );
           });
         })()}
-        <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[10px] font-mono-num text-slate-300">
-          <span ref={zoomReadoutRef}>{zoomLabel.zoom}x</span> ·{' '}
-          {zoomLabel.detailOn
+        <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[10px] font-mono-num text-slate-300 whitespace-nowrap">
+          <span ref={zoomReadoutRef}>{globeMode ? (lang === 'en' ? '3D' : '3B') : `${zoomLabel.zoom}x`}</span> ·{' '}
+          {globeMode
+            ? lang === 'en'
+              ? '3D Globe (Scroll + to enter)'
+              : '3B Küre (Yakınlaştırıp gir)'
+            : zoomLabel.detailOn
             ? lang === 'en'
               ? 'Provinces On'
               : 'İl Sınırları Açık'
@@ -5570,6 +5931,29 @@ export const WorldMapCanvas: React.FC<Props> = ({
             ? 'Country Borders (7x+ Prov)'
             : 'Ülke Sınırları (7x+ İl)'}
         </div>
+        <button
+          onClick={() => (globeMode ? exitGlobeMode(2.0) : enterGlobeMode())}
+          title={
+            globeMode
+              ? lang === 'en'
+                ? 'Switch to Flat Map'
+                : 'Düz Haritaya Geç'
+              : lang === 'en'
+              ? '3D Globe View'
+              : '3B Küre Görünümü'
+          }
+          className={`w-8 h-8 rounded border text-xs font-bold flex items-center justify-center transition-colors ${
+            globeMode
+              ? 'bg-sky-500/25 border-sky-400 text-sky-300 hover:bg-sky-500/35'
+              : 'bg-slate-900/90 border-slate-700 text-sky-300 hover:bg-slate-800'
+          }`}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+        </button>
         <button
           onClick={focusSelectedTarget}
           title={lang === 'en' ? 'Focus Selected Target (F)' : 'Seçili Bölgeye Odaklan (F)'}
@@ -5586,6 +5970,10 @@ export const WorldMapCanvas: React.FC<Props> = ({
         </button>
         <button
           onClick={() => {
+            if (globeModeRef.current) {
+              exitGlobeMode(1.35);
+              return;
+            }
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
             const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
             const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
@@ -5598,9 +5986,14 @@ export const WorldMapCanvas: React.FC<Props> = ({
         </button>
         <button
           onClick={() => {
+            if (globeModeRef.current) return;
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
             const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
             const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
+            if (baseZ <= 0.92) {
+              enterGlobeMode();
+              return;
+            }
             flyTo(tx, ty, baseZ / 1.3, 150);
           }}
           title={lang === 'en' ? 'Zoom Out (-)' : 'Uzaklaştır (-)'}

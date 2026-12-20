@@ -13,6 +13,166 @@ import { formatGameDate, getCurrentYear } from './dynasty';
 import { adjustCharacterRelation } from './relations';
 import { declareWar, recordDiplomaticHistory } from './diplomacy';
 
+const NAVAL_TYPE_SET = new Set<string>([
+  'navy',
+  'carrier',
+  'submarine',
+  'naval_transport_light',
+  'naval_transport_medium',
+  'naval_transport_heavy',
+]);
+
+function getPlayerLeaderGreeting(state: GameState, playerC: Country, lang: 'tr' | 'en'): string {
+  const rawName = state.characters[playerC.leaderId]?.name?.trim();
+  const countryLabel = getCountryLabel(playerC, lang);
+  if (rawName) {
+    return lang === 'en' ? rawName : `Sayın ${rawName}`;
+  }
+  return lang === 'en' ? `Leader of ${countryLabel}` : `Sayın ${countryLabel} Lideri`;
+}
+
+function dispatchNeighborCounterDeployment(
+  state: GameState,
+  partnerC: Country,
+  borderProvId: number | undefined,
+  isNavalWarning: boolean,
+  lang: 'tr' | 'en'
+): { deployed: boolean; unitName?: string; targetName?: string; isNaval?: boolean } {
+  if (borderProvId === undefined) return { deployed: false };
+  const borderProv = state.provinces[borderProvId];
+  if (!borderProv) return { deployed: false };
+
+  const ownedProvs = Object.values(state.provinces).filter(
+    (p) => (p.occupiedBy || p.owner) === partnerC.id
+  );
+  if (ownedProvs.length === 0) return { deployed: false };
+
+  const distToBorder = (p: { cx: number; cy: number }) =>
+    Math.hypot(p.cx - borderProv.cx, p.cy - borderProv.cy);
+
+  const directNeighbors = ownedProvs.filter((p) => borderProv.neighbors.includes(p.id));
+  const coastalOwned = ownedProvs.filter(
+    (p) => p.terrain === 'coastal' || Boolean(p.isSeaCoast) || Boolean(p.portAnchor)
+  );
+
+  // Pick target province for neighbor reinforcement
+  let targetProv = borderProv;
+  if (isNavalWarning) {
+    const seaCandidates = coastalOwned.length > 0 ? coastalOwned : ownedProvs;
+    seaCandidates.sort((a, b) => distToBorder(a) - distToBorder(b));
+    targetProv = seaCandidates[0];
+  } else if (directNeighbors.length > 0) {
+    directNeighbors.sort((a, b) => distToBorder(a) - distToBorder(b));
+    targetProv = directNeighbors[0];
+  } else {
+    ownedProvs.sort((a, b) => distToBorder(a) - distToBorder(b));
+    targetProv = ownedProvs[0];
+  }
+
+  const idleUnits = Object.values(state.armies).filter(
+    (a) =>
+      a.ownerId === partnerC.id &&
+      a.manpower > 0 &&
+      !a.inBattleId &&
+      a.provinceId !== targetProv.id &&
+      a.destinationProvinceId !== targetProv.id &&
+      a.targetProvinceId !== targetProv.id
+  );
+  if (idleUnits.length === 0) return { deployed: false };
+
+  const navalUnits = idleUnits.filter((a) => NAVAL_TYPE_SET.has(a.unitType));
+  const landUnits = idleUnits.filter((a) => !NAVAL_TYPE_SET.has(a.unitType));
+
+  const sortByNearest = (list: typeof idleUnits) =>
+    list.sort((a, b) => {
+      const pa = state.provinces[a.provinceId];
+      const pb = state.provinces[b.provinceId];
+      const da = pa ? Math.hypot(pa.cx - targetProv.cx, pa.cy - targetProv.cy) : 99999;
+      const db = pb ? Math.hypot(pb.cx - targetProv.cx, pb.cy - targetProv.cy) : 99999;
+      return da - db;
+    });
+
+  // Naval warning prefers naval fleet counter-response; falls back to coastal garrison
+  if (isNavalWarning && navalUnits.length > 0 && targetProv.portAnchor) {
+    sortByNearest(navalUnits);
+    const chosen = navalUnits[0];
+    const startP = state.provinces[chosen.provinceId];
+    const sx = chosen.seaX ?? startP?.portAnchor?.x ?? startP?.cx ?? targetProv.portAnchor.x;
+    const sy = chosen.seaY ?? startP?.portAnchor?.y ?? startP?.cy ?? targetProv.portAnchor.y;
+    const dist = Math.hypot(targetProv.portAnchor.x - sx, targetProv.portAnchor.y - sy);
+    const spd = chosen.unitType === 'submarine' ? 28 : chosen.unitType === 'carrier' ? 24 : 26;
+    chosen.seaX = sx;
+    chosen.seaY = sy;
+    chosen.isAtOpenSea = true;
+    chosen.targetSeaX = targetProv.portAnchor.x;
+    chosen.targetSeaY = targetProv.portAnchor.y;
+    chosen.seaWaypoints = [{ x: targetProv.portAnchor.x, y: targetProv.portAnchor.y }];
+    chosen.targetProvinceId = null;
+    chosen.destinationProvinceId = targetProv.id;
+    chosen.routeQueue = [];
+    chosen.isNavalTransport = true;
+    chosen.orderType = 'defend';
+    chosen.moveDaysRemaining = Math.max(1, Math.ceil(dist / spd));
+    chosen.moveProgress = 0;
+    return {
+      deployed: true,
+      unitName: chosen.name,
+      targetName: lang === 'en' ? `${targetProv.name} waters` : `${targetProv.name} açıkları`,
+      isNaval: true,
+    };
+  }
+
+  const candidates = landUnits.length > 0 ? landUnits : [];
+  if (candidates.length === 0) return { deployed: false };
+  sortByNearest(candidates);
+
+  // BFS shortest path through partnerC-controlled provinces to ensure valid marching route
+  const findOwnedPath = (startId: number, goalId: number): number[] | null => {
+    if (startId === goalId) return [];
+    const visited = new Set<number>([startId]);
+    const queue: number[][] = [[startId]];
+    let steps = 0;
+    while (queue.length > 0 && steps < 400) {
+      steps++;
+      const path = queue.shift()!;
+      const curId = path[path.length - 1];
+      const curP = state.provinces[curId];
+      if (!curP) continue;
+      for (const nId of curP.neighbors) {
+        if (visited.has(nId)) continue;
+        const np = state.provinces[nId];
+        if (!np || (np.occupiedBy || np.owner) !== partnerC.id) continue;
+        const nextPath = [...path, nId];
+        if (nId === goalId) return nextPath.slice(1);
+        visited.add(nId);
+        queue.push(nextPath);
+      }
+    }
+    return null;
+  };
+
+  for (const unit of candidates.slice(0, 6)) {
+    const path = findOwnedPath(unit.provinceId, targetProv.id);
+    if (path && path.length > 0) {
+      unit.targetProvinceId = path[0];
+      unit.routeQueue = path.slice(1);
+      unit.destinationProvinceId = targetProv.id;
+      unit.isNavalTransport = false;
+      unit.orderType = 'defend';
+      unit.stance = 'defend';
+      unit.moveProgress = 0;
+      return {
+        deployed: true,
+        unitName: unit.name,
+        targetName: targetProv.name,
+        isNaval: false,
+      };
+    }
+  }
+
+  return { deployed: false };
+}
+
 export type ContextualDialogueKind =
   | 'diplomatic_action'
   | 'treaty_summit'
@@ -417,7 +577,8 @@ export function checkBorderTroopBuildupDialogue(
   state: GameState,
   countryId: string,
   provinceId: number,
-  explicitLang?: Language
+  explicitLang?: Language,
+  isNavalMove?: boolean
 ): boolean {
   if (countryId !== state.playerCountryId) return false;
   if (state.pendingModals.leaderDialogue || state.pendingModals.decisionEvent || state.pendingModals.policyDecision) {
@@ -428,17 +589,28 @@ export function checkBorderTroopBuildupDialogue(
   const playerC = state.countries[countryId];
   const prov = state.provinces[provinceId];
   if (!playerC || !prov) return false;
-  if (prov.owner !== countryId && prov.occupiedBy !== countryId) return false;
+
+  const provControllerId = prov.occupiedBy || prov.owner;
+  const isPlayerProv = provControllerId === countryId;
+  // Land armies only trigger inside player/occupied border provinces; naval fleets may also sail off a foreign neighbor's coast
+  if (!isPlayerProv && !isNavalMove) return false;
 
   if (!state.borderDialogueCooldowns) state.borderDialogueCooldowns = {};
 
   let alarmedCountry: Country | null = null;
   let bestThreatScore = -9999;
 
+  const candidateOwnerIds: string[] = [];
+  if (isNavalMove && !isPlayerProv) {
+    candidateOwnerIds.push(provControllerId);
+  }
   for (const nId of prov.neighbors) {
     const np = state.provinces[nId];
     if (!np) continue;
-    const nOwnerId = np.occupiedBy || np.owner;
+    candidateOwnerIds.push(np.occupiedBy || np.owner);
+  }
+
+  for (const nOwnerId of candidateOwnerIds) {
     if (!nOwnerId || nOwnerId === countryId || nOwnerId.startsWith('REB_') || nOwnerId.startsWith('CIV_')) continue;
     const neighborC = state.countries[nOwnerId];
     if (!neighborC || neighborC.isExileMode || neighborC.isPlayer) continue;
@@ -467,18 +639,46 @@ export function checkBorderTroopBuildupDialogue(
   const provName = prov.name;
   const targetName = getCountryLabel(alarmedCountry, lang);
   const playerName = getCountryLabel(playerC, lang);
+  const playerGreeting = getPlayerLeaderGreeting(state, playerC, lang);
 
   state.borderDialogueCooldowns[alarmedCountry.id] = state.day;
+
+  const ignoreOption: LeaderDialogueChoiceSpec =
+    lang === 'en'
+      ? {
+          id: 'ignore_border_warning',
+          label: 'Do Not Respond (Stay Silent)',
+          desc: `Leave ${targetName}'s message unanswered and keep your forces in place. Their command may respond by reinforcing their ${isNavalMove ? 'coast' : 'border'}.`,
+          proSummary: 'No concessions; forces hold position',
+          conSummary: `Relation -12; ${targetName} may deploy counter-forces`,
+          relationDelta: -12,
+          ignoreBorderWarning: true,
+        }
+      : {
+          id: 'ignore_border_warning',
+          label: 'Cevap Verme (Sessiz Kal)',
+          desc: `${targetName} çağrısını yanıtsız bırakıp birliklerinizi yerinde tutun. Karşı taraf buna karşılık kendi ${isNavalMove ? 'kıyı hattına' : 'sınırına'} birlik veya gemi kaydırabilir.`,
+          proSummary: 'Taviz verilmez; birlikler pozisyonunu korur',
+          conSummary: `İlişki -12; ${targetName} karşılık olarak kuvvet sevk edebilir`,
+          relationDelta: -12,
+          ignoreBorderWarning: true,
+        };
 
   const finalOptions: LeaderDialogueChoiceSpec[] =
     lang === 'en'
       ? [
           {
             id: 'reassure_pullback',
-            label: 'Reassure & Pull Forces Back from Border',
-            desc: `Notify ${targetName} that the deployment is defensive and shift units to an interior province.`,
+            label: isNavalMove
+              ? 'Reassure & Pull Fleet Back to Home Waters'
+              : 'Reassure & Pull Forces Back from Border',
+            desc: isNavalMove
+              ? `Notify ${targetName} the deployment is routine and withdraw ships from their coastal approaches.`
+              : `Notify ${targetName} that the deployment is defensive and shift units to an interior province.`,
             proSummary: 'Relation +14, Welfare +1, 6-month non-aggression',
-            conSummary: `Forces in ${provName} pull back inland`,
+            conSummary: isNavalMove
+              ? `Vessels near ${provName} pull back`
+              : `Forces in ${provName} pull back inland`,
             relationDelta: 14,
             stabilityDelta: 1,
             grantNonAggressionDays: 180,
@@ -487,9 +687,13 @@ export function checkBorderTroopBuildupDialogue(
           },
           {
             id: 'joint_patrol_summit',
-            label: 'Propose Emergency Hotline & Joint Border Patrol',
-            desc: `Keep troops in place while establishing transparency and direct military talks with ${targetName}.`,
-            proSummary: 'Relation +8, Legitimacy +2, calms frontier tension',
+            label: isNavalMove
+              ? 'Propose Naval Hotline & Safe Passage Protocol'
+              : 'Propose Emergency Hotline & Joint Border Patrol',
+            desc: isNavalMove
+              ? `Keep vessels on station while establishing direct naval communications with ${targetName}.`
+              : `Keep troops in place while establishing transparency and direct military talks with ${targetName}.`,
+            proSummary: 'Relation +8, Legitimacy +2, calms tension',
             conSummary: 'Diplomatic delegation & field expense',
             budgetCostBase: 180,
             relationDelta: 8,
@@ -498,18 +702,21 @@ export function checkBorderTroopBuildupDialogue(
           },
           {
             id: 'firm_deterrence',
-            label: 'Assert Sovereign Defense Rights',
-            desc: 'Firmly state that troop movements within your sovereign territory are not open to foreign veto.',
+            label: isNavalMove ? 'Assert Freedom of Navigation Rights' : 'Assert Sovereign Defense Rights',
+            desc: isNavalMove
+              ? 'State firmly that your naval vessels operate lawfully and are not subject to foreign veto.'
+              : 'Firmly state that troop movements within your sovereign territory are not open to foreign veto.',
             proSummary: 'Army Morale +4, Welfare +1',
-            conSummary: 'Neighbor Relation -10, frontier friction rises',
+            conSummary: 'Neighbor Relation -10, friction rises',
             relationDelta: -10,
             moraleDelta: 4,
             stabilityDelta: 1,
           },
+          ignoreOption,
           {
             id: 'border_ultimatum',
-            label: 'Issue Stern Note & Demand Frontier Concessions',
-            desc: 'Leverage military superiority at the border and demand the neighbor stand down.',
+            label: 'Issue Stern Note & Demand Concessions',
+            desc: 'Leverage military presence and demand the neighbor stand down immediately.',
             proSummary: 'Gain Casus Belli, Army Morale +5',
             conSummary: 'Relation -26, Risk of Immediate War, Unrest +2',
             relationDelta: -26,
@@ -522,10 +729,16 @@ export function checkBorderTroopBuildupDialogue(
       : [
           {
             id: 'reassure_pullback',
-            label: 'Güvence Ver & Birlikleri Sınır Gerisine Çek',
-            desc: `${targetName} sınırındaki askeri yığınağın savunma amaçlı olduğunu bildirip birlikleri bir iç bölgeye çekin.`,
+            label: isNavalMove
+              ? 'Güvence Ver & Filoyu Geri Çek'
+              : 'Güvence Ver & Birlikleri Sınır Gerisine Çek',
+            desc: isNavalMove
+              ? `${targetName} kıyı hattındaki seyrin rutin olduğunu bildirip gemileri açık deniz gerisine çekin.`
+              : `${targetName} sınırındaki askeri yığınağın savunma amaçlı olduğunu bildirip birlikleri bir iç bölgeye çekin.`,
             proSummary: 'İlişki +14, Refah +1, 6 ay saldırmazlık güvencesi',
-            conSummary: `${provName} bölgesindeki birlikler iç hatta kaydırılır`,
+            conSummary: isNavalMove
+              ? `${provName} yakınındaki gemiler geri çekilir`
+              : `${provName} bölgesindeki birlikler iç hatta kaydırılır`,
             relationDelta: 14,
             stabilityDelta: 1,
             grantNonAggressionDays: 180,
@@ -534,9 +747,13 @@ export function checkBorderTroopBuildupDialogue(
           },
           {
             id: 'joint_patrol_summit',
-            label: 'Acil Diplomatik Görüşme & Ortak Sınır Devriyesi Öner',
-            desc: `Birlikleri yerinden oynatmadan ${targetName} heyetiyle şeffaflık ve iletişim hattı kurun.`,
-            proSummary: 'İlişki +8, Meşruiyet +2, sınır krizi yatışır',
+            label: isNavalMove
+              ? 'Deniz İletişim Hattı & Güvenli Geçiş Protokolü Öner'
+              : 'Acil Diplomatik Görüşme & Ortak Sınır Devriyesi Öner',
+            desc: isNavalMove
+              ? `Gemileri yerinden oynatmadan ${targetName} donanmasıyla doğrudan temas ve bildirim hattı kurun.`
+              : `Birlikleri yerinden oynatmadan ${targetName} heyetiyle şeffaflık ve iletişim hattı kurun.`,
+            proSummary: 'İlişki +8, Meşruiyet +2, gerilim yatışır',
             conSummary: 'Diplomatik heyet & saha maliyeti',
             budgetCostBase: 180,
             relationDelta: 8,
@@ -545,18 +762,21 @@ export function checkBorderTroopBuildupDialogue(
           },
           {
             id: 'firm_deterrence',
-            label: 'Egemen Savunma Hakkımızı Vurgula',
-            desc: 'Kendi topraklarımızda birlik konuşlandırmanın tamamen egemenlik hakkımız olduğunu sert bir dille iletin.',
+            label: isNavalMove ? 'Seyrüsefer Özgürlüğü Hakkımızı Vurgula' : 'Egemen Savunma Hakkımızı Vurgula',
+            desc: isNavalMove
+              ? 'Gemilerimizin uluslararası deniz hakları çerçevesinde hareket ettiğini açıkça bildirin.'
+              : 'Kendi topraklarımızda birlik konuşlandırmanın tamamen egemenlik hakkımız olduğunu sert bir dille iletin.',
             proSummary: 'Ordu Morali +4, İç İstikrar +1',
-            conSummary: 'Komşu ile ilişki -10, sınır gerilimi artar',
+            conSummary: 'Komşu ile ilişki -10, gerilim artar',
             relationDelta: -10,
             moraleDelta: 4,
             stabilityDelta: 1,
           },
+          ignoreOption,
           {
             id: 'border_ultimatum',
-            label: 'Sert Nota & Sınır Tavizi Talep Et',
-            desc: 'Sınır hattındaki güç üstünlüğünü masaya koyup karşı taraftan stratejik geri adım isteyin.',
+            label: 'Sert Nota & Taviz Talep Et',
+            desc: 'Sahadaki askeri üstünlüğü masaya koyup karşı taraftan stratejik geri adım isteyin.',
             proSummary: 'Casus Belli kazanılır, Ordu Morali +5',
             conSummary: 'İlişki -26, Savaş çıkma riski, Huzursuzluk +2',
             relationDelta: -26,
@@ -567,19 +787,26 @@ export function checkBorderTroopBuildupDialogue(
           },
         ];
 
-  const stage1Options = buildTwoTurnSummit(
-    lang,
-    speaker.name,
-    targetName,
-    playerName,
-    relScore,
-    `${provName} hattındaki askeri hareketlilik garnizonlarımızda alarm seviyesini yükseltti.`,
-    `military deployments along the ${provName} sector have raised readiness alerts in our garrisons.`,
-    finalOptions
-  );
+  const stage1Options = [
+    ...buildTwoTurnSummit(
+      lang,
+      speaker.name,
+      targetName,
+      playerName,
+      relScore,
+      isNavalMove
+        ? `${provName} açıklarındaki donanma hareketliliği deniz radarlarımızda ve kıyı birliklerimizde alarm seviyesini yükseltti.`
+        : `${provName} hattındaki askeri hareketlilik garnizonlarımızda alarm seviyesini yükseltti.`,
+      isNavalMove
+        ? `naval fleet movements off the ${provName} sector have raised alert levels along our coastal command.`
+        : `military deployments along the ${provName} sector have raised readiness alerts in our garrisons.`,
+      finalOptions
+    ),
+    ignoreOption,
+  ];
 
   state.pendingModals.leaderDialogue = {
-    id: `DLG_BORDER_${state.day}_${alarmedCountry.id}_${prov.id}`,
+    id: `DLG_BORDER_${state.day}_${alarmedCountry.id}_${prov.id}${isNavalMove ? '_NAV' : ''}`,
     kind: 'border_tension',
     countryId: alarmedCountry.id,
     speakerCharId: speaker.charId,
@@ -589,18 +816,27 @@ export function checkBorderTroopBuildupDialogue(
     speakerAge: speaker.age,
     contextProvinceId: prov.id,
     contextProvinceName: provName,
+    contextIsNaval: Boolean(isNavalMove),
     tensionScore,
     stage: 1,
     totalStages: 3,
     transcript: [],
     title:
       lang === 'en'
-        ? `${targetName} Border Alarm — Urgent Talks Requested`
+        ? isNavalMove
+          ? `${targetName} Naval Alarm — Urgent Talks Requested`
+          : `${targetName} Border Alarm — Urgent Talks Requested`
+        : isNavalMove
+        ? `${targetName} Deniz Tedirginliği — Acil Görüşme Talebi`
         : `${targetName} Sınır Tedirginliği — Acil Görüşme Talebi`,
     quote:
       lang === 'en'
-        ? `"Your forces moving onto the ${provName} frontier have triggered serious alarm across our defense ministry. Border posts report armored columns and supply convoys massing within striking distance of our cities. Before our high command orders general mobilization, explain the intent behind this deployment."`
-        : `"Sayın muhatabımız, ${provName} hattına yeni askeri birlikler sevk etmeniz başkentimizde ve genelkurmayımızda ciddi tedirginlik yarattı. Sınır karakollarımız lojistik kolların ve zırhlı unsurların yerleşim yerlerimize yakınlaştığını rapor ediyor. Biz de karşı yığınak emri vermeden önce soruyoruz: sınırımızda bir harekât mı planlıyorsunuz, yoksa bu adımı diplomasiyle açıklığa kavuşturmaya hazır mısınız?"`,
+        ? isNavalMove
+          ? `"${playerGreeting}, your naval vessels approaching the ${provName} coastline have triggered serious alarm inside our defense ministry. Coastal radar and maritime patrols report warships moving within range of our ports. Before we order counter-deployments, explain your intent."`
+          : `"${playerGreeting}, your forces moving onto the ${provName} frontier have triggered serious alarm across our defense ministry. Border posts report armored columns and supply convoys massing within striking distance of our cities. Before our high command orders general mobilization, explain the intent behind this deployment."`
+        : isNavalMove
+        ? `"${playerGreeting}, ${provName} kıyı hattı yakınlarına savaş gemileri ve donanma unsurları sevk etmeniz başkentimizde ve deniz kuvvetlerimizde ciddi tedirginlik yarattı. Kıyı radarlarımız unsurlarınızın limanlarımıza yakınlaştığını rapor ediyor. Biz de karşı kuvvet sevk etmeden önce soruyoruz: kıyı hattımızda bir harekât mı planlıyorsunuz, yoksa bunu diplomasiyle açıklığa kavuşturmaya hazır mısınız?"`
+        : `"${playerGreeting}, ${provName} hattına yeni askeri birlikler sevk etmeniz başkentimizde ve genelkurmayımızda ciddi tedirginlik yarattı. Sınır karakollarımız lojistik kolların ve zırhlı unsurların yerleşim yerlerimize yakınlaştığını rapor ediyor. Biz de karşı yığınak emri vermeden önce soruyoruz: sınırımızda bir harekât mı planlıyorsunuz, yoksa bu adımı diplomasiyle açıklığa kavuşturmaya hazır mısınız?"`,
     options: stage1Options,
   };
 
@@ -1393,7 +1629,7 @@ export function processLeaderDialoguesDaily(state: GameState, freq: EventFrequen
   if (!playerC || playerC.isExileMode) return news;
 
   if (freq === 'off') return news;
-  const minCooldown = freq === 'frequent' ? 90 : freq === 'rare' ? 280 : 160;
+  const minCooldown = freq === 'frequent' ? 150 : freq === 'rare' ? 520 : 300;
   const lastDay = state.lastLeaderDialogueDay ?? -100;
   if (state.day < 45 || state.day - lastDay < minCooldown) {
     return news;
@@ -1883,14 +2119,47 @@ export function resolveLeaderDialogue(state: GameState, optionId: string): { ok:
           a.targetProvinceId = null;
           a.destinationProvinceId = null;
           a.routeQueue = [];
+          a.seaWaypoints = [];
+          a.targetSeaX = null;
+          a.targetSeaY = null;
+          a.isAtOpenSea = false;
           a.moveProgress = 0;
           pulledBackCount++;
         } else {
           a.targetProvinceId = null;
           a.destinationProvinceId = null;
           a.routeQueue = [];
+          a.seaWaypoints = [];
+          a.targetSeaX = null;
+          a.targetSeaY = null;
           a.moveProgress = 0;
         }
+      }
+    }
+  }
+
+  let aiCounterDeployMsg = '';
+  if (!isDomestic && opt.ignoreBorderWarning && partnerC) {
+    const relAfter = partnerC.relations[playerC.id]?.score ?? 0;
+    const baseProb = dlg.contextIsNaval ? 0.62 : 0.68;
+    const deployProb = Math.max(
+      0.22,
+      Math.min(0.92, baseProb - relAfter / 220 + (partnerC.globalRank <= 35 ? 0.1 : 0))
+    );
+    if (Math.random() < deployProb) {
+      const res = dispatchNeighborCounterDeployment(
+        state,
+        partnerC,
+        dlg.contextProvinceId,
+        Boolean(dlg.contextIsNaval),
+        lang
+      );
+      if (res.deployed) {
+        const pLabel = getCountryLabel(partnerC, lang);
+        aiCounterDeployMsg =
+          lang === 'en'
+            ? `${pLabel} reacted to the silence by dispatching ${res.unitName} toward ${res.targetName}.`
+            : `${pLabel} sessizliğinize karşılık ${res.unitName} birliğini ${res.targetName} hattına sevk etti.`;
       }
     }
   }
@@ -1911,7 +2180,15 @@ export function resolveLeaderDialogue(state: GameState, optionId: string): { ok:
       playerC.id,
       partnerC.id,
       dlg.kind === 'border_tension' ? 'border_dialogue' : 'leader_dialogue',
-      `${dlg.title}: ${opt.label}${warTriggered ? (lang === 'en' ? ' (WAR ERUPTED)' : ' (SAVAŞ PATLAK VERDİ)') : ''}`
+      `${dlg.title}: ${opt.label}${
+        warTriggered
+          ? lang === 'en'
+            ? ' (WAR ERUPTED)'
+            : ' (SAVAŞ PATLAK VERDİ)'
+          : aiCounterDeployMsg
+          ? ` — ${aiCounterDeployMsg}`
+          : ''
+      }`
     );
   }
 
@@ -1921,6 +2198,11 @@ export function resolveLeaderDialogue(state: GameState, optionId: string): { ok:
     ? lang === 'en'
       ? `${partnerLabel} treated the ultimatum as a casus belli and opened hostilities!`
       : `${partnerLabel} sert ültimatomu savaş ilanı saydı ve cephe açıldı!`
+    : opt.ignoreBorderWarning
+    ? aiCounterDeployMsg ||
+      (lang === 'en'
+        ? `You left ${partnerLabel}'s call unanswered; they monitored the situation without deploying extra forces.`
+        : `${partnerLabel} çağrısı yanıtsız bırakıldı; karşı taraf şimdilik ek birlik sevk etmedi.`)
     : pulledBackCount > 0
     ? lang === 'en'
       ? `${opt.label} selected — ${pulledBackCount} unit(s) pulled inland.`

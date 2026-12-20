@@ -12,6 +12,12 @@ import portraitYoungMan from '../assets/images/portrait_young_man_1797688988759.
 import portraitYoungWoman from '../assets/images/portrait_young_woman_1797688988573.jpg';
 import portraitSeniorMan from '../assets/images/portrait_senior_man_1797688989007.jpg';
 import portraitSeniorWoman from '../assets/images/portrait_senior_woman_1797688988952.jpg';
+import portraitTrSonA from '../assets/images/portrait_tr_son_a_1797774062257.jpg';
+import portraitTrSonB from '../assets/images/portrait_tr_son_b_1797774064340.jpg';
+import portraitTrDaughterA from '../assets/images/portrait_tr_daughter_a_1797774064254.jpg';
+import portraitTrDaughterB from '../assets/images/portrait_tr_daughter_b_1797774063026.jpg';
+import portraitTrFirstLady from '../assets/images/portrait_tr_first_lady_1797774065688.jpg';
+import portraitSeniorExecEur from '../assets/images/portrait_senior_exec_eur_1797774065786.jpg';
 
 export interface PortraitGalleryItem {
   id: string;
@@ -31,6 +37,33 @@ export const PORTRAIT_GALLERY: PortraitGalleryItem[] = [
     url: portraitStatesmanMed,
     gender: 'male',
     ageStage: 'adult',
+    outfit: 'suit',
+  },
+  {
+    id: 'tr_son_a',
+    labelTR: 'İş İnsanı / Danışman',
+    labelEN: 'Advisor / Executive',
+    url: portraitTrSonA,
+    gender: 'male',
+    ageStage: 'adult',
+    outfit: 'suit',
+  },
+  {
+    id: 'tr_son_b',
+    labelTR: 'Vakıf / Kurum Başkanı',
+    labelEN: 'Director (Bearded)',
+    url: portraitTrSonB,
+    gender: 'male',
+    ageStage: 'adult',
+    outfit: 'suit',
+  },
+  {
+    id: 'senior_exec_eur',
+    labelTR: 'Diplomat / Bakan (Gözlüklü)',
+    labelEN: 'Senior Minister (Glasses)',
+    url: portraitSeniorExecEur,
+    gender: 'male',
+    ageStage: 'senior',
     outfit: 'suit',
   },
   {
@@ -88,6 +121,33 @@ export const PORTRAIT_GALLERY: PortraitGalleryItem[] = [
     outfit: 'suit',
   },
   {
+    id: 'tr_daughter_a',
+    labelTR: 'Kadın Akademisyen / Diplomat',
+    labelEN: 'Scholar / Diplomat',
+    url: portraitTrDaughterA,
+    gender: 'female',
+    ageStage: 'adult',
+    outfit: 'traditional',
+  },
+  {
+    id: 'tr_daughter_b',
+    labelTR: 'Sivil Lider (Kadın)',
+    labelEN: 'Civic Leader (Female)',
+    url: portraitTrDaughterB,
+    gender: 'female',
+    ageStage: 'adult',
+    outfit: 'traditional',
+  },
+  {
+    id: 'tr_first_lady',
+    labelTR: 'Kıdemli Devlet Hanımefendisi',
+    labelEN: 'Senior Matriarch',
+    url: portraitTrFirstLady,
+    gender: 'female',
+    ageStage: 'senior',
+    outfit: 'traditional',
+  },
+  {
     id: 'young_woman',
     labelTR: 'Genç Lider (Kadın)',
     labelEN: 'Young Leader (Female)',
@@ -104,6 +164,64 @@ export const PORTRAIT_GALLERY: PortraitGalleryItem[] = [
     gender: 'female',
     ageStage: 'senior',
     outfit: 'suit',
+  },
+];
+
+export interface PortraitArchetypeOption {
+  id: string;
+  labelTR: string;
+  labelEN: string;
+  suggestedAge: number;
+  outfit: PortraitDNA['outfit'];
+  malePreset: string;
+  femalePreset: string;
+}
+
+export const PORTRAIT_ARCHETYPES: PortraitArchetypeOption[] = [
+  {
+    id: 'statesman',
+    labelTR: 'Devlet Adamı',
+    labelEN: 'Statesman',
+    suggestedAge: 46,
+    outfit: 'suit',
+    malePreset: 'statesman_med',
+    femalePreset: 'diplomat_fem',
+  },
+  {
+    id: 'marshal',
+    labelTR: 'Mareşal / Asker',
+    labelEN: 'Marshal',
+    suggestedAge: 49,
+    outfit: 'military',
+    malePreset: 'general_eur',
+    femalePreset: 'tr_daughter_a',
+  },
+  {
+    id: 'reformist',
+    labelTR: 'Genç Reformist',
+    labelEN: 'Young Reformist',
+    suggestedAge: 29,
+    outfit: 'suit',
+    malePreset: 'young_man',
+    femalePreset: 'young_woman',
+  },
+  {
+    id: 'senior_sage',
+    labelTR: 'Kıdemli Bilge',
+    labelEN: 'Senior Sage',
+    suggestedAge: 64,
+    outfit: 'suit',
+    malePreset: 'senior_man',
+    femalePreset: 'senior_woman',
+  },
+  {
+    id: 'diplomat',
+    labelTR: 'Diplomat',
+    labelEN: 'Diplomat',
+    suggestedAge: 52,
+    outfit: 'suit',
+    malePreset: 'senior_exec_eur',
+    femalePreset: 'tr_daughter_b',
   },
 ];
 
@@ -125,6 +243,27 @@ const EAST_ASIA_ISOS = new Set([
   'KHM',
   'LAO',
   'MMR',
+]);
+
+const TURKISH_ISLAMIC_MED_ISOS = new Set([
+  'TUR',
+  'AZE',
+  'EGY',
+  'SAU',
+  'JOR',
+  'QAT',
+  'ARE',
+  'KWT',
+  'OMN',
+  'BHR',
+  'MAR',
+  'TUN',
+  'DZA',
+  'LBY',
+  'IRN',
+  'IRQ',
+  'SYR',
+  'PAK',
 ]);
 
 function hexLuminance(hex: string | undefined): number {
@@ -160,44 +299,86 @@ function selectRealisticPhoto(
 
   const effectiveOutfit = regimeOutfitOverride || dna?.outfit || 'suit';
   const gender = dna?.gender || 'male';
+  const countryCode = (character?.countryId || '').toUpperCase();
+  const rel = (character?.religionId || '').toLowerCase();
+  const charName = (character?.name || '').toLowerCase();
+  const charId = character?.id || '';
+  const isFamily = Boolean(
+    character?.role === 'spouse' ||
+      character?.role === 'heir' ||
+      character?.role === 'civilian' ||
+      charId.startsWith('FAM_')
+  );
+  const isTurkishOrIslamicMed =
+    TURKISH_ISLAMIC_MED_ISOS.has(countryCode) || (countryCode === '' && rel.includes('islam'));
+  const seed = stableHash(`${charId}|${charName}|${dna?.hairStyle || ''}|${dna?.facialHair || ''}`);
 
-  // Age-progressive realistic human portraits so leaders, spouses, children, and relatives visibly age over time
+  // === DISTINCT FAMILY & SPECIFIC AGE-STAGE MATCHING ===
   if (gender === 'female') {
     if (age < 17) return portraitChildGirl;
     if (age < 34) return portraitYoungWoman;
-    if (age >= 56) return portraitSeniorWoman;
+    if (age >= 56) {
+      if (isTurkishOrIslamicMed && (isFamily || rel.includes('islam') || countryCode === 'TUR')) {
+        return portraitTrFirstLady;
+      }
+      return portraitSeniorWoman;
+    }
+    // Distinct adult female portraits so spouses/daughters never collapse into clones
+    if (isTurkishOrIslamicMed && (isFamily || rel.includes('islam') || countryCode === 'TUR')) {
+      if (charName.includes('sümeyye') || charName.includes('sumeyye') || charId.endsWith('_ch3')) {
+        return portraitTrDaughterB;
+      }
+      if (charName.includes('esra') || charId.endsWith('_ch2')) {
+        return portraitTrDaughterA;
+      }
+      return seed % 2 === 0 ? portraitTrDaughterA : portraitTrDaughterB;
+    }
     return portraitDiplomatFem;
   }
 
   // Male age progression
   if (age < 17) return portraitChildBoy;
   if (age < 34) return portraitYoungMan;
-  if (age >= 56 && effectiveOutfit !== 'military' && character?.role !== 'general') {
-    return portraitSeniorMan;
+  if (age >= 60 && effectiveOutfit !== 'military' && character?.role !== 'general') {
+    return seed % 3 === 0 ? portraitSeniorExecEur : portraitSeniorMan;
   }
 
   if (effectiveOutfit === 'military' || character?.role === 'general') {
     return age >= 66 ? portraitSeniorMan : portraitGeneralEur;
   }
 
+  // Specific Turkish/Mediterranean adult sons & advisors get distinct portraits (even if old save had random skinTone)
+  if (countryCode === 'TUR') {
+    if (charName.includes('bilal') || charId.endsWith('_ch1')) {
+      return portraitTrSonB;
+    }
+    if (charName.includes('burak') || charId.endsWith('_ch0')) {
+      return portraitTrSonA;
+    }
+    if (isFamily) {
+      const pool = [portraitTrSonA, portraitTrSonB, portraitSeniorExecEur, portraitStatesmanMed];
+      return pool[seed % pool.length];
+    }
+  }
+
   const lum = hexLuminance(dna?.skinTone);
-  if (lum < 0.48) {
+  if (lum < 0.48 && !TURKISH_ISLAMIC_MED_ISOS.has(countryCode)) {
     return portraitLeaderAfr;
   }
 
-  const countryCode = (character?.countryId || '').toUpperCase();
   if (EAST_ASIA_ISOS.has(countryCode)) {
     return portraitLeaderEasia;
   }
 
-  const seedStr = `${character?.id || ''}|${dna?.skinTone || ''}|${dna?.hairStyle || ''}|${dna?.facialHair || ''}`;
-  const bucket = stableHash(seedStr) % 10;
-  if (bucket <= 1 && !character?.countryId) {
-    return portraitLeaderEasia;
+  if (isTurkishOrIslamicMed) {
+    const pool = [portraitStatesmanMed, portraitTrSonA, portraitTrSonB, portraitSeniorExecEur];
+    return pool[seed % pool.length];
   }
-  if (bucket === 2 && lum >= 0.72) {
-    return portraitGeneralEur;
-  }
+
+  const bucket = seed % 10;
+  if (bucket <= 1) return portraitSeniorExecEur;
+  if (bucket === 2 && lum >= 0.72) return portraitGeneralEur;
+  if (bucket === 3) return portraitTrSonA;
   return portraitStatesmanMed;
 }
 
