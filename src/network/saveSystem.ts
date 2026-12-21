@@ -201,6 +201,12 @@ export function loadGameSettings(): GameSettings {
         sensitivity: typeof parsed.sensitivity === 'number' ? parsed.sensitivity : 1.0,
         lowSpecMode: Boolean(parsed.lowSpecMode),
         autoSaveEnabled: parsed.autoSaveEnabled !== false,
+        autoSaveIntervalMonths:
+          parsed.autoSaveIntervalMonths === 1 || parsed.autoSaveIntervalMonths === 3 || parsed.autoSaveIntervalMonths === 6
+            ? parsed.autoSaveIntervalMonths
+            : 1,
+        pauseOnMajorEvent: typeof parsed.pauseOnMajorEvent === 'boolean' ? parsed.pauseOnMajorEvent : true,
+        borderAlertsEnabled: typeof parsed.borderAlertsEnabled === 'boolean' ? parsed.borderAlertsEnabled : true,
         waveAnimationEnabled:
           typeof parsed.waveAnimationEnabled === 'boolean' ? parsed.waveAnimationEnabled : defaultWave,
         armedGroupActivity: parsed.armedGroupActivity || 'normal',
@@ -227,6 +233,9 @@ export function loadGameSettings(): GameSettings {
     sensitivity: 1.0,
     lowSpecMode: false,
     autoSaveEnabled: true,
+    autoSaveIntervalMonths: 1,
+    pauseOnMajorEvent: true,
+    borderAlertsEnabled: true,
     waveAnimationEnabled: defaultWave,
     armedGroupActivity: 'normal',
     fontScale: 1.0,

@@ -594,7 +594,7 @@ export const BUILDING_CATEGORIES: Array<{
   { id: 'social', labelTR: 'Halk & Sosyal', labelEN: 'Civic & Social' },
   { id: 'food', labelTR: 'Gıda & Tarım', labelEN: 'Food & Agriculture' },
   { id: 'mining_energy', labelTR: 'Maden & Enerji', labelEN: 'Mining & Energy' },
-  { id: 'industry', labelTR: 'Sanayi', labelEN: 'Industry' },
+  { id: 'industry', labelTR: 'Envanter', labelEN: 'Inventory' },
   { id: 'military', labelTR: 'Askeri', labelEN: 'Military' },
   { id: 'infrastructure', labelTR: 'Altyapı & Ulaşım', labelEN: 'Infrastructure' },
   { id: 'finance', labelTR: 'Ekonomi & Finans', labelEN: 'Economy & Finance' },

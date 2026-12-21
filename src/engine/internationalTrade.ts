@@ -577,9 +577,9 @@ export function getCommodityStock(country: Country, commodity: MarketCommodityId
 export function addCommodityStock(country: Country, commodity: MarketCommodityId, delta: number): void {
   const res = country.economy.resources;
   if (!country.economy.industrialChains) {
-    country.economy.industrialChains = { steel: 25, machinery: 18, fuel: Math.round(res.oil || 0), chips: 10, processedFood: 40, armorHardware: 12 };
+    country.economy.industrialChains = { steel: 25, machinery: 18, fuel: Math.round(res.oil || 0), chips: 10, processedFood: 40, armorHardware: 12, infantryGear: 80 };
   }
-  const ch = country.economy.industrialChains;
+  const ch = country.economy.industrialChains!;
   switch (commodity) {
     case 'oil':
       res.oil = Math.max(0, Math.round((res.oil || 0) + delta));

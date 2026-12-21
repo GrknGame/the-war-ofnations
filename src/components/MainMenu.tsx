@@ -753,6 +753,73 @@ export const MainMenu: React.FC<Props> = ({
                     className="w-4 h-4 accent-sky-500"
                   />
                 </label>
+                <div className="p-3 rounded-xl bg-slate-950/70 border border-white/10 space-y-2.5">
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <div>
+                      <div className="text-sm text-slate-100">{isEn ? 'Auto-Save' : 'Otomatik Kayıt'}</div>
+                      <div className="text-xs text-slate-400">
+                        {isEn
+                          ? settings.autoSaveEnabled ? `Saves every ${settings.autoSaveIntervalMonths || 1} month(s)` : 'Disabled — manual save only'
+                          : settings.autoSaveEnabled ? `Her ${settings.autoSaveIntervalMonths || 1} ayda bir otomatik kaydeder` : 'Kapalı — yalnızca elle kayıt'}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.autoSaveEnabled}
+                      onChange={(e) => onUpdateSettings({ ...settings, autoSaveEnabled: e.target.checked })}
+                      className="w-4 h-4 accent-emerald-500"
+                    />
+                  </label>
+                  {settings.autoSaveEnabled && (
+                    <div className="grid grid-cols-3 gap-1.5 text-xs pt-1">
+                      {([1, 3, 6] as const).map((mo) => {
+                        const active = (settings.autoSaveIntervalMonths || 1) === mo;
+                        return (
+                          <button
+                            key={mo}
+                            type="button"
+                            onClick={() => onUpdateSettings({ ...settings, autoSaveIntervalMonths: mo })}
+                            className={`py-1.5 rounded-lg font-semibold border transition ${
+                              active
+                                ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                                : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/25'
+                            }`}
+                          >
+                            {isEn ? `Every ${mo}m` : `${mo} Ay`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <label className="flex items-center justify-between cursor-pointer pt-2 border-t border-white/10">
+                    <div>
+                      <div className="text-sm text-slate-100">{isEn ? 'Pause on Major Event' : 'Önemli Olayda Duraklat'}</div>
+                      <div className="text-xs text-slate-400">
+                        {isEn ? 'Automatically pause when major crises arrive' : 'Büyük kriz ve savaş olaylarında zamanı durdur'}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.pauseOnMajorEvent ?? true}
+                      onChange={(e) => onUpdateSettings({ ...settings, pauseOnMajorEvent: e.target.checked })}
+                      className="w-4 h-4 accent-amber-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between cursor-pointer pt-2 border-t border-white/10">
+                    <div>
+                      <div className="text-sm text-slate-100">{isEn ? 'Border & Naval Warnings' : 'Sınır & Donanma Uyarıları'}</div>
+                      <div className="text-xs text-slate-400">
+                        {isEn ? 'Neighboring leaders react to troop buildups' : 'Sınıra/kıyıya asker sevk edilince komşu liderler tepki verir'}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.borderAlertsEnabled ?? true}
+                      onChange={(e) => onUpdateSettings({ ...settings, borderAlertsEnabled: e.target.checked })}
+                      className="w-4 h-4 accent-sky-500"
+                    />
+                  </label>
+                </div>
                 <div className="p-3 rounded-xl bg-slate-950/70 border border-white/10 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-slate-100">

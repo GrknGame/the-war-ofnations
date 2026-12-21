@@ -39,6 +39,7 @@ import { initializeEconomicChainsAndCompanies } from './industrialEconomy';
 import { initializeInternationalTrade } from './internationalTrade';
 import { initializeAIPersonalitiesAndMemory } from './worldSystems';
 import { initializeArmedGroups } from './armedGroups';
+import { injectSpecialStatesIntoState } from '../data/specialStatesCatalog';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -154,6 +155,7 @@ export interface GameSetupOptions {
   leaderPortraitPreset?: string;
   customAncestry?: CustomAncestryOptions;
   startAsOpposition?: boolean;
+  preferredMapMode?: 'flat' | 'globe';
   isMultiplayer?: boolean;
   roomCode?: string;
   extraPlayerCountries?: Array<{
@@ -660,6 +662,15 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           lithium: effectiveTierRank <= 20 ? 30 : 5,
         },
         fuelReserve: effectiveTierRank <= 20 ? 220 : 95,
+        industrialChains: {
+          steel: effectiveTierRank <= 15 ? 260 : effectiveTierRank <= 45 ? 160 : 95,
+          machinery: effectiveTierRank <= 15 ? 180 : effectiveTierRank <= 45 ? 105 : 60,
+          fuel: effectiveTierRank <= 20 ? 220 : 95,
+          chips: effectiveTierRank <= 15 ? 110 : effectiveTierRank <= 45 ? 55 : 25,
+          processedFood: effectiveTierRank <= 20 ? 240 : 130,
+          armorHardware: effectiveTierRank <= 15 ? 120 : effectiveTierRank <= 45 ? 65 : 32,
+          infantryGear: effectiveTierRank <= 15 ? 280 : effectiveTierRank <= 45 ? 170 : 100,
+        },
         militaryFuelPriority: false,
         monthlyIncome: 1100,
         monthlyExpense: 920,
@@ -774,6 +785,58 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
           fuelLevel: 100,
           outOfFuel: false,
         };
+      }
+      // Spawn authentic starting Air Force squadrons for capable nations in modern eras
+      if ((opts.scenarioId === '2026' || (opts.scenarioId as string) === 'coldwar' || opts.scenarioId === '1939') && effectiveTierRank <= 45) {
+        const airAid = `AIR_INIT_${mc.iso3}_0`;
+        if (!provinces[capId].buildings.airbase) {
+          provinces[capId].buildings.airbase = effectiveTierRank <= 12 ? 2 : 1;
+        }
+        armies[airAid] = {
+          id: airAid,
+          name: `${provinces[capId].name} Hava Filosu`,
+          ownerId: mc.iso3,
+          provinceId: capId,
+          targetProvinceId: null,
+          destinationProvinceId: null,
+          routeQueue: [],
+          orderType: 'defend',
+          moveProgress: 0,
+          stance: 'defend',
+          unitType: 'air',
+          manpower: 3500,
+          morale: 88,
+          supply: 100,
+          equipment: 100,
+          training: effectiveTierRank <= 15 ? 88 : 78,
+          generalId: null,
+          fuelLevel: 100,
+          outOfFuel: false,
+        };
+        if (opts.scenarioId === '2026' && effectiveTierRank <= 22) {
+          const uavAid = `AIR_INIT_${mc.iso3}_UAV`;
+          armies[uavAid] = {
+            id: uavAid,
+            name: `${provinces[capId].name} SİHA Filosu`,
+            ownerId: mc.iso3,
+            provinceId: capId,
+            targetProvinceId: null,
+            destinationProvinceId: null,
+            routeQueue: [],
+            orderType: 'defend',
+            moveProgress: 0,
+            stance: 'defend',
+            unitType: 'uav',
+            manpower: 2000,
+            morale: 90,
+            supply: 100,
+            equipment: 100,
+            training: 90,
+            generalId: null,
+            fuelLevel: 100,
+            outOfFuel: false,
+          };
+        }
       }
     }
   }
@@ -928,6 +991,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       };
     });
   }
+  state.preferredMapMode = opts.preferredMapMode || 'flat';
+  state.recruitmentQueue = [];
+  injectSpecialStatesIntoState(state, opts.scenarioId, opts.countryId);
+
   ensurePortAnchorsOnState(state);
   populateRealisticStartingBuildings(state);
 
@@ -2012,6 +2079,50 @@ function populateRealisticStartingBuildings(state: GameState): void {
     if (prov.strait && hasPortCap) {
       trySeed(prov, 'port', gov);
       trySeed(prov, 'customs_gate', gov);
+    }
+  }
+
+  // Ensure every country starts with 1 to 3 inventory-producing factories scaled by size/power
+  const invFactoryTypes: Array<'arms_factory' | 'steel_mill' | 'machinery_plant'> = [
+    'arms_factory',
+    'steel_mill',
+    'machinery_plant',
+  ];
+  const provsByCountry = new Map<string, Province[]>();
+  for (const p of Object.values(state.provinces)) {
+    const arr = provsByCountry.get(p.owner);
+    if (arr) arr.push(p);
+    else provsByCountry.set(p.owner, [p]);
+  }
+  for (const country of Object.values(state.countries)) {
+    const owned = provsByCountry.get(country.id);
+    if (!owned || owned.length === 0) continue;
+    const rank = country.globalRank || 99;
+    const targetFactories =
+      rank <= 20 || owned.length >= 8
+        ? 3
+        : rank <= 60 || owned.length >= 3
+        ? 2
+        : 1;
+    let existing = 0;
+    for (const p of owned) {
+      const b = p.buildings;
+      existing += (b.arms_factory || 0) + (b.steel_mill || 0) + (b.machinery_plant || 0) + (b.tank_plant || 0) + (b.chip_fab || 0);
+    }
+    if (existing >= targetFactories) continue;
+
+    // Sort candidate provinces: capital first, then largest population
+    const sorted = [...owned].sort(
+      (a, b) => (b.isCapital ? 1 : 0) - (a.isCapital ? 1 : 0) || (b.population || 0) - (a.population || 0)
+    );
+    let added = 0;
+    const need = targetFactories - existing;
+    for (let idx = 0; idx < invFactoryTypes.length && added < need; idx++) {
+      const fType = invFactoryTypes[idx];
+      if (owned.some((p) => (p.buildings[fType] || 0) > 0)) continue;
+      const targetProv = sorted[idx % sorted.length];
+      targetProv.buildings[fType] = (targetProv.buildings[fType] || 0) + 1;
+      added++;
     }
   }
 }

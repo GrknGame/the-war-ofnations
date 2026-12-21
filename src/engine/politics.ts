@@ -395,6 +395,7 @@ export function resolveCoupMiniGameOutcome(
 
   // outcome === 'overthrown'
   c.isOppositionMode = true;
+  c.lostElection = true;
   c.oppositionWaitUntilDay = state.day + 365 * 5;
   c.legitimacy = 32;
   c.stability = Math.max(22, c.stability - 10);
@@ -520,6 +521,7 @@ export function runElection(state: GameState, countryId: string): NewsItem[] {
     // Lost election!
     if (c.isPlayer) {
       c.isOppositionMode = true;
+      c.lostElection = true;
       c.oppositionWaitUntilDay = state.day + 365 * 5;
       c.legitimacy = 38;
       const lossAid = applyElectionAllyPacts(state, countryId, true);

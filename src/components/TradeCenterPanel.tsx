@@ -8,6 +8,7 @@ import {
   Coins,
   Eye,
   Lock,
+  Landmark,
   Route,
   Scale,
   Search,
@@ -52,6 +53,11 @@ import {
 } from '../engine/internationalTrade';
 import { getCanalAvailable, WORLD_CANALS } from '../data/worldWaterAndDams';
 import { formatCurrencyAmount, formatDualCurrencyPreview } from '../engine/currency';
+import {
+  ensureMunicipalitiesInitialized,
+  setMunicipalBudgetPct,
+  transferProvinceMunicipalityBudget,
+} from '../engine/municipalitiesAndAlliances';
 
 type TradeTabId =
   | 'market'
@@ -60,17 +66,24 @@ type TradeTabId =
   | 'routes'
   | 'companies'
   | 'embargoes'
+  | 'municipalities'
   | 'stats';
 
 interface TradeCenterPanelProps {
   state: GameState;
   onClose: () => void;
   mutate: (fn: (draft: GameState) => string | void) => void;
+  selectedProvinceId?: number | null;
 }
 
 const CURRENCIES: SettlementCurrency[] = ['USD', 'EUR', 'GOLD', 'LOCAL', 'CLEARING'];
 
-export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClose, mutate }) => {
+export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({
+  state,
+  onClose,
+  mutate,
+  selectedProvinceId = null,
+}) => {
   const [tab, setTab] = useState<TradeTabId>('market');
   const [localMsg, setLocalMsg] = useState<string | null>(null);
   const [intelReport, setIntelReport] = useState<string[]>([]);
@@ -168,6 +181,7 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
     { id: 'routes', label: 'Ticaret Yolları', icon: Route },
     { id: 'companies', label: 'Şirketler', icon: Building2 },
     { id: 'embargoes', label: 'Ambargolar', icon: Ban },
+    { id: 'municipalities', label: 'Belediyeler', icon: Landmark },
     { id: 'stats', label: 'İstatistikler', icon: BarChart3 },
   ];
 
@@ -1194,6 +1208,144 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({ state, onClo
               </div>
             </div>
           )}
+
+          {/* TAB: BELEDİYELER (Moved from Construction Panel) */}
+          {tab === 'municipalities' && (() => {
+            const ownProvs = Object.values(state.provinces)
+              .filter((p) => p.owner === playerC.id)
+              .sort((a, b) => (b.isCapital ? 1 : 0) - (a.isCapital ? 1 : 0) || (b.population || 0) - (a.population || 0));
+            const rulingParty = playerC.parties?.find((p) => p.isRuling);
+            const myMayorCities = ownProvs.filter((p) =>
+              playerC.isOppositionMode
+                ? p.mayorPartyName === (playerC.economy.oppositionCampaign?.partyName || playerC.partyName)
+                : p.mayorPartyId === rulingParty?.id || p.mayorPartyName === playerC.partyName
+            );
+            const muniBudgetPct = playerC.economy.municipalBudgetPct ?? 10;
+            const totalCityFunds = ownProvs.reduce((s, p) => s + (p.municipalBudget || 0), 0);
+            const totalAutoBuilt = ownProvs.reduce((s, p) => s + (p.municipalBuiltCount || 0), 0);
+            const focusedProv = selectedProvinceId !== null ? state.provinces[selectedProvinceId] : null;
+
+            return (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/40 border border-sky-500/30 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-amber-300 text-sm flex items-center gap-1.5">
+                        <Landmark className="w-4 h-4 text-sky-400" />
+                        Belediye Yönetimi & Yerel Bütçe Transferi
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        İller yerel belediyeler tarafından yönetilir; bütçe payı arttıkça şehirler kendi altyapı yatırımlarını otomatik gerçekleştirir.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 font-mono-num text-sky-300 font-semibold text-[11px]">
+                      {myMayorCities.length} / {ownProvs.length} Belediye Bizde
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono-num text-[11px]">
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                      <div className="text-slate-400 text-[10px]">Merkezi Bütçe Payı</div>
+                      <div className="text-sky-300 font-bold text-sm mt-0.5">%{muniBudgetPct}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                      <div className="text-slate-400 text-[10px]">Toplam Belediye Kasası</div>
+                      <div className="text-emerald-400 font-bold text-sm mt-0.5">
+                        {formatCurrencyAmount(totalCityFunds, playerC, { compact: true })}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                      <div className="text-slate-400 text-[10px]">Otomatik Tamamlanan Proje</div>
+                      <div className="text-amber-300 font-bold text-sm mt-0.5">{totalAutoBuilt}</div>
+                    </div>
+                  </div>
+
+                  {!playerC.isOppositionMode && (
+                    <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-300 font-medium">Aylık Belediye Bütçe Payı (%)</span>
+                        <span className="font-mono-num font-bold text-amber-300">%{muniBudgetPct}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={muniBudgetPct}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          runAction((d) => {
+                            ensureMunicipalitiesInitialized(d, d.countries[playerC.id]);
+                            return setMunicipalBudgetPct(d, playerC.id, val).msg;
+                          });
+                        }}
+                        className="w-full accent-sky-400"
+                      />
+                    </div>
+                  )}
+
+                  {focusedProv && focusedProv.owner === playerC.id && (
+                    <div className="p-3 rounded-lg bg-sky-950/35 border border-sky-500/35 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-100">
+                          Seçili İl: {focusedProv.name} ·{' '}
+                          <span className="text-sky-300">{focusedProv.mayorPartyName || 'Yerel Meclis'}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono-num">
+                          Kasa: {formatCurrencyAmount(focusedProv.municipalBudget || 0, playerC, { compact: true })} ·{' '}
+                          {focusedProv.municipalBuiltCount || 0} oto yatırım
+                        </div>
+                      </div>
+                      {!playerC.isOppositionMode && (
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => transferProvinceMunicipalityBudget(d, playerC.id, focusedProv.id, 500).msg)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/40 text-emerald-100 font-semibold text-[11px]"
+                        >
+                          +{formatCurrencyAmount(500, playerC, { compact: true })} Ödenek Gönder
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="font-semibold text-slate-200 text-xs">
+                    Şehir & Belediye Listesi ({ownProvs.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[380px] overflow-y-auto pr-1">
+                    {ownProvs.slice(0, 60).map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">
+                            {p.isCapital ? '★ ' : ''}
+                            {p.name}
+                          </div>
+                          <div className="text-[10px] text-sky-300 truncate">
+                            {p.mayorPartyName || 'Yerel Yönetim'}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono-num">
+                            Kasa: {formatCurrencyAmount(p.municipalBudget || 0, playerC, { compact: true })} · Oto: {p.municipalBuiltCount || 0}
+                          </div>
+                        </div>
+                        {!playerC.isOppositionMode && (
+                          <button
+                            type="button"
+                            onClick={() => runAction((d) => transferProvinceMunicipalityBudget(d, playerC.id, p.id, 500).msg)}
+                            className="px-2 py-1 rounded bg-emerald-700/40 hover:bg-emerald-600/60 border border-emerald-500/35 text-emerald-100 font-semibold text-[10px] whitespace-nowrap shrink-0"
+                          >
+                            +{formatCurrencyAmount(500, playerC, { compact: true })}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

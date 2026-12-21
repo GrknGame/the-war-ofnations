@@ -40,6 +40,7 @@ import {
   getScenarioRealLeaderName,
 } from '../data/politicalParties';
 import { getRealLeaderFamily } from '../data/realLeaderFamilies';
+import { getSpecialStatesForScenario } from '../data/specialStatesCatalog';
 import menuBackdrop from '../assets/images/menu_warroom_globe_1797688399169.jpg';
 
 interface Props {
@@ -56,10 +57,51 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [countryId, setCountryId] = useState<string>('TUR');
   const [search, setSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState('all');
+  const [preferredMapMode, setPreferredMapMode] = useState<'flat' | 'globe'>('flat');
+
+  const specialStateEntries = useMemo(() => {
+    const list = getSpecialStatesForScenario(scenarioId);
+    return list.map((s) => ({
+      iso3: s.iso3,
+      iso2: s.iso3.slice(0, 2),
+      nameTR: s.nameTR,
+      nameEN: s.nameEN,
+      region:
+        s.lon > 120 && s.lat < 0
+          ? 'asia'
+          : s.lat < -30
+          ? 'latam'
+          : s.lon > 55
+          ? 'asia'
+          : s.lon > -20 && s.lon < 55 && s.lat > 32
+          ? 'west'
+          : s.lon > -20 && s.lon < 55
+          ? 'africa'
+          : 'latam',
+      civ: s.civilizationId,
+      rel: s.religionId,
+      gov: s.gov,
+      rank: s.globalRank,
+      color: s.color,
+      currencyCode: s.currencyCode,
+      currencySymbol: s.currencySymbol,
+      usdRate: s.usdRate,
+      sovereigntyStatus: s.sovereigntyStatus,
+      isSpecialState: true,
+    }));
+  }, [scenarioId]);
+
+  const allCountries = useMemo(
+    () => [
+      ...mapData.countries.map((c) => ({ ...c, isSpecialState: false, sovereigntyStatus: undefined as string | undefined })),
+      ...specialStateEntries.filter((s) => !mapData.countries.some((c) => c.iso3 === s.iso3)),
+    ],
+    [mapData.countries, specialStateEntries]
+  );
 
   const selectedMeta = useMemo(
-    () => mapData.countries.find((c) => c.iso3 === countryId) || mapData.countries[0],
-    [mapData.countries, countryId]
+    () => allCountries.find((c) => c.iso3 === countryId) || allCountries[0],
+    [allCountries, countryId]
   );
 
   const histPreset = HISTORICAL_CHARACTERS[scenarioId]?.[countryId]?.leader;
@@ -172,7 +214,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
   const handleSelectCountry = (iso3: string) => {
     setCountryId(iso3);
-    const meta = mapData.countries.find((c) => c.iso3 === iso3);
+    const meta = allCountries.find((c) => c.iso3 === iso3);
     if (meta) {
       const defPeople = getDefaultPeopleForCountry(iso3, meta.region, meta.civ);
       const eraMeta = getScenarioCountryMeta(iso3, scenarioId, meta);
@@ -256,10 +298,11 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return mapData.countries.filter((c) => {
+    return allCountries.filter((c) => {
+      if (regionFilter === 'special') return c.isSpecialState;
       if (regionFilter !== 'all' && c.region !== regionFilter) return false;
       if (!q) return true;
-      const eraMeta = getScenarioCountryMeta(c.iso3, scenarioId, c);
+      const eraMeta = getScenarioCountryMeta(c.iso3, scenarioId, c as any);
       return (
         c.nameTR.toLowerCase().includes(q) ||
         c.nameEN.toLowerCase().includes(q) ||
@@ -268,7 +311,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         c.iso3.toLowerCase().includes(q)
       );
     });
-  }, [mapData.countries, regionFilter, search, scenarioId]);
+  }, [allCountries, regionFilter, search, scenarioId]);
 
   const toggleTrait = (id: string) => {
     setTraits((prev) => {
@@ -354,6 +397,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             onStart({
               scenarioId,
               countryId,
+              preferredMapMode,
               useHistoricalLeader: startAsOpposition ? false : useHistoricalLeader,
               startAsOpposition,
               customCountryName: customCountryName.trim() || undefined,
@@ -445,6 +489,40 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 );
               })}
             </div>
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold uppercase tracking-[0.14em] text-sky-300">
+                  {isEn ? 'World Map Mode' : 'Harita Görünümü'}
+                </span>
+                <span className="text-slate-400">
+                  {preferredMapMode === 'globe' ? (isEn ? '3D Globe' : '3B Küre') : (isEn ? '2D Flat' : '2B Düz')}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPreferredMapMode('flat')}
+                  className={`py-2 px-3 rounded-xl border font-semibold transition ${
+                    preferredMapMode === 'flat'
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-100'
+                      : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  🗺️ {isEn ? 'Flat Map (2D)' : 'Düz Harita (2B)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreferredMapMode('globe')}
+                  className={`py-2 px-3 rounded-xl border font-semibold transition ${
+                    preferredMapMode === 'globe'
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                      : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  🌍 {isEn ? 'Globe World (3D)' : 'Küre Dünya (3B)'}
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
@@ -475,6 +553,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 ['asia', isEn ? 'Asia' : 'Asya'],
                 ['africa', isEn ? 'Africa' : 'Afrika'],
                 ['latam', 'Latin Am.'],
+                ['special', isEn ? 'Territories' : 'Özel / Mikro'],
               ].map(([k, lbl]) => (
                 <button
                   key={k}
@@ -506,17 +585,32 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         : 'bg-slate-950/60 border-white/8 text-slate-300 hover:border-white/20 hover:bg-slate-900/70'
                     }`}
                   >
-                    <span className="min-w-0 truncate">
-                      <span className="text-slate-500 tabular-nums mr-1.5">#{c.rank}</span>
-                      {getCountryNameIntl(
-                        {
-                          id: c.iso3,
-                          iso2: c.iso2,
-                          iso3: c.iso3,
-                          nameTR: eraMeta.nameTR,
-                          nameEN: eraMeta.nameEN,
-                        },
-                        lang
+                    <span className="min-w-0 truncate flex items-center gap-1.5">
+                      <span className="text-slate-500 tabular-nums">#{c.rank}</span>
+                      <span className="truncate">
+                        {getCountryNameIntl(
+                          {
+                            id: c.iso3,
+                            iso2: c.iso2,
+                            iso3: c.iso3,
+                            nameTR: eraMeta.nameTR,
+                            nameEN: eraMeta.nameEN,
+                          },
+                          lang
+                        )}
+                      </span>
+                      {c.isSpecialState && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 shrink-0">
+                          {c.sovereigntyStatus === 'limited_recognition'
+                            ? isEn ? 'Limited' : 'Sınırlı'
+                            : c.sovereigntyStatus === 'unrecognized'
+                            ? isEn ? 'De facto' : 'De facto'
+                            : c.sovereigntyStatus === 'micronation'
+                            ? isEn ? 'Micro' : 'Mikro'
+                            : c.sovereigntyStatus === 'government_in_exile'
+                            ? isEn ? 'Exile' : 'Sürgün'
+                            : isEn ? 'Territory' : 'Bölge'}
+                        </span>
                       )}
                     </span>
                     <span className="text-[11px] tabular-nums text-amber-300/90 shrink-0">

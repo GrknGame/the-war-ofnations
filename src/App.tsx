@@ -231,8 +231,9 @@ export default function App() {
         if (next.isMultiplayer) {
           mpClient.broadcastStateSync(next);
         }
-        // Auto-save every 30 days
-        if (settings.autoSaveEnabled && next.day > 0 && next.day % 30 === 0) {
+        // Auto-save according to user-configured interval
+        const autoSaveDays = Math.max(30, (settings.autoSaveIntervalMonths || 1) * 30);
+        if (settings.autoSaveEnabled && next.day > 0 && next.day % autoSaveDays === 0) {
           const saveStart = performance.now();
           const assignments: Record<string, string> = {};
           lobbyRef.current?.players.forEach((p) => {
@@ -255,7 +256,7 @@ export default function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, settings.armedGroupActivity, settings.eventFrequency, profile.playerId]);
+  }, [view, gameState?.speed, gameState?.isMultiplayer, isMpHost, settings.autoSaveEnabled, settings.autoSaveIntervalMonths, settings.armedGroupActivity, settings.eventFrequency, profile.playerId]);
 
   // Auto-surface Clash Mode when a battle involving the player first starts
   useEffect(() => {
@@ -689,6 +690,7 @@ export default function App() {
           foreignUnitVisibility={settings.foreignUnitVisibility || 'war_only'}
           fontScale={settings.fontScale ?? 1.0}
           lang={settings.language}
+          preferredMapMode={gameState.preferredMapMode || 'flat'}
           armyDisplayMode={settings.armyDisplayMode}
           armySymbolStyle={settings.armySymbolStyle}
           lowSpecMode={settings.lowSpecMode}
@@ -730,7 +732,7 @@ export default function App() {
             setSelectedArmyIds(ids);
             setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
             setAirStrikeTargetMode(false);
-            if (ids.length === 0) setArmyInspectorOpen(false);
+            setArmyInspectorOpen(ids.length > 0);
           }}
           onToggleArmyInspector={() => {
             gameAudio.click();
@@ -854,7 +856,7 @@ export default function App() {
           onSelectArmies={(ids, armMoveMode = false) => {
             setSelectedArmyIds(ids);
             setArmyMoveTargetMode(ids.length > 0 && armMoveMode);
-            if (ids.length === 0) setArmyInspectorOpen(false);
+            setArmyInspectorOpen(ids.length > 0);
           }}
           onToggleArmyMoveTargetMode={() => {
             setAirStrikeTargetMode(false);

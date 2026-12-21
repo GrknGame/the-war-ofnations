@@ -2,6 +2,7 @@ import {
   ActiveBattle,
   ArmyUnit,
   BattleOutcome,
+  Country,
   GameState,
   NewsItem,
   PeaceOfferTerms,
@@ -82,6 +83,89 @@ export interface UnitSpec {
   navalTransportCapacity?: number;
   airTransportCapacity?: number;
   airStrikePower?: number;
+  trainDays?: number;
+}
+
+export type IndustrialStockKey = 'steel' | 'machinery' | 'fuel' | 'chips' | 'processedFood' | 'armorHardware' | 'infantryGear';
+
+export const UNIT_EQUIPMENT_COSTS: Record<UnitType, Partial<Record<IndustrialStockKey, number>>> = {
+  militia: { infantryGear: 8 },
+  infantry: { infantryGear: 16, steel: 4 },
+  mg_infantry: { infantryGear: 22, steel: 8 },
+  paratrooper: { infantryGear: 24, steel: 8, chips: 2 },
+  mechanized: { infantryGear: 18, steel: 18, machinery: 10, armorHardware: 8 },
+  armor: { steel: 28, machinery: 16, armorHardware: 22, chips: 4 },
+  artillery: { steel: 22, machinery: 14, armorHardware: 8 },
+  air: { steel: 24, machinery: 18, chips: 12 },
+  bomber: { steel: 36, machinery: 26, chips: 16 },
+  helicopter: { steel: 18, machinery: 14, chips: 8 },
+  uav: { steel: 10, machinery: 8, chips: 14 },
+  air_transport_light: { steel: 20, machinery: 16, chips: 6 },
+  air_transport_heavy: { steel: 34, machinery: 24, chips: 10 },
+  navy: { steel: 45, machinery: 28, armorHardware: 18, chips: 10 },
+  carrier: { steel: 90, machinery: 55, armorHardware: 35, chips: 24 },
+  submarine: { steel: 52, machinery: 34, armorHardware: 20, chips: 18 },
+  naval_transport_light: { steel: 22, machinery: 12 },
+  naval_transport_medium: { steel: 36, machinery: 20 },
+  naval_transport_heavy: { steel: 54, machinery: 30 },
+};
+
+export const UNIT_TRAIN_DAYS: Record<UnitType, number> = {
+  militia: 1,
+  infantry: 2,
+  mg_infantry: 2,
+  paratrooper: 3,
+  artillery: 4,
+  mechanized: 4,
+  armor: 5,
+  uav: 3,
+  helicopter: 4,
+  air_transport_light: 4,
+  air: 5,
+  air_transport_heavy: 6,
+  bomber: 7,
+  naval_transport_light: 4,
+  naval_transport_medium: 6,
+  naval_transport_heavy: 7,
+  navy: 8,
+  submarine: 9,
+  carrier: 10,
+};
+
+export const STOCK_LABELS_TR: Record<IndustrialStockKey, string> = {
+  steel: 'Çelik',
+  machinery: 'Makineler',
+  armorHardware: 'Zırh & Tank',
+  chips: 'Mikroçip',
+  fuel: 'Rafine Yakıt',
+  processedFood: 'İşlenmiş Gıda',
+  infantryGear: 'Piyade Silah & Teçhizat',
+};
+
+export function getUnitEquipmentCost(unitType: UnitType): Partial<Record<IndustrialStockKey, number>> {
+  return UNIT_EQUIPMENT_COSTS[unitType] || {};
+}
+
+export function getUnitRecruitmentDays(unitType: UnitType): number {
+  return Math.max(1, Math.min(10, UNIT_TRAIN_DAYS[unitType] ?? 3));
+}
+
+function ensureIndustrialStocksLocal(c: Country) {
+  if (!c.economy.industrialChains) {
+    c.economy.industrialChains = {
+      steel: 140,
+      machinery: 90,
+      fuel: Math.round(c.economy.resources.oil || 80),
+      chips: 45,
+      processedFood: 160,
+      armorHardware: 55,
+      infantryGear: 160,
+    };
+  }
+  if (c.economy.industrialChains.infantryGear === undefined) {
+    c.economy.industrialChains.infantryGear = 160;
+  }
+  return c.economy.industrialChains;
 }
 
 export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
@@ -775,54 +859,139 @@ export function recruitUnit(
     };
   }
 
+  // Enforce industrial inventory stock requirements (factory-produced equipment)
+  const stocks = ensureIndustrialStocksLocal(c);
+  const eqCost = getUnitEquipmentCost(unitType);
+  const missing: string[] = [];
+  for (const [k, req] of Object.entries(eqCost) as Array<[IndustrialStockKey, number]>) {
+    if (!req || req <= 0) continue;
+    const have = stocks[k] || 0;
+    if (have < req) {
+      missing.push(`${STOCK_LABELS_TR[k]} (${have}/${req})`);
+    }
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      msg: `Envanter yetersiz! ${spec.nameTR} için eksik malzeme: ${missing.join(', ')}. İlgili fabrikayı kurarak üretim yapın.`,
+    };
+  }
+
   c.economy.treasury -= unitCost;
+  if (!c.economy.industrialChainFlow) c.economy.industrialChainFlow = {};
+  for (const [k, req] of Object.entries(eqCost) as Array<[IndustrialStockKey, number]>) {
+    if (!req || req <= 0) continue;
+    stocks[k] = Math.max(0, (stocks[k] || 0) - req);
+    const prevFlow = c.economy.industrialChainFlow[k] || { produced: 0, consumed: 0 };
+    c.economy.industrialChainFlow[k] = {
+      produced: prevFlow.produced,
+      consumed: prevFlow.consumed + req,
+    };
+  }
+
   const effectiveMorale = Math.max(45, Math.min(100, 85 + lawMod.militaryMoraleDelta + barracksLvl * 3));
   const generals = Object.values(state.characters).filter(
     (ch) => ch.countryId === countryId && ch.isAlive && (ch.role === 'general' || ch.role === 'marshal')
   );
   const assignedGen = generals.find((g) => !Object.values(state.armies).some((a) => a.generalId === g.id));
   const noFuel = spec.usesFuel && (c.economy.resources.oil || 0) <= 0;
+  const baseDays = getUnitRecruitmentDays(unitType);
+  const speedBonus = Math.min(2, Math.floor((barracksLvl + armsLvl) / 2));
+  const trainDays = Math.max(1, Math.min(10, baseDays - speedBonus));
 
-  if (isNavalUnit(unitType)) {
-    const spawned = spawnNavalUnit(state, countryId, provinceId, unitType, {
-      name: `${p.name} ${spec.nameTR}`,
-      manpower: effectiveManpower,
-      morale: effectiveMorale,
-      training: spec.baseTraining,
-      generalId: assignedGen?.id || null,
-      noFuel,
-    });
-    if (!spawned.ok) {
-      c.economy.treasury += spec.cost;
-      return { ok: false, msg: spawned.msg };
-    }
-    return { ok: true, msg: `${p.name} limanında ${spec.nameTR} göreve hazır.` };
-  }
-
-  const id = `ARMY_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
-  state.armies[id] = {
-    id,
-    name: `${p.name} ${spec.nameTR}`,
-    ownerId: countryId,
+  if (!state.recruitmentQueue) state.recruitmentQueue = [];
+  const orderId = `REC_${state.day}_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+  state.recruitmentQueue.push({
+    id: orderId,
+    countryId,
     provinceId,
-    targetProvinceId: null,
-    destinationProvinceId: null,
-    routeQueue: [],
-    orderType: 'defend',
-    moveProgress: 0,
-    stance: 'defend',
     unitType,
+    name: `${p.name} ${spec.nameTR}`,
     manpower: effectiveManpower,
     morale: effectiveMorale,
-    supply: 100,
-    equipment: 100,
     training: spec.baseTraining,
     generalId: assignedGen?.id || null,
-    fuelLevel: noFuel ? 0 : 100,
-    outOfFuel: noFuel,
-  };
+    noFuel,
+    startDay: state.day,
+    finishDay: state.day + trainDays,
+    totalDays: trainDays,
+  });
 
-  return { ok: true, msg: `${p.name} ilinde ${spec.nameTR} göreve hazır.` };
+  return {
+    ok: true,
+    msg: `${p.name} ilinde ${spec.nameTR} üretimi sıraya alındı (${trainDays} gün içinde hazır olacak).`,
+  };
+}
+
+export function processRecruitmentQueueDaily(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  const queue = state.recruitmentQueue;
+  if (!queue || queue.length === 0) return news;
+
+  const remaining: typeof queue = [];
+  for (const order of queue) {
+    if (state.day < order.finishDay) {
+      remaining.push(order);
+      continue;
+    }
+    const c = state.countries[order.countryId];
+    const p = state.provinces[order.provinceId];
+    if (!c || !p) continue;
+    const spec = UNIT_COSTS[order.unitType];
+    if (!spec) continue;
+
+    if (isNavalUnit(order.unitType)) {
+      const spawned = spawnNavalUnit(state, order.countryId, order.provinceId, order.unitType, {
+        name: order.name,
+        manpower: order.manpower,
+        morale: order.morale,
+        training: order.training,
+        generalId: order.generalId,
+        noFuel: order.noFuel,
+      });
+      if (!spawned.ok) {
+        c.economy.treasury += Math.max(300, Math.round(spec.cost));
+        continue;
+      }
+    } else {
+      const id = `ARMY_${state.day}_${Math.floor(Math.random() * 99999)}`;
+      state.armies[id] = {
+        id,
+        name: order.name,
+        ownerId: order.countryId,
+        provinceId: order.provinceId,
+        targetProvinceId: null,
+        destinationProvinceId: null,
+        routeQueue: [],
+        orderType: 'defend',
+        moveProgress: 0,
+        stance: 'defend',
+        unitType: order.unitType,
+        manpower: order.manpower,
+        morale: order.morale,
+        supply: 100,
+        equipment: 100,
+        training: order.training,
+        generalId: order.generalId,
+        fuelLevel: order.noFuel ? 0 : 100,
+        outOfFuel: order.noFuel,
+      };
+    }
+
+    if (order.countryId === state.playerCountryId) {
+      news.push({
+        id: `n_rec_${order.id}`,
+        day: state.day,
+        dateStr: formatGameDate(state),
+        category: 'war',
+        title: `Birlik Hazır: ${order.name}`,
+        body: `${p.name} bölgesindeki ${spec.nameTR} eğitimi ve teçhizatı tamamlandı (${order.totalDays} gün).`,
+        countryId: order.countryId,
+      });
+    }
+  }
+  state.recruitmentQueue = remaining;
+  return news;
 }
 
 function findLandPath(

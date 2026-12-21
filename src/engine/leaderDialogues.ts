@@ -597,6 +597,18 @@ export function checkBorderTroopBuildupDialogue(
 
   if (!state.borderDialogueCooldowns) state.borderDialogueCooldowns = {};
 
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('twon_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.borderAlertsEnabled === false) return false;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   let alarmedCountry: Country | null = null;
   let bestThreatScore = -9999;
 

@@ -20,6 +20,7 @@ import {
   isCoastalWatersProvince,
   orderArmyMove,
   processMilitaryDaily,
+  processRecruitmentQueueDaily,
   recruitUnit,
   runPlayerAutoArmies,
   UNIT_COSTS,
@@ -195,6 +196,7 @@ export function advanceGameDay(
     historyLog: [...prevState.historyLog],
     customEvents: prevState.customEvents.map((e) => ({ ...e })),
     constructionQueue: (prevState.constructionQueue || []).map((q) => ({ ...q })),
+    recruitmentQueue: (prevState.recruitmentQueue || []).map((q) => ({ ...q })),
     aidShipments: (prevState.aidShipments || []).map((s) => ({ ...s })),
     humanitarianPoints: prevState.humanitarianPoints ? { ...prevState.humanitarianPoints } : {},
     humanitarianAgencies: prevState.humanitarianAgencies
@@ -243,7 +245,8 @@ export function advanceGameDay(
     }
   });
 
-  // 2. Military Movement, Supply Lines & Combat
+  // 2. Military Movement, Supply Lines, Recruitment Queue & Combat
+  dailyNews.push(...measureSync('tick', 'processRecruitmentQueueDaily', () => processRecruitmentQueueDaily(state)));
   dailyNews.push(...measureSync('tick', 'processMilitaryDaily', () => processMilitaryDaily(state)));
 
   // 3. Politics, Elections, Factions Betrayal & Coups

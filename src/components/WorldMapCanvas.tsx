@@ -21,8 +21,13 @@ import { measureClick, recordPerfSample } from '../utils/perfMonitor';
 import {
   buildGlobeCache,
   drawOrthographicGlobe,
+  GLOBE_ZOOM_MAX,
+  GLOBE_ZOOM_MIN,
+  GlobeArmyHitBox,
+  GlobeBattleHitBox,
+  inverseOrthoToLonLat,
   lonLatToWorld,
-  pickCountryOnGlobe,
+  pickProvinceOnGlobe,
   worldToLonLat,
 } from './globeRenderer';
 import { ANTARCTIC_BASES, ANTARCTICA_LON_LAT_RING } from '../data/antarctica';
@@ -113,6 +118,7 @@ interface Props {
   foreignUnitVisibility?: GameSettings['foreignUnitVisibility'];
   fontScale?: number;
   lang?: Language;
+  preferredMapMode?: 'flat' | 'globe';
   armyDisplayMode?: GameSettings['armyDisplayMode'];
   armySymbolStyle?: GameSettings['armySymbolStyle'];
   lowSpecMode: boolean;
@@ -762,6 +768,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
   foreignUnitVisibility = 'war_only',
   fontScale = 1.0,
   lang = 'tr',
+  preferredMapMode = 'flat',
   armyDisplayMode = 'detailed',
   armySymbolStyle = 'nato',
   lowSpecMode,
@@ -801,10 +808,11 @@ export const WorldMapCanvas: React.FC<Props> = ({
   const [boxSelect, setBoxSelect] = useState<{ x1: number; y1: number; x2: number; y2: number; mode: 'zoom' | 'army' } | null>(null);
   const [zoomLabel, setZoomLabel] = useState<{ zoom: number; detailOn: boolean }>({ zoom: 3.0, detailOn: false });
   const [isDraggingLabel, setIsDraggingLabel] = useState(false);
-  const [globeMode, setGlobeMode] = useState(false);
+  const [globeMode, setGlobeMode] = useState(preferredMapMode === 'globe');
 
-  const globeModeRef = useRef(false);
+  const globeModeRef = useRef(preferredMapMode === 'globe');
   const globeViewRef = useRef<{ lonDeg: number; latDeg: number }>({ lonDeg: 35, latDeg: 39 });
+  const globeZoomRef = useRef<number>(preferredMapMode === 'globe' ? 1.15 : 1.0);
   const globeDragRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -814,6 +822,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
     startLat: number;
   }>({ active: false, moved: false, startX: 0, startY: 0, startLon: 35, startLat: 39 });
   const globeHoveredIsoRef = useRef<string | null>(null);
+  const globeHoveredProvIdRef = useRef<number | null>(null);
+  const globeArmyHitsRef = useRef<GlobeArmyHitBox[]>([]);
+  const globeBattleHitsRef = useRef<GlobeBattleHitBox[]>([]);
   const globeCache = useMemo(() => buildGlobeCache(mapData), [mapData]);
   const globeCacheRef = useRef(globeCache);
   globeCacheRef.current = globeCache;
@@ -2061,7 +2072,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
     ctx.fillRect(0, 0, cw, ch);
 
     if (globeModeRef.current) {
-      const globeRadius = Math.max(80, Math.min(cw, ch) * 0.43);
+      const gZoom = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, globeZoomRef.current));
+      globeZoomRef.current = gZoom;
+      const globeRadius = Math.max(80, Math.min(cw, ch) * 0.43 * gZoom);
       drawOrthographicGlobe(ctx, cw, ch, {
         cache: globeCacheRef.current,
         state: curState,
@@ -2070,9 +2083,16 @@ export const WorldMapCanvas: React.FC<Props> = ({
         centerLonDeg: globeViewRef.current.lonDeg,
         centerLatDeg: globeViewRef.current.latDeg,
         radius: globeRadius,
+        zoom: gZoom,
         selectedCountryId: selCountryId,
+        selectedProvinceId: selId,
+        selectedArmyIds: selArmies,
         hoveredIso3: globeHoveredIsoRef.current,
+        hoveredProvinceId: globeHoveredProvIdRef.current,
+        foreignUnitVisibility: curForeignUnitVisibility,
         effDpr,
+        outArmyHits: globeArmyHitsRef.current,
+        outBattleHits: globeBattleHitsRef.current,
       });
       return;
     }
@@ -4275,11 +4295,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
   }, [drawNow]);
 
   const syncZoomBadge = useCallback((forceReactSync = true) => {
-    const z = camRef.current.zoom;
+    const z = globeModeRef.current ? globeZoomRef.current : camRef.current.zoom;
     const rounded = Math.round(z * 10) / 10;
-    const detailOn = z >= PROVINCE_DETAIL_ZOOM;
+    const detailOn = globeModeRef.current ? z >= 1.0 : z >= PROVINCE_DETAIL_ZOOM;
     if (zoomReadoutRef.current) {
-      zoomReadoutRef.current.textContent = globeModeRef.current ? (lang === 'en' ? '3D' : '3B') : `${rounded}x`;
+      zoomReadoutRef.current.textContent = globeModeRef.current
+        ? `${lang === 'en' ? '3D' : '3B'} ${rounded.toFixed(1)}x`
+        : `${rounded}x`;
     }
     setZoomLabel((prev) => {
       if (prev.detailOn === detailOn && (!forceReactSync || prev.zoom === rounded)) return prev;
@@ -4510,10 +4532,15 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       stopMotion();
       if (globeModeRef.current) {
-        globeModeRef.current = false;
-        globeDragRef.current.active = false;
-        globeHoveredIsoRef.current = null;
-        setGlobeMode(false);
+        const ll = worldToLonLat(target.x, target.y);
+        globeViewRef.current = {
+          lonDeg: ll.lonDeg,
+          latDeg: Math.max(-75, Math.min(75, ll.latDeg)),
+        };
+        globeZoomRef.current = Math.max(1.0, Math.min(GLOBE_ZOOM_MAX, Math.max(globeZoomRef.current, target.zoom * 0.6)));
+        syncZoomBadge(true);
+        scheduleDraw();
+        return;
       }
 
       if (reduced) {
@@ -4911,9 +4938,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
       stopMotion();
 
       if (globeModeRef.current) {
-        if (dy < 0) {
-          exitGlobeMode(1.25);
-        }
+        const sens = Math.max(0.45, Math.min(2.4, zoomSensitivity));
+        const clampedDy = Math.max(-220, Math.min(220, dy));
+        const factor = Math.exp((-clampedDy / 120) * 0.2 * sens);
+        globeZoomRef.current = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, globeZoomRef.current * factor));
+        syncZoomBadge(true);
+        scheduleDraw();
         return;
       }
 
@@ -5100,20 +5130,30 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const dx = e.clientX - globeDragRef.current.startX;
         const dy = e.clientY - globeDragRef.current.startY;
         if (Math.hypot(dx, dy) > 4) globeDragRef.current.moved = true;
-        const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
+        const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
         const degPerPx = 62 / radiusCss;
         let nextLon = (globeDragRef.current.startLon - dx * degPerPx) % 360;
         if (nextLon > 180) nextLon -= 360;
         if (nextLon < -180) nextLon += 360;
-        const nextLat = Math.max(-75, Math.min(75, globeDragRef.current.startLat + dy * degPerPx));
+        const nextLat = Math.max(-82, Math.min(82, globeDragRef.current.startLat + dy * degPerPx));
         globeViewRef.current = { lonDeg: nextLon, latDeg: nextLat };
+        if (hoveredProvRef.current) {
+          hoveredProvRef.current = null;
+          setHoveredProv(null);
+        }
         scheduleDraw();
         return;
       }
-      const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
-      const iso = pickCountryOnGlobe(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (tooltipRef.current) {
+        tooltipRef.current.style.left = `${Math.min(window.innerWidth - 250, sx + 14)}px`;
+        tooltipRef.current.style.top = `${Math.min(window.innerHeight - 140, sy + 14)}px`;
+      }
+      const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
+      const hit = pickProvinceOnGlobe(
+        sx,
+        sy,
         rect.width * 0.5,
         rect.height * 0.5,
         globeViewRef.current.lonDeg,
@@ -5121,8 +5161,23 @@ export const WorldMapCanvas: React.FC<Props> = ({
         radiusCss,
         globeCache
       );
-      if (globeHoveredIsoRef.current !== iso) {
-        globeHoveredIsoRef.current = iso;
+      const nextIso = hit?.iso3 || null;
+      const nextPid = hit && hit.provinceId >= 0 ? hit.provinceId : null;
+      const liveProv =
+        nextPid !== null
+          ? state.provinces[nextPid] || null
+          : nextIso
+          ? Object.values(state.provinces).find((p) => p.owner === nextIso && p.isCapital) ||
+            Object.values(state.provinces).find((p) => p.owner === nextIso) ||
+            null
+          : null;
+      if ((hoveredProvRef.current?.id ?? null) !== (liveProv?.id ?? null)) {
+        hoveredProvRef.current = liveProv;
+        setHoveredProv(liveProv);
+      }
+      if (globeHoveredIsoRef.current !== nextIso || globeHoveredProvIdRef.current !== nextPid) {
+        globeHoveredIsoRef.current = nextIso;
+        globeHoveredProvIdRef.current = nextPid;
         scheduleDraw();
       }
       return;
@@ -5262,20 +5317,107 @@ export const WorldMapCanvas: React.FC<Props> = ({
       if (!moved && e.button === 0) {
         const rect = canvasRef.current?.getBoundingClientRect();
         if (rect) {
-          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
-          const iso = pickCountryOnGlobe(
-            e.clientX - rect.left,
-            e.clientY - rect.top,
-            rect.width * 0.5,
-            rect.height * 0.5,
-            globeViewRef.current.lonDeg,
-            globeViewRef.current.latDeg,
-            radiusCss,
-            globeCache
+          const sx = e.clientX - rect.left;
+          const sy = e.clientY - rect.top;
+          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
+
+          // 1. Click active battle indicator
+          const hitBattle = globeBattleHitsRef.current.find(
+            (b) => Math.hypot(sx - b.cssX, sy - b.cssY) <= b.cssR
           );
-          if (iso && state.countries[iso]) {
+          if (hitBattle) {
+            onOpenClashBattle?.(hitBattle.battleId);
+            return;
+          }
+
+          // 2. Move / Air strike target mode directly on 3D globe
+          if (airStrikeTargetMode) {
+            const hitAir = pickProvinceOnGlobe(
+              sx, sy, rect.width * 0.5, rect.height * 0.5,
+              globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+            );
+            if (hitAir && hitAir.provinceId >= 0) {
+              const p = state.provinces[hitAir.provinceId];
+              if (p) {
+                const strikeCheck = canAirStrikeProvince(state, state.playerCountryId, p.id, selectedArmyIds[0]);
+                if (strikeCheck.ok || p.owner !== state.playerCountryId) {
+                  onAirStrikeOrder?.(p.id);
+                }
+              }
+            }
+            return;
+          }
+
+          if (armyMoveTargetMode && selectedArmyIds.length > 0) {
+            const hitDest = pickProvinceOnGlobe(
+              sx, sy, rect.width * 0.5, rect.height * 0.5,
+              globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+            );
+            if (hitDest && hitDest.provinceId >= 0 && state.provinces[hitDest.provinceId]) {
+              for (const aId of selectedArmyIds) {
+                onMoveArmyOrder(aId, hitDest.provinceId);
+              }
+              onCancelArmyMoveTargetMode?.();
+              scheduleDraw();
+              return;
+            }
+            const ll = inverseOrthoToLonLat(
+              sx, sy, rect.width * 0.5, rect.height * 0.5,
+              globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss
+            );
+            const selectedNaval = selectedArmyIds.filter((id) => state.armies[id] && isNavalUnit(state.armies[id].unitType));
+            if (ll && selectedNaval.length > 0 && onMoveNavalToCoord) {
+              const { x: wx, y: wy } = lonLatToWorld(ll.lonDeg, ll.latDeg);
+              for (const aId of selectedNaval) {
+                onMoveNavalToCoord(aId, wx, wy);
+              }
+              onCancelArmyMoveTargetMode?.();
+              scheduleDraw();
+              return;
+            }
+            onCancelArmyMoveTargetMode?.();
+            return;
+          }
+
+          // 3. Click army / naval fleet counter directly on 3D globe
+          const hitArmy = globeArmyHitsRef.current.find(
+            (b) => Math.abs(sx - b.cssX) <= b.cssHW && Math.abs(sy - b.cssY) <= b.cssHH
+          );
+          if (hitArmy && hitArmy.mineIds.length > 0) {
+            onSelectArmies(hitArmy.mineIds, true);
+            if (hitArmy.provId >= 0 && state.provinces[hitArmy.provId]) {
+              onSelectProvince(hitArmy.provId);
+            }
+            scheduleDraw();
+            return;
+          }
+
+          // 4. Click province / country
+          const hit = pickProvinceOnGlobe(
+            sx, sy, rect.width * 0.5, rect.height * 0.5,
+            globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+          );
+          if (hit) {
+            if (hit.provinceId >= 0 && state.provinces[hit.provinceId]) {
+              const p = state.provinces[hit.provinceId];
+              onSelectProvince(p.id);
+              onSelectCountry(p.owner || hit.iso3);
+              const myArmiesHere = Object.values(state.armies)
+                .filter((a) => a.provinceId === p.id && a.ownerId === state.playerCountryId)
+                .map((a) => a.id);
+              if (myArmiesHere.length > 0) {
+                onSelectArmies(myArmiesHere, false);
+              }
+              scheduleDraw();
+            } else if (state.countries[hit.iso3]) {
+              onSelectProvince(null);
+              onSelectCountry(hit.iso3);
+              scheduleDraw();
+            }
+          } else {
             onSelectProvince(null);
-            onSelectCountry(iso);
+            onSelectCountry(null);
+            onSelectArmies([], false);
             scheduleDraw();
           }
         }
@@ -5647,21 +5789,52 @@ export const WorldMapCanvas: React.FC<Props> = ({
         const rect = canvasRef.current?.getBoundingClientRect();
         const t = e.changedTouches[0];
         if (rect) {
-          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
-          const iso = pickCountryOnGlobe(
-            t.clientX - rect.left,
-            t.clientY - rect.top,
-            rect.width * 0.5,
-            rect.height * 0.5,
-            globeViewRef.current.lonDeg,
-            globeViewRef.current.latDeg,
-            radiusCss,
-            globeCache
+          const sx = t.clientX - rect.left;
+          const sy = t.clientY - rect.top;
+          const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
+          const hitBattle = globeBattleHitsRef.current.find(
+            (b) => Math.hypot(sx - b.cssX, sy - b.cssY) <= b.cssR
           );
-          if (iso && state.countries[iso]) {
-            onSelectProvince(null);
-            onSelectCountry(iso);
+          if (hitBattle) {
+            onOpenClashBattle?.(hitBattle.battleId);
+            return;
+          }
+          if (armyMoveTargetMode && selectedArmyIds.length > 0) {
+            const hitDest = pickProvinceOnGlobe(
+              sx, sy, rect.width * 0.5, rect.height * 0.5,
+              globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+            );
+            if (hitDest && hitDest.provinceId >= 0 && state.provinces[hitDest.provinceId]) {
+              for (const aId of selectedArmyIds) onMoveArmyOrder(aId, hitDest.provinceId);
+              onCancelArmyMoveTargetMode?.();
+              scheduleDraw();
+              return;
+            }
+          }
+          const hitArmy = globeArmyHitsRef.current.find(
+            (b) => Math.abs(sx - b.cssX) <= b.cssHW && Math.abs(sy - b.cssY) <= b.cssHH
+          );
+          if (hitArmy && hitArmy.mineIds.length > 0) {
+            onSelectArmies(hitArmy.mineIds, true);
+            if (hitArmy.provId >= 0 && state.provinces[hitArmy.provId]) onSelectProvince(hitArmy.provId);
             scheduleDraw();
+            return;
+          }
+          const hit = pickProvinceOnGlobe(
+            sx, sy, rect.width * 0.5, rect.height * 0.5,
+            globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+          );
+          if (hit) {
+            if (hit.provinceId >= 0 && state.provinces[hit.provinceId]) {
+              const p = state.provinces[hit.provinceId];
+              onSelectProvince(p.id);
+              onSelectCountry(p.owner || hit.iso3);
+              scheduleDraw();
+            } else if (state.countries[hit.iso3]) {
+              onSelectProvince(null);
+              onSelectCountry(hit.iso3);
+              scheduleDraw();
+            }
           }
         }
       }
@@ -5787,6 +5960,37 @@ export const WorldMapCanvas: React.FC<Props> = ({
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     if (selectedArmyIds.length === 0) return;
+    if (globeModeRef.current) {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
+      const hit = pickProvinceOnGlobe(
+        sx, sy, rect.width * 0.5, rect.height * 0.5,
+        globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
+      );
+      if (hit && hit.provinceId >= 0 && state.provinces[hit.provinceId]) {
+        for (const aId of selectedArmyIds) {
+          onMoveArmyOrder(aId, hit.provinceId);
+        }
+        scheduleDraw();
+        return;
+      }
+      const ll = inverseOrthoToLonLat(
+        sx, sy, rect.width * 0.5, rect.height * 0.5,
+        globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss
+      );
+      const selectedNaval = selectedArmyIds.filter((id) => state.armies[id] && isNavalUnit(state.armies[id].unitType));
+      if (ll && selectedNaval.length > 0 && onMoveNavalToCoord) {
+        const { x: wx, y: wy } = lonLatToWorld(ll.lonDeg, ll.latDeg);
+        for (const aId of selectedNaval) {
+          onMoveNavalToCoord(aId, wx, wy);
+        }
+        scheduleDraw();
+      }
+      return;
+    }
     const { wx, wy } = screenToWorld(e.clientX, e.clientY);
     const p = pickProvinceAtWorld(wx, wy);
     if (p) {
@@ -5815,29 +6019,33 @@ export const WorldMapCanvas: React.FC<Props> = ({
           if (globeModeRef.current) {
             const rect = canvasRef.current?.getBoundingClientRect();
             if (rect) {
-              const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43);
-              const iso = pickCountryOnGlobe(
-                e.clientX - rect.left,
-                e.clientY - rect.top,
-                rect.width * 0.5,
-                rect.height * 0.5,
-                globeViewRef.current.lonDeg,
-                globeViewRef.current.latDeg,
-                radiusCss,
-                globeCache
+              const sx = e.clientX - rect.left;
+              const sy = e.clientY - rect.top;
+              const radiusCss = Math.max(80, Math.min(rect.width, rect.height) * 0.43 * globeZoomRef.current);
+              const hit = pickProvinceOnGlobe(
+                sx, sy, rect.width * 0.5, rect.height * 0.5,
+                globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss, globeCache
               );
-              if (iso) {
-                const cap =
-                  Object.values(state.provinces).find((p) => p.owner === iso && p.isCapital) ||
-                  Object.values(state.provinces).find((p) => p.owner === iso);
-                if (cap) {
-                  flyTo(cap.cx, cap.cy, 3.2, 220);
-                  onSelectCountry(iso);
-                  return;
-                }
+              const ll = inverseOrthoToLonLat(
+                sx, sy, rect.width * 0.5, rect.height * 0.5,
+                globeViewRef.current.lonDeg, globeViewRef.current.latDeg, radiusCss
+              );
+              if (ll) {
+                globeViewRef.current = {
+                  lonDeg: ll.lonDeg,
+                  latDeg: Math.max(-82, Math.min(82, ll.latDeg)),
+                };
               }
+              globeZoomRef.current = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, globeZoomRef.current * 1.65));
+              if (hit && hit.provinceId >= 0 && state.provinces[hit.provinceId]) {
+                onSelectProvince(hit.provinceId);
+                onSelectCountry(state.provinces[hit.provinceId].owner || hit.iso3);
+              } else if (hit && state.countries[hit.iso3]) {
+                onSelectCountry(hit.iso3);
+              }
+              syncZoomBadge(true);
+              scheduleDraw();
             }
-            exitGlobeMode(1.4);
             return;
           }
           const { wx, wy } = screenToWorld(e.clientX, e.clientY);
@@ -5857,11 +6065,13 @@ export const WorldMapCanvas: React.FC<Props> = ({
         onMouseMove={handleMouseMove}
         onMouseUp={(e) => measureClick('WorldMapCanvas', 'handleMouseUp', () => handleMouseUp(e))}
         onMouseLeave={() => {
+          globeHoveredIsoRef.current = null;
+          globeHoveredProvIdRef.current = null;
           if (hoveredProvRef.current) {
             hoveredProvRef.current = null;
             setHoveredProv(null);
-            scheduleDraw();
           }
+          scheduleDraw();
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -5918,11 +6128,18 @@ export const WorldMapCanvas: React.FC<Props> = ({
           });
         })()}
         <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[10px] font-mono-num text-slate-300 whitespace-nowrap">
-          <span ref={zoomReadoutRef}>{globeMode ? (lang === 'en' ? '3D' : '3B') : `${zoomLabel.zoom}x`}</span> ·{' '}
+          <span ref={zoomReadoutRef}>
+            {globeMode ? `${lang === 'en' ? '3D' : '3B'} ${zoomLabel.zoom.toFixed(1)}x` : `${zoomLabel.zoom}x`}
+          </span>{' '}
+          ·{' '}
           {globeMode
-            ? lang === 'en'
-              ? '3D Globe (Scroll + to enter)'
-              : '3B Küre (Yakınlaştırıp gir)'
+            ? zoomLabel.detailOn
+              ? lang === 'en'
+                ? '3D Globe · Provinces On'
+                : '3B Küre · İl Sınırları Açık'
+              : lang === 'en'
+              ? '3D Globe · Country Borders'
+              : '3B Küre · Ülke Sınırları'
             : zoomLabel.detailOn
             ? lang === 'en'
               ? 'Provinces On'
@@ -5971,7 +6188,9 @@ export const WorldMapCanvas: React.FC<Props> = ({
         <button
           onClick={() => {
             if (globeModeRef.current) {
-              exitGlobeMode(1.35);
+              globeZoomRef.current = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, globeZoomRef.current * 1.32));
+              syncZoomBadge(true);
+              scheduleDraw();
               return;
             }
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
@@ -5986,7 +6205,12 @@ export const WorldMapCanvas: React.FC<Props> = ({
         </button>
         <button
           onClick={() => {
-            if (globeModeRef.current) return;
+            if (globeModeRef.current) {
+              globeZoomRef.current = Math.max(GLOBE_ZOOM_MIN, Math.min(GLOBE_ZOOM_MAX, globeZoomRef.current / 1.32));
+              syncZoomBadge(true);
+              scheduleDraw();
+              return;
+            }
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
             const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
             const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
@@ -6006,28 +6230,54 @@ export const WorldMapCanvas: React.FC<Props> = ({
       {/* Compact Hover Tooltip (positioned directly via ref — zero React re-renders on mouse move!) */}
       <div
         ref={tooltipRef}
-        style={{ display: hoveredProv && !dragRef.current.active ? 'block' : 'none' }}
-        className="pointer-events-none absolute z-30 bg-slate-950/95 border border-slate-700/90 rounded px-2.5 py-1.5 text-xs shadow-xl min-w-[180px] max-w-[240px]"
+        style={{ display: hoveredProv && !dragRef.current.active && !globeDragRef.current.active ? 'block' : 'none' }}
+        className="pointer-events-none absolute z-30 bg-slate-950/95 border border-slate-700/90 rounded px-2.5 py-1.5 text-xs shadow-xl min-w-[190px] max-w-[260px]"
       >
-        {hoveredProv && (
+        {hoveredProv && (() => {
+          const groupedReg = globeMode ? globeCache.groupedRegionByProvId.get(hoveredProv.id) : undefined;
+          const displayTitle = groupedReg
+            ? `${groupedReg.isCapital ? '★ ' : ''}${lang === 'en' ? groupedReg.nameEN : groupedReg.nameTR}`
+            : `${hoveredProv.isCapital ? '★ ' : ''}${formatProvinceDisplayName(hoveredProv.name)}`;
+          const regPop = groupedReg
+            ? groupedReg.provIds.reduce((sum, pid) => sum + (state.provinces[pid]?.population || 0), 0)
+            : hoveredProv.population;
+          return (
           <>
             <div className="font-semibold text-slate-100 flex items-center justify-between gap-2">
               <span className="truncate">
-                {zoomLabel.detailOn
-                  ? `${hoveredProv.isCapital ? '★ ' : ''}${formatProvinceDisplayName(hoveredProv.name)}`
+                {zoomLabel.detailOn || globeMode
+                  ? displayTitle
                   : (lang === 'en' ? hoveredOwner?.nameEN : hoveredOwner?.nameTR) || hoveredProv.owner}
               </span>
               <span className="text-[10px] font-mono-num text-amber-400 shrink-0">
                 {hoveredOwner?.iso2 || hoveredProv.owner}
               </span>
             </div>
-            <div className="text-[11px] text-slate-400 font-mono-num truncate">
-              {zoomLabel.detailOn
+            <div className="text-[11px] text-slate-300 font-mono-num truncate">
+              {zoomLabel.detailOn || globeMode
                 ? `${(lang === 'en' ? hoveredOwner?.nameEN : hoveredOwner?.nameTR) || hoveredProv.owner} · ${hoveredProv.resource.toUpperCase()} · %${Math.round(hoveredProv.loyalty)}`
                 : lang === 'en'
                 ? `Rank #${hoveredOwner?.globalRank || '?'} · Click: Nation Info`
                 : `Sıra #${hoveredOwner?.globalRank || '?'} · Tıkla: Ülke Bilgileri`}
             </div>
+            {(zoomLabel.detailOn || globeMode) && (regPop || hoveredProv.mayorPartyName) && (
+              <div className="text-[10px] text-slate-400 font-mono-num truncate mt-0.5">
+                {regPop
+                  ? `${lang === 'en' ? 'Pop' : 'Nüfus'}: ${
+                      regPop >= 1_000_000
+                        ? `${(regPop / 1_000_000).toFixed(1)}M`
+                        : regPop >= 1000
+                        ? `${Math.round(regPop / 1000)}K`
+                        : regPop
+                    }`
+                  : ''}
+                {hoveredProv.mayorPartyName && !groupedReg
+                  ? `${regPop ? ' · ' : ''}${hoveredProv.mayorPartyName}`
+                  : groupedReg
+                  ? ` · ${lang === 'en' ? 'Region' : 'Bölge'}`
+                  : ''}
+              </div>
+            )}
             {(hoveredOccupier ||
               (hoveredProv.disasterUntilDay && hoveredProv.disasterUntilDay > state.day) ||
               selectedArmyIds.length > 0) && (
@@ -6048,7 +6298,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
               </div>
             )}
           </>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

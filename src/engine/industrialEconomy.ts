@@ -169,15 +169,17 @@ export function initializeEconomicChainsAndCompanies(state: GameState): void {
         chips: Math.round(10 + (country.completedTechs.length * 4)),
         processedFood: Math.round(40 + (country.economy.resources.food || 0) * 0.2),
         armorHardware: Math.round(12 + country.powerScore * 0.08),
+        infantryGear: Math.round(90 + country.powerScore * 0.4),
       };
     }
     if (country.economy.logisticsScore === undefined) {
       country.economy.logisticsScore = computeCountryLogisticsMetrics(state, country.id).logisticsScore;
     }
-    if (country.economy.stockIndexBaseline === undefined) {
-      country.economy.stockIndexBaseline = country.id === 'TUR' ? 16000 : 1000 + Math.round(country.powerScore * 2.5);
+    const safePow = Number.isFinite(country.powerScore) ? country.powerScore : 20;
+    if (!Number.isFinite(country.economy.stockIndexBaseline)) {
+      country.economy.stockIndexBaseline = country.id === 'TUR' ? 16000 : 1000 + Math.round(safePow * 2.5);
     }
-    if (country.economy.stockIndex === undefined) {
+    if (!Number.isFinite(country.economy.stockIndex)) {
       country.economy.stockIndex = country.economy.stockIndexBaseline;
     }
     if (country.economy.foreignInvestmentAllowed === undefined) {
@@ -232,9 +234,29 @@ export function processIndustrialChainsMonthly(
   logisticsScore: number;
 } {
   if (!country.economy.industrialChains) {
-    country.economy.industrialChains = { steel: 20, machinery: 14, fuel: 25, chips: 8, processedFood: 35, armorHardware: 10 };
+    country.economy.industrialChains = {
+      steel: 140,
+      machinery: 90,
+      fuel: Math.round(country.economy.resources.oil || 80),
+      chips: 45,
+      processedFood: 160,
+      armorHardware: 55,
+      infantryGear: 160,
+    };
+  }
+  if (country.economy.industrialChains.infantryGear === undefined) {
+    country.economy.industrialChains.infantryGear = 160;
   }
   const chains = country.economy.industrialChains;
+  const flow: Record<keyof typeof chains, { produced: number; consumed: number }> = {
+    steel: { produced: 0, consumed: 0 },
+    machinery: { produced: 0, consumed: 0 },
+    fuel: { produced: 0, consumed: 0 },
+    chips: { produced: 0, consumed: 0 },
+    processedFood: { produced: 0, consumed: 0 },
+    armorHardware: { produced: 0, consumed: 0 },
+    infantryGear: { produced: 0, consumed: 0 },
+  };
   const ownedProvs = preOwned ?? Object.values(state.provinces).filter((p) => p.owner === country.id);
   const metrics = computeCountryLogisticsMetrics(state, country.id, ownedProvs);
   country.economy.logisticsScore = metrics.logisticsScore;
@@ -251,6 +273,7 @@ export function processIndustrialChainsMonthly(
   let thermalPlants = 0;
   let renewablePlants = 0;
   let nuclearPlants = 0;
+  let armsFactories = 0;
 
   for (const p of ownedProvs) {
     const b = p.buildings || {};
@@ -266,6 +289,7 @@ export function processIndustrialChainsMonthly(
     thermalPlants += b.thermal_plant || 0;
     renewablePlants += b.renewable_plant || 0;
     nuclearPlants += b.nuclear_plant || 0;
+    armsFactories += b.arms_factory || 0;
   }
 
   const logisticsFactor = 0.45 + (metrics.logisticsScore / 100) * 0.85;
@@ -308,6 +332,7 @@ export function processIndustrialChainsMonthly(
     country.economy.resources.coal = Math.max(0, coalAvail - steelRuns * 0.8);
     const steelOut = Math.round(steelRuns * 1.35 * eff);
     chains.steel = Math.min(5000, chains.steel + steelOut);
+    flow.steel.produced += steelOut;
     chainRevenue += Math.min(48, steelOut * 0.85);
   }
 
@@ -316,9 +341,13 @@ export function processIndustrialChainsMonthly(
   const machRuns = Math.min(machCap, Math.floor(chains.steel * 0.35));
   if (machRuns > 0 && (country.economy.resources.oil || 0) >= machRuns * 0.4) {
     chains.steel = Math.max(0, chains.steel - machRuns);
+    flow.steel.consumed += machRuns;
+    const oilUsed = Math.round(machRuns * 0.4);
     country.economy.resources.oil = Math.max(0, country.economy.resources.oil - machRuns * 0.4);
+    flow.fuel.consumed += oilUsed;
     const machOut = Math.round(machRuns * 1.2 * eff * (0.85 + 0.15 * chipSupplyFactor));
     chains.machinery = Math.min(4000, chains.machinery + machOut);
+    flow.machinery.produced += machOut;
     chainRevenue += Math.min(62, machOut * 1.45);
   }
 
@@ -328,15 +357,32 @@ export function processIndustrialChainsMonthly(
   if (tankRuns > 0) {
     chains.machinery = Math.max(0, chains.machinery - tankRuns);
     chains.steel = Math.max(0, chains.steel - tankRuns);
+    flow.machinery.consumed += tankRuns;
+    flow.steel.consumed += tankRuns;
     const armorOut = Math.round(tankRuns * 1.15 * eff);
     chains.armorHardware = Math.min(3000, chains.armorHardware + armorOut);
+    flow.armorHardware.produced += armorOut;
     chainRevenue += Math.min(55, armorOut * 1.9);
+  }
+
+  // 3b. Steel -> Infantry Weapons & Gear (from Arms Factories)
+  const gearCap = armsFactories * 14;
+  const gearRuns = Math.min(gearCap, Math.floor(chains.steel * 0.35));
+  if (gearRuns > 0) {
+    const steelForGear = Math.max(1, Math.round(gearRuns * 0.5));
+    chains.steel = Math.max(0, chains.steel - steelForGear);
+    flow.steel.consumed += steelForGear;
+    const gearOut = Math.round(gearRuns * 1.35 * eff);
+    chains.infantryGear = Math.min(5000, chains.infantryGear + gearOut);
+    flow.infantryGear.produced += gearOut;
+    chainRevenue += Math.min(38, gearOut * 0.7);
   }
 
   // 4. Refineries add net fuel yield directly to unified national oil/fuel stock
   if (refineries > 0 || metrics.pipelineCount > 0) {
     const netRefineGain = Math.round((refineries * 4 + metrics.pipelineCount * 2) * eff);
     country.economy.resources.oil = Math.max(0, Math.round((country.economy.resources.oil || 0) + netRefineGain));
+    flow.fuel.produced += netRefineGain;
   }
   const syncedFuel = Math.round(country.economy.resources.oil || 0);
   country.economy.fuelReserve = syncedFuel;
@@ -349,6 +395,7 @@ export function processIndustrialChainsMonthly(
     country.economy.resources.lithium = Math.max(0, country.economy.resources.lithium - chipRuns * 0.7);
     const chipOut = Math.round(chipRuns * 1.25 * eff);
     chains.chips = Math.min(3000, chains.chips + chipOut);
+    flow.chips.produced += chipOut;
   }
 
   // 6. Food -> Processed Food (bonus revenue strictly from built agro-processing facilities)
@@ -358,10 +405,13 @@ export function processIndustrialChainsMonthly(
     country.economy.resources.food = Math.max(0, country.economy.resources.food - foodRuns * 0.45);
     const pfOut = Math.round(foodRuns * 1.3 * eff);
     chains.processedFood = Math.min(6000, chains.processedFood + pfOut);
+    flow.processedFood.produced += pfOut;
     if (agroProcessing > 0) {
       chainRevenue += Math.min(32, Math.round(pfOut * 0.5));
     }
   }
+
+  country.economy.industrialChainFlow = flow;
 
   const cappedChainRev = Math.min(180, Math.round(chainRevenue));
   if (country.economy.industrialChainRevBaseline === undefined) {
@@ -554,8 +604,10 @@ export function processStockMarketMonthly(state: GameState): NewsItem[] {
   for (const [cid, data] of Object.entries(countrySumByCountry)) {
     const c = state.countries[cid];
     if (c && data.count > 0) {
-      const baseline = c.economy.stockIndexBaseline ?? (cid === 'TUR' ? 16000 : 1000 + Math.round(c.powerScore * 2.5));
-      c.economy.stockIndex = Math.round((baseline * (data.sum / data.count)) / 1000);
+      const safePow = Number.isFinite(c.powerScore) ? c.powerScore : 20;
+      const baseline = Number.isFinite(c.economy.stockIndexBaseline) ? (c.economy.stockIndexBaseline as number) : (cid === 'TUR' ? 16000 : 1000 + Math.round(safePow * 2.5));
+      c.economy.stockIndexBaseline = baseline;
+      c.economy.stockIndex = Math.round((baseline * (data.sum / Math.max(1, data.count))) / 1000);
     }
   }
   for (const [cid, divVal] of Object.entries(stockDividendByCountry)) {

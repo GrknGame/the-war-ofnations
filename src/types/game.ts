@@ -452,6 +452,12 @@ export interface IndustrialChainStocks {
   chips: number;
   processedFood: number;
   armorHardware: number;
+  infantryGear: number;
+}
+
+export interface IndustrialChainFlowEntry {
+  produced: number;
+  consumed: number;
 }
 
 export type CompanySector = 'bank' | 'oil' | 'arms' | 'automotive' | 'tech' | 'aviation' | 'shipyard' | 'food';
@@ -877,6 +883,7 @@ export interface CountryEconomy {
   monthlyExpense: number;
   printedMoneyThisYear: number;
   industrialChains?: IndustrialChainStocks;
+  industrialChainFlow?: Partial<Record<keyof IndustrialChainStocks, IndustrialChainFlowEntry>>;
   electricitySupply?: number;
   electricityDemand?: number;
   logisticsScore?: number; // 0-100 national infrastructure health
@@ -1107,7 +1114,18 @@ export interface Country {
   isExileMode?: boolean;
   exileHostId?: string | null;
   isOppositionMode?: boolean;
+  lostElection?: boolean;
   oppositionWaitUntilDay?: number;
+  sovereigntyStatus?:
+    | 'sovereign'
+    | 'limited_recognition'
+    | 'unrecognized'
+    | 'overseas_territory'
+    | 'disputed'
+    | 'micronation'
+    | 'exile_government';
+  parentCountryId?: string | null;
+  recognizedBy?: string[];
   vassalOf: string | null;
   stability: number;     // Halk refahı / Meşruiyet (0-100)
   legitimacy: number;    // <32 crisis, <20 collapse/coup
@@ -1893,6 +1911,9 @@ export interface GameSettings {
   sensitivity: number; // 0.5-2.0
   lowSpecMode: boolean; // disables heavy glows/animations for low-end devices
   autoSaveEnabled: boolean;
+  autoSaveIntervalMonths?: 1 | 3 | 6;
+  pauseOnMajorEvent?: boolean;
+  borderAlertsEnabled?: boolean;
   waveAnimationEnabled?: boolean;
   armedGroupActivity?: ArmedGroupActivityLevel;
   fontScale?: number; // 0.85 (En Küçük) - 1.25 (En Büyük), default 1.0
@@ -1914,6 +1935,22 @@ export interface CustomEventRule {
   actorCountryId: string;
   targetCountryId: string;
   triggered: boolean;
+}
+
+export interface UnitRecruitmentOrder {
+  id: string;
+  countryId: string;
+  provinceId: number;
+  unitType: UnitType;
+  name: string;
+  manpower: number;
+  morale: number;
+  training: number;
+  generalId: string | null;
+  noFuel: boolean;
+  startDay: number;
+  finishDay: number;
+  totalDays: number;
 }
 
 export interface GameState {
@@ -1989,6 +2026,8 @@ export interface GameState {
   }>;
   migrationWaves?: MigrationWave[];
   constructionQueue?: ConstructionProject[];
+  recruitmentQueue?: UnitRecruitmentOrder[];
+  preferredMapMode?: 'flat' | 'globe';
   globalGoldPriceUsd?: number;
   goldPriceHistory?: number[];
   intelFog?: Record<string, Record<string, IntelFogEntry>>;

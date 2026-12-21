@@ -93,6 +93,7 @@ function cloneEconomySplit(src: Country['economy'], ratio: number): { newEcon: C
         chips: Math.round(src.industrialChains.chips * ratio),
         processedFood: Math.round(src.industrialChains.processedFood * ratio),
         armorHardware: Math.round(src.industrialChains.armorHardware * ratio),
+        infantryGear: Math.round((src.industrialChains.infantryGear || 0) * ratio),
       }
     : undefined;
   const srcChains = src.industrialChains
@@ -103,6 +104,7 @@ function cloneEconomySplit(src: Country['economy'], ratio: number): { newEcon: C
         chips: Math.max(0, src.industrialChains.chips - (newChains?.chips || 0)),
         processedFood: Math.max(0, src.industrialChains.processedFood - (newChains?.processedFood || 0)),
         armorHardware: Math.max(0, src.industrialChains.armorHardware - (newChains?.armorHardware || 0)),
+        infantryGear: Math.max(0, (src.industrialChains.infantryGear || 0) - (newChains?.infantryGear || 0)),
       }
     : undefined;
 

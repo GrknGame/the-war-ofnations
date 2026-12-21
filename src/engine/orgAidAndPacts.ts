@@ -136,7 +136,7 @@ export function processWeakStateOrgAidRequestsMonthly(state: GameState): NewsIte
     title: `${reqC.nameTR} Yardım Talebi (${pick.group.shortName})`,
     body: req.messageTR,
     countryId: reqC.id,
-    actionTab: 'intrigue',
+    actionTab: 'military',
   });
   return news;
 }

@@ -197,12 +197,15 @@ export function updateExchangeRatesMonthly(state: GameState): void {
       monthlyPct -= 0.004;
     }
 
-    const minBound = Math.max(0.01, c.baseUsdRate * 0.45);
-    const maxBound = c.baseUsdRate * 8.0;
-    const rawNext = c.usdRate * (1 + monthlyPct);
-    const precision = c.baseUsdRate < 2 ? 3 : c.baseUsdRate < 100 ? 3 : 1;
+    const safeBase = Number.isFinite(c.baseUsdRate) && c.baseUsdRate > 0 ? c.baseUsdRate : (Number.isFinite(c.usdRate) && c.usdRate > 0 ? c.usdRate : 1);
+    const safeCur = Number.isFinite(c.usdRate) && c.usdRate > 0 ? c.usdRate : safeBase;
+    c.baseUsdRate = safeBase;
+    const minBound = Math.max(0.01, safeBase * 0.45);
+    const maxBound = safeBase * 8.0;
+    const rawNext = safeCur * (1 + monthlyPct);
+    const precision = safeBase < 2 ? 3 : safeBase < 100 ? 3 : 1;
     c.usdRate = Math.max(minBound, Math.min(maxBound, Number(rawNext.toFixed(precision))));
-    c.economy.fxHistory = [...c.economy.fxHistory.slice(-23), c.usdRate];
+    c.economy.fxHistory = [...(c.economy.fxHistory || []).slice(-23), c.usdRate];
   }
 }
 
