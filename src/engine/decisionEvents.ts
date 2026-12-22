@@ -1,4 +1,5 @@
 import { DECISION_EVENTS_CATALOG, DECISION_EVENT_CATEGORY_META } from '../data/decisionEvents';
+import { STATELESS_ORG_EVENTS, StatelessOrgEventDef } from '../data/statelessOrgEvents';
 import {
   ActiveDecisionModal,
   Country,
@@ -244,9 +245,57 @@ export function pickEligibleDecisionEvent(state: GameState, country: Country): D
   return pool[Math.floor(Math.random() * pool.length)] || null;
 }
 
+function summarizeOrgEffectsTR(fx: StatelessOrgEventDef['options'][number]['effects']): string {
+  const parts: string[] = [];
+  if (fx.fundingDelta) parts.push(`Gizli Fon ${fx.fundingDelta > 0 ? '+' : '-'}$${Math.abs(fx.fundingDelta).toLocaleString('tr-TR')}`);
+  if (fx.followersDelta) parts.push(`Taraftar ${fx.followersDelta > 0 ? '+' : ''}${fx.followersDelta.toLocaleString('tr-TR')}`);
+  if (fx.militantsDelta) parts.push(`Militan ${fx.militantsDelta > 0 ? '+' : ''}${fx.militantsDelta.toLocaleString('tr-TR')}`);
+  if (fx.covertDelta) parts.push(`Gizlilik ${fx.covertDelta > 0 ? '+' : ''}${fx.covertDelta}`);
+  if (fx.moraleDelta) parts.push(`Moral ${fx.moraleDelta > 0 ? '+' : ''}${fx.moraleDelta}`);
+  return parts.join(' · ') || 'Dengeli etki';
+}
+
+function buildOrgDecisionModal(ev: StatelessOrgEventDef, groupKind: 'sect' | 'org'): ActiveDecisionModal {
+  const recOpt = ev.options[ev.recommendedIdx] || ev.options[0];
+  const advisor = groupKind === 'sect' ? 'İç Şura Önerisi' : 'Hücre Konseyi Önerisi';
+  return {
+    eventId: ev.id,
+    category: ev.category,
+    title: ev.titleTR,
+    body: ev.bodyTR,
+    ministerRole: ev.ministerRole,
+    ministerTip: `${advisor}: "${recOpt.labelTR} — ${recOpt.proTR}."`,
+    recommendedOptionId: recOpt.id,
+    options: ev.options.map((o) => ({
+      id: o.id,
+      label: o.labelTR,
+      desc: o.descTR,
+      proSummary: o.proTR,
+      conSummary: o.conTR,
+      effectsSummary: summarizeOrgEffectsTR(o.effects),
+      budgetCostBase: o.effects.fundingDelta && o.effects.fundingDelta < 0 ? Math.abs(o.effects.fundingDelta) : undefined,
+    })),
+  };
+}
+
+function pickEligibleOrgEvent(state: GameState): StatelessOrgEventDef {
+  const recentIds = new Set((state.decisionHistory || []).slice(0, 8).map((d) => d.eventId));
+  const pool = STATELESS_ORG_EVENTS.filter((e) => !recentIds.has(e.id));
+  const finalPool = pool.length > 0 ? pool : STATELESS_ORG_EVENTS;
+  return finalPool[Math.floor(Math.random() * finalPool.length)];
+}
+
 export function triggerSpecificDecisionEvent(state: GameState, eventId?: string): { ok: boolean; msg: string } {
   const player = state.countries[state.playerCountryId];
   if (!player) return { ok: false, msg: 'Oyuncu ülkesi bulunamadı.' };
+  if (state.statelessOrg?.active) {
+    const orgEv = eventId
+      ? STATELESS_ORG_EVENTS.find((e) => e.id === eventId) || pickEligibleOrgEvent(state)
+      : pickEligibleOrgEvent(state);
+    state.pendingModals.decisionEvent = buildOrgDecisionModal(orgEv, state.statelessOrg.groupKind);
+    state.lastDecisionEventDay = state.day;
+    return { ok: true, msg: `Hareket olayı açıldı: ${orgEv.titleTR}` };
+  }
   const ev = eventId
     ? DECISION_EVENTS_CATALOG.find((e) => e.id === eventId)
     : pickEligibleDecisionEvent(state, player);
@@ -314,6 +363,17 @@ export function processDecisionEventsDaily(
 
   const interval = getDecisionEventCadenceDays(frequency);
   const lastDay = state.lastDecisionEventDay ?? 0;
+
+  if (state.statelessOrg?.active) {
+    const orgInterval = Math.min(interval, 90);
+    if (state.day >= 30 && state.day - lastDay >= orgInterval) {
+      const orgEv = pickEligibleOrgEvent(state);
+      state.pendingModals.decisionEvent = buildOrgDecisionModal(orgEv, state.statelessOrg.groupKind);
+      state.lastDecisionEventDay = state.day;
+    }
+    return news;
+  }
+
   if (state.day >= 60 && state.day - lastDay >= interval) {
     const ev = pickEligibleDecisionEvent(state, player);
     if (ev) {
@@ -332,6 +392,52 @@ export function resolvePlayerDecisionEvent(
   const modal = state.pendingModals.decisionEvent;
   const player = state.countries[state.playerCountryId];
   if (!modal || !player) return { ok: false, msg: 'Aktif karar olayı bulunamadı.' };
+
+  const orgEv = STATELESS_ORG_EVENTS.find((e) => e.id === modal.eventId);
+  if (orgEv && state.statelessOrg?.active) {
+    const opt = orgEv.options.find((o) => o.id === optionId);
+    if (!opt) return { ok: false, msg: 'Geçersiz seçenek.' };
+    const org = state.statelessOrg;
+    const fx = opt.effects;
+    if (fx.fundingDelta) org.funding = Math.max(0, Math.round(org.funding + fx.fundingDelta));
+    if (fx.followersDelta) org.followers = Math.max(0, Math.round(org.followers + fx.followersDelta));
+    if (fx.militantsDelta) org.militants = Math.max(0, Math.round(org.militants + fx.militantsDelta));
+    if (fx.covertDelta) org.covertPower = Math.max(5, Math.min(100, Math.round(org.covertPower + fx.covertDelta)));
+    if (fx.moraleDelta) org.morale = Math.max(10, Math.min(100, Math.round(org.morale + fx.moraleDelta)));
+    player.economy.treasury = org.funding;
+    const outcomeSummary = summarizeOrgEffectsTR(fx);
+    org.actionLog.unshift({
+      day: state.day,
+      textTR: `${orgEv.titleTR}: "${opt.labelTR}" (${outcomeSummary})`,
+      textEN: `${orgEv.titleEN}: "${opt.labelEN}"`,
+    });
+    if (org.actionLog.length > 24) org.actionLog.length = 24;
+    if (!state.decisionHistory) state.decisionHistory = [];
+    state.decisionHistory.unshift({
+      id: `DH_${state.day}_${orgEv.id}`,
+      eventId: orgEv.id,
+      category: orgEv.category,
+      title: orgEv.titleTR,
+      chosenLabel: opt.labelTR,
+      outcomeSummary,
+      day: state.day,
+      dateStr: formatGameDate(state),
+    });
+    if (state.decisionHistory.length > 100) state.decisionHistory.length = 100;
+    delete state.pendingModals.decisionEvent;
+    const news: NewsItem = {
+      id: `n_org_dec_${state.day}_${orgEv.id}`,
+      day: state.day,
+      dateStr: formatGameDate(state),
+      category: 'politics',
+      title: `${org.name}: ${orgEv.titleTR}`,
+      body: `Seçilen Yol: "${opt.labelTR}". ${outcomeSummary}`,
+      countryId: player.id,
+    };
+    state.news.unshift(news);
+    if (state.news.length > 60) state.news.length = 60;
+    return { ok: true, msg: `${opt.labelTR} uygulandı (${outcomeSummary}).`, news };
+  }
 
   const ev = DECISION_EVENTS_CATALOG.find((e) => e.id === modal.eventId);
   if (!ev) {

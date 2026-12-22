@@ -1112,6 +1112,7 @@ export interface Country {
   throneLoyalty?: number;
   isPlayer: boolean;
   isExileMode?: boolean;
+  isStatelessOrg?: boolean;
   exileHostId?: string | null;
   isOppositionMode?: boolean;
   lostElection?: boolean;
@@ -1953,6 +1954,35 @@ export interface UnitRecruitmentOrder {
   totalDays: number;
 }
 
+export interface StatelessOrgState {
+  active: boolean; // true while playing landless before founding a nation
+  orgId: string; // 'ORG_PLR'
+  groupKind: 'sect' | 'org';
+  name: string;
+  hostCountryId: string;
+  militants: number;
+  followers: number;
+  covertPower: number; // 0-100
+  morale: number; // 0-100
+  funding: number; // underground cash (USD base)
+  color: string;
+  targetProvinceId: number | null;
+  baseProvinceIds?: number[];
+  inWarWithHostId: string | null;
+  activeWarId: string | null;
+  uprisingStartedDay: number | null;
+  uprisingProvinceId?: number | null;
+  rebelFactionId?: string | null;
+  rebelWarId?: string | null;
+  duesRate?: 'low' | 'normal' | 'high';
+  lastDuesDay?: number;
+  lastCharityDay?: number;
+  canFoundNation: boolean;
+  foundedCountryId: string | null;
+  lastActionDay?: number;
+  actionLog: Array<{ day: number; textTR: string; textEN: string }>;
+}
+
 export interface GameState {
   version: number;
   scenarioId: ScenarioId;
@@ -1998,6 +2028,7 @@ export interface GameState {
   worldCouncil?: WorldCouncilState;
   armedGroups?: Record<string, ArmedGroup>;
   armedGroupAttackMarkers?: ArmedGroupAttackMarker[];
+  statelessOrg?: StatelessOrgState;
   countryIntelOnGroups?: Record<string, Record<string, number>>;
   weakStateAidRequests?: WeakStateOrgAidRequest[];
   oppositionOrgPacts?: OppositionOrgPact[];

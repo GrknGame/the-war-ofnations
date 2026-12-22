@@ -79,6 +79,7 @@ import {
 } from './municipalitiesAndAlliances';
 import { processWeakStateOrgAidRequestsMonthly } from './orgAidAndPacts';
 import { processLeaderMeetingsDaily } from './leaderMeetings';
+import { processStatelessOrgDaily } from './statelessOrg';
 import { measureSync, recordPerfSample } from '../utils/perfMonitor';
 
 export function advanceGameDay(
@@ -187,6 +188,13 @@ export function advanceGameDay(
         )
       : undefined,
     armedGroupAttackMarkers: (prevState.armedGroupAttackMarkers || []).map((m) => ({ ...m })),
+    statelessOrg: prevState.statelessOrg
+      ? {
+          ...prevState.statelessOrg,
+          baseProvinceIds: [...(prevState.statelessOrg.baseProvinceIds || [])],
+          actionLog: [...prevState.statelessOrg.actionLog],
+        }
+      : undefined,
     countryIntelOnGroups: prevState.countryIntelOnGroups
       ? Object.fromEntries(Object.entries(prevState.countryIntelOnGroups).map(([k, v]) => [k, { ...v }]))
       : undefined,
@@ -259,8 +267,9 @@ export function advanceGameDay(
   measureSync('tick', 'processDiplomacyDaily', () => processDiplomacyDaily(state));
 
   // 4c. State Secrets exposure checks & Periodic 6-Month / Random Policy Decisions & Disasters
+  const isOrgModeActive = Boolean(state.statelessOrg?.active);
   const playerCountryForGov = state.countries[state.playerCountryId];
-  if (playerCountryForGov) {
+  if (playerCountryForGov && !isOrgModeActive) {
     dailyNews.push(
       ...measureSync('tick', 'processStateSecretsAndPolicy', () => {
         const sNews = processStateSecretsDaily(state, playerCountryForGov);
@@ -269,18 +278,22 @@ export function advanceGameDay(
       })
     );
   }
-  dailyNews.push(...measureSync('tick', 'processDisastersDaily', () => processDisastersDaily(state)));
+  if (!isOrgModeActive) {
+    dailyNews.push(...measureSync('tick', 'processDisastersDaily', () => processDisastersDaily(state)));
+  }
   dailyNews.push(...measureSync('tick', 'processConstructionDaily', () => processConstructionDaily(state)));
   dailyNews.push(
     ...measureSync('tick', 'processDecisionEventsDaily', () =>
       processDecisionEventsDaily(state, opts?.eventFrequency || 'normal')
     )
   );
-  dailyNews.push(
-    ...measureSync('tick', 'processLeaderDialoguesDaily', () =>
-      processLeaderDialoguesDaily(state, opts?.eventFrequency || 'normal')
-    )
-  );
+  if (!isOrgModeActive) {
+    dailyNews.push(
+      ...measureSync('tick', 'processLeaderDialoguesDaily', () =>
+        processLeaderDialoguesDaily(state, opts?.eventFrequency || 'normal')
+      )
+    );
+  }
   if (state.day % 10 === 0) {
     measureSync('tick', 'processIntelFogPeriodic', () => processIntelFogPeriodic(state));
   }
@@ -336,6 +349,9 @@ export function advanceGameDay(
     measureSync('tick', 'runAiWartimeTactics', () => runAiWartimeTactics(state));
   }
   dailyNews.push(...processLeaderMeetingsDaily(state));
+  if (state.statelessOrg?.active) {
+    processStatelessOrgDaily(state);
+  }
 
   // 7. Monthly Tick (every 30 days)
   if (state.day % 30 === 0) {
@@ -665,7 +681,7 @@ function runAiMonthlyDecisions(state: GameState) {
   const activeConstructionCountries = new Set((state.constructionQueue || []).map((q) => q.countryId));
 
   for (const c of Object.values(state.countries)) {
-    if (c.isPlayer || c.isExileMode || c.isOppositionMode || c.id.startsWith('REB_')) continue;
+    if (c.isPlayer || c.isExileMode || c.isOppositionMode || c.isStatelessOrg || c.id.startsWith('REB_')) continue;
     const myProvs = provsByOwner[c.id] || [];
     if (myProvs.length === 0) continue;
 

@@ -328,6 +328,15 @@ import { MapLabelEditorPanel } from './MapLabelEditorPanel';
 import { EditLabelTarget } from './WorldMapCanvas';
 import { LabelCoord } from '../network/mapLabelsApi';
 import { ArmyInspectorPanel } from './ArmyInspectorPanel';
+import { FoundNationModal, StatelessOrgEconomyView, StatelessOrgPanel } from './StatelessOrgPanel';
+import {
+  ORG_CENTER_COST,
+  STATELESS_ORG_ALLOWED_UNITS,
+  orgEstablishCenter,
+  orgLaunchUprising,
+  orgRecruitUnitAtCenter,
+  orgSetTargetProvince,
+} from '../engine/statelessOrg';
 import { ClashModePanel } from './ClashModePanel';
 import {
   formatCurrencyAmount,
@@ -596,6 +605,8 @@ const GameHUDInner: React.FC<Props> = ({
   const selectedProv = selectedProvinceId !== null ? state.provinces[selectedProvinceId] : null;
   const [feedback, setFeedback] = useState<string | null>(null);
   const [advisorOpen, setAdvisorOpen] = useState(false);
+  const [orgPanelOpen, setOrgPanelOpen] = useState<boolean>(() => Boolean(state.statelessOrg?.active));
+  const [foundNationOpen, setFoundNationOpen] = useState(false);
 
   // Province & State statistics panel state
   const [provInspectorTab, setProvInspectorTab] = useState<'detail' | 'list'>('detail');
@@ -619,6 +630,8 @@ const GameHUDInner: React.FC<Props> = ({
     onRightStatsPanelOpenChange?.(provStatsPanelOpen);
   }, [provStatsPanelOpen, onRightStatsPanelOpenChange]);
 
+
+
   // Local UI form controls
   const [targetCountryId, setTargetCountryId] = useState('USA');
   const [politicsSubTab, setPoliticsSubTab] = useState<
@@ -641,7 +654,7 @@ const GameHUDInner: React.FC<Props> = ({
   const [milSubTab, setMilSubTab] = useState<'forces' | 'armies' | 'veterans' | 'intel'>('forces');
   const [intrigueSubTab, setIntrigueSubTab] = useState<'ops' | 'armed_groups'>('ops');
   const [constSubTab, setConstSubTab] = useState<'catalog' | 'queue' | 'built'>('catalog');
-  const [dynastySubTab, setDynastySubTab] = useState<'leader' | 'family' | 'wealth'>('leader');
+  const [dynastySubTab, setDynastySubTab] = useState<'leader' | 'family' | 'wealth' | 'relations'>('leader');
   const [muniSearch, setMuniSearch] = useState('');
   const [muniFilter, setMuniFilter] = useState<'all' | 'mine' | 'other'>('all');
   const [dipSubTab, setDipSubTab] = useState<'bilateral' | 'water' | 'council' | 'memory'>('bilateral');
@@ -675,6 +688,25 @@ const GameHUDInner: React.FC<Props> = ({
   const [chatInput, setChatInput] = useState('');
   const [dipSearch, setDipSearch] = useState('');
   const [recruitBranch, setRecruitBranch] = useState<'land' | 'air' | 'navy'>('land');
+
+  // Hide state-only tabs while operating as a landless sect/organization
+  useEffect(() => {
+    if (!state.statelessOrg?.active) return;
+    const forbidden = new Set<HudTab>(['politics', 'diplomacy', 'agreements', 'construction', 'municipalities', 'disasters']);
+    if (activeTab && forbidden.has(activeTab)) {
+      onSetTab(null);
+      setOrgPanelOpen(true);
+    }
+    if (showTradeCenter) {
+      setShowTradeCenter(false);
+    }
+    if (recruitBranch !== 'land') {
+      setRecruitBranch('land');
+    }
+    if (milSubTab === 'veterans' || milSubTab === 'intel') {
+      setMilSubTab('forces');
+    }
+  }, [state.statelessOrg?.active, activeTab, onSetTab, milSubTab, recruitBranch, showTradeCenter]);
   const [selectedNavalUnitType, setSelectedNavalUnitType] = useState<UnitType>('navy');
   const [coalitionNameInput, setCoalitionNameInput] = useState('');
   const [personalRelCountryId, setPersonalRelCountryId] = useState('USA');
@@ -1207,6 +1239,26 @@ const GameHUDInner: React.FC<Props> = ({
         {/* Left Command Rail + Active Drawer */}
         <div className="pointer-events-auto flex items-start gap-2 h-full min-h-0">
           <nav className="bg-slate-950/95 border border-slate-800 rounded-lg p-1.5 flex flex-col gap-1 max-h-full overflow-y-auto shrink-0">
+            {state.statelessOrg?.active && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setOrgPanelOpen((v) => !v)}
+                  title={lang === 'en' ? 'Sect / Organization HQ' : 'Tarikat / Örgüt Karargâhı'}
+                  className={`relative p-2 rounded flex items-center justify-center transition shrink-0 ${
+                    orgPanelOpen
+                      ? 'bg-purple-500 text-white'
+                      : 'bg-purple-950/60 text-purple-200 hover:bg-purple-900/80 border border-purple-500/40'
+                  }`}
+                >
+                  <Shield className="w-4 h-4" />
+                  {state.statelessOrg.canFoundNation && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-slate-950 animate-pulse" />
+                  )}
+                </button>
+                <div className="border-t border-slate-800 my-0.5 shrink-0" />
+              </>
+            )}
             {(() => {
               const incomingAgreementsCount = (state.agreementProposals || []).filter(
                 (p) => p.toCountryId === playerC.id
@@ -1220,7 +1272,15 @@ const GameHUDInner: React.FC<Props> = ({
                 label: string;
                 badgeCount?: number;
               }> = [
-                { id: 'economy', icon: Coins, label: t(lang, 'tabEconomy') },
+                {
+                  id: 'economy',
+                  icon: Coins,
+                  label: state.statelessOrg?.active
+                    ? lang === 'en'
+                      ? 'Funding & Donations'
+                      : 'Finans & Bağış'
+                    : t(lang, 'tabEconomy'),
+                },
                 {
                   id: 'politics',
                   icon: Landmark,
@@ -1232,8 +1292,14 @@ const GameHUDInner: React.FC<Props> = ({
                 {
                   id: 'military',
                   icon: Swords,
-                  label: t(lang, 'tabMilitary'),
-                  badgeCount: (state.weakStateAidRequests || []).filter((r) => r.status === 'pending').length,
+                  label: state.statelessOrg?.active
+                    ? lang === 'en'
+                      ? 'Army'
+                      : 'Ordu'
+                    : t(lang, 'tabMilitary'),
+                  badgeCount: state.statelessOrg?.active
+                    ? 0
+                    : (state.weakStateAidRequests || []).filter((r) => r.status === 'pending').length,
                 },
                 {
                   id: 'diplomacy',
@@ -1266,7 +1332,19 @@ const GameHUDInner: React.FC<Props> = ({
                     (state.activeDisasters || []).filter((d) => d.severity >= 60).length,
                 },
               ];
-              return items.map((item) => {
+              const isStatelessOrgMode = Boolean(state.statelessOrg?.active);
+              const hiddenInOrgMode = new Set<NonNullable<HudTab>>([
+                'politics',
+                'diplomacy',
+                'agreements',
+                'construction',
+                'municipalities',
+                'disasters',
+              ]);
+              const visibleItems = isStatelessOrgMode
+                ? items.filter((it) => !hiddenInOrgMode.has(it.id))
+                : items;
+              return visibleItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -1292,19 +1370,21 @@ const GameHUDInner: React.FC<Props> = ({
               });
             })()}
             <div className="border-t border-slate-800 my-0.5 shrink-0" />
-            <button
-              onClick={() =>
-                measureClick('Panel:Uluslararası Ticaret Merkezi', 'setShowTradeCenter', () =>
-                  setShowTradeCenter((v) => !v)
-                )
-              }
-              title="Uluslararası Ticaret Merkezi"
-              className={`p-2 rounded flex items-center justify-center transition shrink-0 ${
-                showTradeCenter ? 'bg-amber-500 text-slate-950' : 'text-emerald-300 hover:bg-slate-800'
-              }`}
-            >
-              <Ship className="w-4 h-4" />
-            </button>
+            {!state.statelessOrg?.active && (
+              <button
+                onClick={() =>
+                  measureClick('Panel:Uluslararası Ticaret Merkezi', 'setShowTradeCenter', () =>
+                    setShowTradeCenter((v) => !v)
+                  )
+                }
+                title="Uluslararası Ticaret Merkezi"
+                className={`p-2 rounded flex items-center justify-center transition shrink-0 ${
+                  showTradeCenter ? 'bg-amber-500 text-slate-950' : 'text-emerald-300 hover:bg-slate-800'
+                }`}
+              >
+                <Ship className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={() =>
                 measureClick('Panel:İl & Eyalet İstatistikleri', 'toggleProvStats', () => {
@@ -1326,6 +1406,18 @@ const GameHUDInner: React.FC<Props> = ({
               <BarChart3 className="w-4 h-4" />
             </button>
           </nav>
+
+          {/* Stateless Sect / Organization HQ Drawer */}
+          {state.statelessOrg?.active && orgPanelOpen && !activeTab && (
+            <StatelessOrgPanel
+              state={state}
+              lang={lang}
+              onUpdateState={onUpdateState}
+              onClose={() => setOrgPanelOpen(false)}
+              onFocusProvince={onFocusProvince}
+              onOpenFoundModal={() => setFoundNationOpen(true)}
+            />
+          )}
 
           {/* Dedicated Left Drawers */}
           {activeTab === 'agreements' && (
@@ -1388,10 +1480,10 @@ const GameHUDInner: React.FC<Props> = ({
 
           {/* Active Management Drawer */}
           {activeTab && activeTab !== 'agreements' && activeTab !== 'disasters' && (
-            <aside className="w-[428px] max-w-[90vw] max-h-full flex flex-col cmd-drawer rounded-xl overflow-hidden text-xs text-slate-200">
-              <div className="px-4 py-3 bg-slate-900/85 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+            <aside className="w-[436px] max-w-[92vw] max-h-full flex flex-col cmd-drawer rounded-2xl overflow-hidden text-xs text-slate-200">
+              <div className="px-4 py-3 cmd-header-bar flex items-center justify-between gap-2.5 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
                     {activeTab === 'economy' && <Coins className="w-4 h-4" />}
                     {activeTab === 'politics' && <Landmark className="w-4 h-4" />}
                     {activeTab === 'military' && <Swords className="w-4 h-4" />}
@@ -1409,9 +1501,23 @@ const GameHUDInner: React.FC<Props> = ({
                       title={lang === 'en' ? 'Show/hide section summary' : 'Açıklamayı aç/kapat'}
                     >
                       <h3 className="font-display text-sm font-bold text-amber-400 uppercase tracking-wider truncate">
-                        {activeTab === 'economy' && (lang === 'en' ? 'Economy & Budget' : 'Ekonomi & Bütçe')}
+                        {activeTab === 'economy' &&
+                          (state.statelessOrg?.active
+                            ? lang === 'en'
+                              ? 'Funding & Donations'
+                              : 'Finans & Bağış'
+                            : lang === 'en'
+                            ? 'Economy & Budget'
+                            : 'Ekonomi & Bütçe')}
                         {activeTab === 'politics' && (lang === 'en' ? 'Politics, Central Bank & Cabinet' : 'Siyaset, Merkez Bankası & Kabine')}
-                        {activeTab === 'military' && (lang === 'en' ? 'Army, Intel & Frontline' : 'Ordu, İstihbarat & Cephe')}
+                        {activeTab === 'military' &&
+                          (state.statelessOrg?.active
+                            ? lang === 'en'
+                              ? 'Army'
+                              : 'Ordu'
+                            : lang === 'en'
+                            ? 'Army, Intel & Frontline'
+                            : 'Ordu, İstihbarat & Cephe')}
                         {activeTab === 'diplomacy' && (lang === 'en' ? 'Diplomacy, Straits & Water Wars' : 'Dışişleri, Boğazlar & Su Savaşları')}
                         {activeTab === 'construction' && (lang === 'en' ? 'City Construction & Renewal' : 'Şehir İnşaat & Dönüşüm')}
                         {activeTab === 'research' && (lang === 'en' ? 'Research' : 'Araştırma')}
@@ -1426,9 +1532,23 @@ const GameHUDInner: React.FC<Props> = ({
                     </button>
                     {drawerInfoOpen && (
                       <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">
-                        {activeTab === 'economy' && (lang === 'en' ? 'Balance · Tax Policy · Inventory & Exchange' : 'Denge · Vergi Politikası · Envanter & Borsa')}
+                        {activeTab === 'economy' &&
+                          (state.statelessOrg?.active
+                            ? lang === 'en'
+                              ? 'Secret Fund · Member Dues · Charity Drives & Donors'
+                              : 'Gizli Kasa · Üye Aidatları & Yardım Kampanyaları'
+                            : lang === 'en'
+                            ? 'Balance · Tax Policy · Inventory & Exchange'
+                            : 'Denge · Vergi Politikası · Envanter & Borsa')}
                         {activeTab === 'politics' && (lang === 'en' ? 'Summary · Cabinet · Central Bank · Social Classes' : 'Özet · Kabine · Merkez Bankası · Toplumsal Sınıflar')}
-                        {activeTab === 'military' && (lang === 'en' ? 'Land, Air, Fleet Command & Covert Intelligence' : 'Kara, Hava, Deniz Filoları & Gizli İstihbarat')}
+                        {activeTab === 'military' &&
+                          (state.statelessOrg?.active
+                            ? lang === 'en'
+                              ? 'Light Infantry Units & Center Deployment'
+                              : 'Hafif Piyade Birlikleri & Merkez Konuşlanma'
+                            : lang === 'en'
+                            ? 'Land, Air, Fleet Command & Covert Intelligence'
+                            : 'Kara, Hava, Deniz Filoları & Gizli İstihbarat')}
                         {activeTab === 'diplomacy' && (lang === 'en' ? 'Bilateral Ties · Straits & Dams · World Council' : 'İkili İlişkiler · Boğazlar & Barajlar · Dünya Konseyi')}
                         {activeTab === 'construction' && (lang === 'en' ? 'Regional Infrastructure · Inventory Production & Renewal' : 'Bölgesel Altyapı · Envanter Üretimi & Kentsel Dönüşüm')}
                         {activeTab === 'research' && (lang === 'en' ? 'TRL Projects & Leader Development' : 'TRL Projeleri & Lider Gelişimi')}
@@ -1450,6 +1570,16 @@ const GameHUDInner: React.FC<Props> = ({
               <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
               {/* ECONOMY TAB */}
               {activeTab === 'economy' && (() => {
+                if (state.statelessOrg?.active) {
+                  return (
+                    <StatelessOrgEconomyView
+                      state={state}
+                      lang={lang}
+                      onUpdateState={onUpdateState}
+                      onNotify={notify}
+                    />
+                  );
+                }
                 if (playerC.isOppositionMode) {
                   const camp = playerC.economy.oppositionCampaign;
                   const daysLeft = Math.max(0, playerC.nextElectionDay - state.day);
@@ -1626,10 +1756,8 @@ const GameHUDInner: React.FC<Props> = ({
                         key={id}
                         type="button"
                         onClick={() => setEconSubTab(id)}
-                        className={`py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
-                          activeEconSubTab === id
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 px-1.5 shrink-0 ${
+                          activeEconSubTab === id ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
                         {lbl}
@@ -2754,10 +2882,8 @@ const GameHUDInner: React.FC<Props> = ({
                           key={id}
                           type="button"
                           onClick={() => setPoliticsSubTab(id)}
-                          className={`flex-1 min-w-[24%] py-1.5 px-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
-                            isActive
-                              ? 'bg-amber-500 text-slate-950'
-                              : 'text-slate-300 hover:bg-slate-800'
+                          className={`cmd-tab-btn flex-1 min-w-[24%] py-1.5 px-1.5 shrink-0 ${
+                            isActive ? 'cmd-tab-active' : 'cmd-tab-idle'
                           }`}
                         >
                           {lbl}
@@ -4794,15 +4920,20 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {/* Military 4 Sub-Tabs (Kuvvetler, Ordularımız, Gaziler, İstihbarat) */}
-                  <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
+                  {/* Military Sub-Tabs (Org mode: Forces & Armies only; State mode: all 4) */}
+                  <div className={`cmd-subtabs grid gap-1 text-[10px] ${state.statelessOrg?.active ? 'grid-cols-2' : 'grid-cols-4'}`}>
                     {(
-                      [
-                        ['forces', lang === 'en' ? 'Forces' : 'Kuvvetler'],
-                        ['armies', lang === 'en' ? `Armies (${myArmies.length})` : `Ordular (${myArmies.length})`],
-                        ['veterans', lang === 'en' ? 'Vets' : 'Gaziler'],
-                        ['intel', lang === 'en' ? 'Intel' : 'İstihbarat'],
-                      ] as const
+                      state.statelessOrg?.active
+                        ? ([
+                            ['forces', lang === 'en' ? 'Forces' : 'Kuvvetler'],
+                            ['armies', lang === 'en' ? `Armies (${myArmies.length})` : `Ordular (${myArmies.length})`],
+                          ] as const)
+                        : ([
+                            ['forces', lang === 'en' ? 'Forces' : 'Kuvvetler'],
+                            ['armies', lang === 'en' ? `Armies (${myArmies.length})` : `Ordular (${myArmies.length})`],
+                            ['veterans', lang === 'en' ? 'Vets' : 'Gaziler'],
+                            ['intel', lang === 'en' ? 'Intel' : 'İstihbarat'],
+                          ] as const)
                     ).map(([id, lbl]) => {
                       const intelAlert =
                         id === 'intel'
@@ -4813,10 +4944,8 @@ const GameHUDInner: React.FC<Props> = ({
                           key={id}
                           type="button"
                           onClick={() => setMilSubTab(id)}
-                          className={`relative py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
-                            milSubTab === id
-                              ? 'bg-amber-500 text-slate-950'
-                              : 'text-slate-300 hover:bg-slate-800'
+                          className={`cmd-tab-btn relative py-1.5 px-1 shrink-0 ${
+                            milSubTab === id ? 'cmd-tab-active' : 'cmd-tab-idle'
                           }`}
                         >
                           {lbl}
@@ -4898,15 +5027,25 @@ const GameHUDInner: React.FC<Props> = ({
                         ? selectedProv
                         : playerFirstCoastalProv;
                     const coastalTargetPid = coastalTargetProv?.id;
-                    const landTargetPid = selectedProv?.owner === playerC.id ? selectedProv.id : capitalProv?.id;
+                    const isOrgMode = Boolean(state.statelessOrg?.active && playerC.isStatelessOrg);
+                    const orgBaseList = state.statelessOrg?.baseProvinceIds || [];
+                    const landTargetPid = isOrgMode
+                      ? selectedProv && (selectedProv.owner === playerC.id || orgBaseList.includes(selectedProv.id))
+                        ? selectedProv.id
+                        : orgBaseList[0] ?? capitalProv?.id
+                      : selectedProv?.owner === playerC.id
+                        ? selectedProv.id
+                        : capitalProv?.id;
                     const airTargetProv =
                       selectedProv?.owner === playerC.id && ((selectedProv.buildings.airbase || 0) > 0 || selectedProv.isCapital)
                         ? selectedProv
                         : playerAirbases[0] || capitalProv;
 
-                    const branchUnits = (Object.keys(UNIT_COSTS) as UnitType[]).filter(
-                      (u) => UNIT_COSTS[u].category === recruitBranch
-                    );
+                    const branchUnits = (Object.keys(UNIT_COSTS) as UnitType[]).filter((u) => {
+                      if (UNIT_COSTS[u].category !== recruitBranch) return false;
+                      if (isOrgMode) return STATELESS_ORG_ALLOWED_UNITS.includes(u);
+                      return true;
+                    });
 
                     const freeAirTransports = myArmies.filter((a) => isAirTransportUnit(a.unitType));
                     const selectedLandArmy = selectedArmyIds
@@ -4932,12 +5071,26 @@ const GameHUDInner: React.FC<Props> = ({
                                   ? state.provinces[landTargetPid]?.name
                                   : playerC.capital})
                           </span>
-                          <span className="text-[10px] font-mono-num text-cyan-300 whitespace-nowrap shrink-0">
-                            Deniz Nakliye: {navalCapUsed.toLocaleString('tr-TR')} / {navalCapTotal.toLocaleString('tr-TR')}
-                          </span>
+                          {!isOrgMode && (
+                            <span className="text-[10px] font-mono-num text-cyan-300 whitespace-nowrap shrink-0">
+                              Deniz Nakliye: {navalCapUsed.toLocaleString('tr-TR')} / {navalCapTotal.toLocaleString('tr-TR')}
+                            </span>
+                          )}
                         </div>
 
+                        {isOrgMode && (
+                          <div className="flex items-center gap-1.5 text-[10px] text-purple-200 bg-purple-950/40 border border-purple-500/30 rounded px-2 py-1.5">
+                            <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                            <span>
+                              {lang === 'en'
+                                ? 'Sect/Org mode: Only light infantry can be recruited at your centers. Heavy armor, air & navy unlock after founding your nation.'
+                                : 'Tarikat/Örgüt modunda sadece merkezlerinde hafif piyade basılabilir. Tank, topçu, hava ve deniz birimleri devlet kurunca açılır.'}
+                            </span>
+                          </div>
+                        )}
+
                         {/* Branch Tabs */}
+                        {!isOrgMode && (
                         <div className="grid grid-cols-3 gap-1 text-[11px] font-semibold">
                           <button
                             type="button"
@@ -4973,6 +5126,7 @@ const GameHUDInner: React.FC<Props> = ({
                             <Anchor className="w-3 h-3" /> Deniz
                           </button>
                         </div>
+                        )}
 
                         {/* Branch Context Guidance */}
                         {recruitBranch === 'air' && (
@@ -5521,7 +5675,7 @@ const GameHUDInner: React.FC<Props> = ({
 
                   {/* Military Sub-Tab 3: Veterans & Combat Experience */}
                   {/* Military Sub-Tab 4: Veterans & Combat Experience */}
-                  {milSubTab === 'veterans' && (() => {
+                  {!state.statelessOrg?.active && milSubTab === 'veterans' && (() => {
                     const tiers = { Acemi: 0, Kıdemli: 0, Gazi: 0, Efsane: 0 };
                     for (const a of myArmies) {
                       const t = a.veteranTier || 'Acemi';
@@ -5575,7 +5729,7 @@ const GameHUDInner: React.FC<Props> = ({
                     );
                   })()}
 
-                  {milSubTab === 'intel' && (
+                  {!state.statelessOrg?.active && milSubTab === 'intel' && (
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-3 gap-1.5">
                         <div className="cmd-kpi-cell">
@@ -7028,10 +7182,10 @@ const GameHUDInner: React.FC<Props> = ({
                 return (
                   <div className="space-y-3">
                     {/* Hero Target Province Card */}
-                    <div className="p-3 rounded-xl bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/25 border border-white/10 space-y-2.5">
+                    <div className="p-3 cmd-surface space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[9px] uppercase tracking-wider text-slate-400">
+                          <div className="cmd-section-label">
                             {lang === 'en' ? 'Active Build Site' : 'Hedef Şehir / İl'}
                           </div>
                           <div className="font-display font-bold text-sm text-amber-300 truncate flex items-center gap-1.5 mt-0.5">
@@ -7050,19 +7204,19 @@ const GameHUDInner: React.FC<Props> = ({
                           )}
                         </div>
                         <div className="grid grid-cols-2 gap-1.5 shrink-0 font-mono-num">
-                          <div className="px-2 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-center">
-                            <div className="text-[8px] uppercase text-slate-500">{lang === 'en' ? 'Queue' : 'Kuyruk'}</div>
+                          <div className="px-2.5 py-1.5 cmd-inset text-center">
+                            <div className="text-[8px] uppercase tracking-wider text-slate-500">{lang === 'en' ? 'Queue' : 'Kuyruk'}</div>
                             <div className="text-[11px] font-bold text-sky-300">{myQueue.length}/{countryMaxQueue}</div>
                           </div>
-                          <div className="px-2 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-center">
-                            <div className="text-[8px] uppercase text-slate-500">{lang === 'en' ? 'Slots' : 'Slot'}</div>
+                          <div className="px-2.5 py-1.5 cmd-inset text-center">
+                            <div className="text-[8px] uppercase tracking-wider text-slate-500">{lang === 'en' ? 'Slots' : 'Slot'}</div>
                             <div className="text-[11px] font-bold text-emerald-400">{isSelectedOwned ? provSlotLimit : '—'}</div>
                           </div>
                         </div>
                       </div>
 
                       {playerC.isOppositionMode && isSelectedOwned && !isSelectedPlayerMunicipality && (
-                        <div className="p-2 rounded-lg bg-rose-950/45 border border-rose-500/40 text-rose-200 text-[10px]">
+                        <div className="p-2 rounded-lg bg-rose-950/45 border border-rose-500/35 text-rose-200 text-[10px]">
                           {lang === 'en'
                             ? `Governed by ${selectedProv?.mayorPartyName || 'another party'}. Select one of your municipalities (${myMayorCities.map((m) => m.name).slice(0, 3).join(', ') || 'none'}).`
                             : `Bu şehir ${selectedProv?.mayorPartyName || 'diğer parti'} yönetimindedir. Muhalefette yalnızca kendi belediyelerinizde (${myMayorCities.map((m) => m.name).slice(0, 3).join(', ') || 'yok'}) inşaat yapabilirsiniz.`}
@@ -7075,8 +7229,8 @@ const GameHUDInner: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setConstSubTab('catalog')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          constSubTab === 'catalog' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 ${
+                          constSubTab === 'catalog' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
                         {lang === 'en' ? 'Catalog' : 'Katalog'}
@@ -7084,8 +7238,8 @@ const GameHUDInner: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setConstSubTab('queue')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          constSubTab === 'queue' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 ${
+                          constSubTab === 'queue' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
                         {lang === 'en' ? `Queue (${myQueue.length})` : `Kuyruk (${myQueue.length})`}
@@ -7093,8 +7247,8 @@ const GameHUDInner: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setConstSubTab('built')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          constSubTab === 'built' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 ${
+                          constSubTab === 'built' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
                         {lang === 'en' ? `Built (${builtEntries.length})` : `Mevcut (${builtEntries.length})`}
@@ -7480,13 +7634,13 @@ const GameHUDInner: React.FC<Props> = ({
 
                     {/* Active Project Spotlight */}
                     {activeProjectNode && activeDynCost && (
-                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/45 space-y-1.5">
+                      <div className="p-3 cmd-surface border-amber-500/35 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase tracking-wider font-bold text-amber-300">
+                            <div className="cmd-section-label text-amber-300">
                               {lang === 'en' ? 'Active Research Project' : 'Aktif Araştırma Projesi'}
                             </div>
-                            <div className="text-xs font-semibold text-slate-100 truncate">
+                            <div className="text-xs font-semibold text-slate-100 truncate mt-0.5">
                               {lang === 'en' ? activeProjectNode.nameEN : activeProjectNode.nameTR}
                             </div>
                           </div>
@@ -7494,11 +7648,11 @@ const GameHUDInner: React.FC<Props> = ({
                             {Math.round(activeTs?.progressAp ?? playerC.techProgress)} / {activeDynCost.apCost} AP
                           </span>
                         </div>
-                        <div className="h-1.5 w-full rounded bg-slate-900 overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
                           <div className="h-full bg-amber-400 transition-all" style={{ width: `${activePct}%` }} />
                         </div>
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-300 font-mono-num">
-                          <span>{TRL_LABELS[activeTs?.trl || 1]} (%{activePct})</span>
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono-num">
+                          <span>{TRL_LABELS[activeTs?.trl || 1]} · %{activePct}</span>
                           <span>
                             {activeAssignedCount} {lang === 'en' ? 'scientists' : 'uzman'}
                             {activeEtaMonths !== null
@@ -7511,7 +7665,7 @@ const GameHUDInner: React.FC<Props> = ({
 
                     {/* Opposition Mode: Personal & Party Strategy Focus Only */}
                     {playerC.isOppositionMode && (
-                      <div className="p-2.5 rounded-xl bg-sky-950/40 border border-sky-500/35 text-[10px] text-sky-200 flex items-start gap-2">
+                      <div className="p-2.5 cmd-surface border-sky-500/30 text-[10px] text-sky-200 flex items-start gap-2">
                         <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <span>
                           {lang === 'en'
@@ -7532,10 +7686,8 @@ const GameHUDInner: React.FC<Props> = ({
                             key={tab.id}
                             type="button"
                             onClick={() => setRdSubTab(tab.id)}
-                            className={`py-1.5 px-1 rounded-lg font-semibold whitespace-nowrap shrink-0 transition ${
-                              rdSubTab === tab.id
-                                ? 'bg-amber-500 text-slate-950'
-                                : 'text-slate-300 hover:bg-slate-800'
+                            className={`cmd-tab-btn py-1.5 px-1 shrink-0 ${
+                              rdSubTab === tab.id ? 'cmd-tab-active' : 'cmd-tab-idle'
                             }`}
                           >
                             {tab.label}
@@ -7996,13 +8148,13 @@ const GameHUDInner: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* Clean 3 Subtabs */}
-                    <div className="cmd-subtabs grid grid-cols-3 gap-1 text-[10px]">
+                    {/* Clean 4 Subtabs (İlişkiler separated into its own dedicated view) */}
+                    <div className="cmd-subtabs grid grid-cols-4 gap-1 text-[10px]">
                       <button
                         type="button"
                         onClick={() => setDynastySubTab('leader')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          dynastySubTab === 'leader' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 px-1 ${
+                          dynastySubTab === 'leader' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
                         {lang === 'en' ? 'Leader' : 'Lider'}
@@ -8010,20 +8162,29 @@ const GameHUDInner: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setDynastySubTab('family')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          dynastySubTab === 'family' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 px-1 ${
+                          dynastySubTab === 'family' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
-                        {lang === 'en' ? 'Family & Heirs' : 'Aile & Varis'}
+                        {lang === 'en' ? 'Family' : 'Aile & Varis'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setDynastySubTab('wealth')}
-                        className={`py-1.5 rounded-lg font-semibold transition ${
-                          dynastySubTab === 'wealth' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                        className={`cmd-tab-btn py-1.5 px-1 ${
+                          dynastySubTab === 'wealth' ? 'cmd-tab-active' : 'cmd-tab-idle'
                         }`}
                       >
-                        {lang === 'en' ? 'Wealth & Ties' : 'Servet & İlişki'}
+                        {lang === 'en' ? 'Wealth' : 'Servet'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDynastySubTab('relations')}
+                        className={`cmd-tab-btn py-1.5 px-1 ${
+                          dynastySubTab === 'relations' ? 'cmd-tab-active' : 'cmd-tab-idle'
+                        }`}
+                      >
+                        {lang === 'en' ? 'Relations' : 'İlişkiler'}
                       </button>
                     </div>
 
@@ -8312,10 +8473,10 @@ const GameHUDInner: React.FC<Props> = ({
                       </div>
                     )}
 
-                    {/* SUBTAB: WEALTH & RELATIONS */}
+                    {/* SUBTAB: WEALTH */}
                     {dynastySubTab === 'wealth' && (
                       <div className="space-y-2.5">
-                        <div className="p-3 rounded-xl bg-gradient-to-br from-slate-900 to-amber-950/20 border border-amber-500/25 space-y-2.5">
+                        <div className="p-3 cmd-surface border-amber-500/25 space-y-2.5">
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs text-amber-300">{lang === 'en' ? 'Personal Wealth & Transfers' : 'Kişisel Servet & Aktarım'}</span>
                             <span className="text-[10px] text-slate-400 font-mono-num">{lang === 'en' ? 'Safe: 20%/yr' : 'Sınır: %20/yıl'}</span>
@@ -8328,7 +8489,7 @@ const GameHUDInner: React.FC<Props> = ({
                             ] as const).map((item) => {
                               const pct = Math.min(100, Math.round((item.used / Math.max(1, item.cap)) * 100));
                               return (
-                                <div key={item.lbl} className="p-2 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                                <div key={item.lbl} className="p-2 cmd-inset space-y-1">
                                   <div className="text-[9px] text-slate-400 truncate">{item.lbl}</div>
                                   <div className={`${item.cls} font-bold`}>{item.val.toLocaleString('tr-TR')}</div>
                                   <div className="h-1 rounded-full bg-slate-900 overflow-hidden">
@@ -8349,21 +8510,21 @@ const GameHUDInner: React.FC<Props> = ({
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, false).msg)}
-                                  className="py-1.5 px-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold whitespace-nowrap"
+                                  className="py-1.5 px-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold whitespace-nowrap transition"
                                 >
                                   {item.label}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => divertPersonalResource(d, playerC.id, item.key, item.amt, true).msg)}
-                                  className="py-1.5 px-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/35 text-rose-200 font-semibold whitespace-nowrap"
+                                  className="py-1.5 px-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/35 text-rose-200 font-semibold whitespace-nowrap transition"
                                 >
                                   {lang === 'en' ? 'Exceed Cap!' : 'Sınırı Aş!'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => injectPersonalResourceToState(d, playerC.id, item.key, item.amt).msg)}
-                                  className="py-1.5 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold whitespace-nowrap"
+                                  className="py-1.5 px-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold whitespace-nowrap transition"
                                 >
                                   {lang === 'en' ? 'Donate Back' : 'Devlete Ver'}
                                 </button>
@@ -8371,9 +8532,17 @@ const GameHUDInner: React.FC<Props> = ({
                             ))}
                           </div>
                         </div>
+                      </div>
+                    )}
 
-                        <div className="p-3 rounded-xl bg-slate-900/90 border border-white/10 space-y-2">
-                          <span className="font-bold text-xs text-sky-300">{lang === 'en' ? 'Interpersonal Relations' : 'Kişilerarası İlişkiler'}</span>
+                    {/* SUBTAB: INTERPERSONAL RELATIONS (Dedicated Section) */}
+                    {dynastySubTab === 'relations' && (
+                      <div className="space-y-2.5">
+                        <div className="p-3 cmd-surface space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-sky-300">{lang === 'en' ? 'Interpersonal Relations' : 'Kişilerarası İlişkiler'}</span>
+                            <span className="font-mono-num text-[10px] text-slate-400">{personPool.length} {lang === 'en' ? 'people' : 'kişi'}</span>
+                          </div>
                           <select
                             value={relTargetCountry.id}
                             onChange={(e) => setPersonalRelCountryId(e.target.value)}
@@ -8385,11 +8554,11 @@ const GameHUDInner: React.FC<Props> = ({
                             ))}
                           </select>
 
-                          <div className="space-y-1.5 max-h-[290px] overflow-y-auto pr-0.5">
+                          <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-0.5">
                             {personPool.length === 0 ? (
                               <div className="text-[10px] text-slate-500">{lang === 'en' ? 'No registered characters found.' : 'Kayıtlı kişi bulunamadı.'}</div>
                             ) : (
-                              personPool.slice(0, 12).map(({ char: ch, roleLabel }) => {
+                              personPool.slice(0, 18).map(({ char: ch, roleLabel }) => {
                                 const score = leader ? computeCharacterRelation(state, leader, ch).total : 0;
                                 const isAffairPartner = Boolean(leader?.affairPartnerIds?.includes(ch.id));
                                 const isImmediateFamily = Boolean(
@@ -8499,7 +8668,7 @@ const GameHUDInner: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-gradient-to-br from-slate-900 to-sky-950/30 border border-sky-500/25 space-y-2">
+                    <div className="p-3 cmd-surface border-sky-500/25 space-y-2">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-semibold text-sky-200">
                           {lang === 'en' ? 'Central Municipal Budget Share' : 'Aylık Belediye Bütçe Payı'}
@@ -8690,9 +8859,9 @@ const GameHUDInner: React.FC<Props> = ({
           const relScore = relObj?.score ?? 0;
 
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-xl shadow-2xl text-xs overflow-hidden">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col cmd-drawer rounded-2xl text-xs overflow-hidden">
               <div className="h-1 w-full shrink-0" style={{ backgroundColor: selC.color || '#f59e0b' }} />
-              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/75">
+              <div className="shrink-0 px-3.5 py-2.5 cmd-header-bar flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Globe className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="font-display font-bold text-amber-300 truncate">
@@ -9257,14 +9426,14 @@ const GameHUDInner: React.FC<Props> = ({
             });
 
           return (
-            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col bg-slate-950/95 border border-slate-800 rounded-xl shadow-2xl text-xs overflow-hidden">
+            <aside className="pointer-events-auto w-80 max-w-[90vw] max-h-full self-start flex flex-col cmd-drawer rounded-2xl text-xs overflow-hidden">
               <div className="h-1 w-full shrink-0" style={{ backgroundColor: ownerC?.color || '#38bdf8' }} />
               {/* Panel Header */}
-              <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/75">
+              <div className="shrink-0 px-3.5 py-2.5 cmd-header-bar flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span className="font-display font-bold text-amber-300 truncate">
-                    {lang === 'en' ? 'Province & State Stats' : 'İl & Eyalet İstatistikleri'}
+                    {lang === 'en' ? 'Province Info' : 'İl Bilgileri'}
                   </span>
                 </div>
                 <button
@@ -9301,13 +9470,169 @@ const GameHUDInner: React.FC<Props> = ({
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {lang === 'en' ? 'Provinces' : 'Ülke İlleri'} ({countryProvTotals.count})
+                  {countryProvTotals.unitLabel} ({countryProvTotals.realCount})
                 </button>
               </div>
 
               {/* TAB 1: SELECTED PROVINCE DETAILED STATS */}
               {activeSubTab === 'detail' && selectedProv && (
                 <div className="flex-1 min-h-0 p-3.5 pb-5 space-y-3 overflow-y-auto">
+                  {ownerC && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProvStatsPanelOpen(false);
+                        onSelectProvince(null);
+                        onSelectCountry(ownerC.id);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg cmd-inset hover:bg-slate-800 text-[10px] font-semibold text-amber-300 transition"
+                    >
+                      ← {ownerC.nameTR} ({lang === 'en' ? 'Country Profile' : 'Ülke Bilgileri'})
+                    </button>
+                  )}
+                  {state.statelessOrg?.active && selectedProv.owner !== state.statelessOrg.orgId && (() => {
+                    const orgRef = state.statelessOrg!;
+                    const hasCenterHere = Boolean(orgRef.baseProvinceIds?.includes(selectedProv.id));
+                    return (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const draft: GameState = {
+                                ...state,
+                                statelessOrg: {
+                                  ...orgRef,
+                                  baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                  actionLog: [...orgRef.actionLog],
+                                },
+                              };
+                              const res = orgSetTargetProvince(draft, selectedProv.id);
+                              notify(lang === 'en' ? res.msgEN : res.msgTR);
+                              if (res.ok) onUpdateState(draft);
+                            }}
+                            className="flex-1 py-1.5 px-2 rounded-lg bg-purple-600/80 hover:bg-purple-500 text-white font-semibold text-[10px] transition"
+                          >
+                            {orgRef.targetProvinceId === selectedProv.id
+                              ? lang === 'en'
+                                ? '✓ Targeted'
+                                : '✓ Hedef Seçildi'
+                              : lang === 'en'
+                              ? 'Set Uprising Target'
+                              : 'Hedef Seç'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={orgRef.funding < 1500}
+                            onClick={() => {
+                              const draft: GameState = {
+                                ...state,
+                                countries: { ...state.countries },
+                                provinces: { ...state.provinces, [selectedProv.id]: { ...selectedProv } },
+                                armies: { ...state.armies },
+                                wars: { ...state.wars },
+                                news: [...state.news],
+                                statelessOrg: {
+                                  ...orgRef,
+                                  baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                  actionLog: [...orgRef.actionLog],
+                                },
+                              };
+                              if (draft.countries[orgRef.orgId]) {
+                                draft.countries[orgRef.orgId] = {
+                                  ...draft.countries[orgRef.orgId],
+                                  economy: { ...draft.countries[orgRef.orgId].economy },
+                                  relations: { ...draft.countries[orgRef.orgId].relations },
+                                };
+                              }
+                              const res = orgLaunchUprising(draft, selectedProv.id);
+                              notify(lang === 'en' ? res.msgEN : res.msgTR);
+                              if (res.ok) {
+                                onUpdateState(draft);
+                                setOrgPanelOpen(true);
+                              }
+                            }}
+                            className="flex-1 py-1.5 px-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold text-[10px] transition"
+                          >
+                            {lang === 'en' ? 'Popular Uprising' : 'Halk Ayaklanması'}
+                          </button>
+                        </div>
+                        {!hasCenterHere ? (
+                          <button
+                            type="button"
+                            disabled={orgRef.funding < ORG_CENTER_COST}
+                            onClick={() => {
+                              const draft: GameState = {
+                                ...state,
+                                countries: { ...state.countries },
+                                statelessOrg: {
+                                  ...orgRef,
+                                  baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                  actionLog: [...orgRef.actionLog],
+                                },
+                              };
+                              if (draft.countries[orgRef.orgId]) {
+                                draft.countries[orgRef.orgId] = {
+                                  ...draft.countries[orgRef.orgId],
+                                  economy: { ...draft.countries[orgRef.orgId].economy },
+                                };
+                              }
+                              const res = orgEstablishCenter(draft, selectedProv.id);
+                              notify(lang === 'en' ? res.msgEN : res.msgTR);
+                              if (res.ok) onUpdateState(draft);
+                            }}
+                            className="w-full py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-purple-950/70 border border-purple-500/40 disabled:opacity-40 text-purple-200 font-semibold text-[10px] transition"
+                          >
+                            {orgRef.groupKind === 'sect'
+                              ? lang === 'en'
+                                ? `Establish Sect Center ($${ORG_CENTER_COST})`
+                                : `Tarikat Merkezi Kur ($${ORG_CENTER_COST.toLocaleString('tr-TR')})`
+                              : lang === 'en'
+                              ? `Establish Org Center ($${ORG_CENTER_COST})`
+                              : `Örgüt Merkezi Kur ($${ORG_CENTER_COST.toLocaleString('tr-TR')})`}
+                          </button>
+                        ) : (
+                          <div className="p-1.5 rounded-lg bg-purple-950/40 border border-purple-500/35 space-y-1">
+                            <div className="text-[9px] text-purple-200 font-semibold">
+                              ✓ {lang === 'en' ? 'Center active — recruit light infantry:' : 'Merkez kurulu — hafif piyade bas:'}
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              {(['militia', 'infantry', 'mg_infantry'] as const).map((ut) => (
+                                <button
+                                  key={ut}
+                                  type="button"
+                                  onClick={() => {
+                                    const draft: GameState = {
+                                      ...state,
+                                      countries: { ...state.countries },
+                                      armies: { ...state.armies },
+                                      statelessOrg: {
+                                        ...orgRef,
+                                        baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                        actionLog: [...orgRef.actionLog],
+                                      },
+                                    };
+                                    if (draft.countries[orgRef.orgId]) {
+                                      draft.countries[orgRef.orgId] = {
+                                        ...draft.countries[orgRef.orgId],
+                                        economy: { ...draft.countries[orgRef.orgId].economy },
+                                      };
+                                    }
+                                    const res = orgRecruitUnitAtCenter(draft, selectedProv.id, ut);
+                                    notify(lang === 'en' ? res.msgEN : res.msgTR);
+                                    if (res.ok) onUpdateState(draft);
+                                  }}
+                                  className="py-1 rounded bg-slate-900 hover:bg-rose-950/80 border border-slate-700 text-[9px] font-semibold text-slate-200 transition"
+                                >
+                                  {ut === 'militia' ? (lang === 'en' ? 'Militia' : 'Milis') : ut === 'infantry' ? (lang === 'en' ? 'Infantry' : 'Piyade') : lang === 'en' ? 'MG' : 'Makineli'}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {/* Title & Territorial Status */}
                   <div className="flex justify-between items-start gap-2">
                     <div>
@@ -9316,20 +9641,18 @@ const GameHUDInner: React.FC<Props> = ({
                         {selectedProv.name}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <button
-                          onClick={() => {
-                            if (ownerC) {
-                              setProvStatsPanelOpen(false);
-                              onSelectProvince(null);
-                              onSelectCountry(ownerC.id);
-                            }
-                          }}
-                          className="text-amber-300 hover:underline text-left"
-                        >
-                          {ownerC?.nameTR || selectedProv.owner}
-                        </button>
+                        <span className="text-slate-300">{ownerC?.nameTR || selectedProv.owner}</span>
                         <span className="text-slate-600">·</span>
                         <span className="font-mono-num text-slate-500">{selectedProv.code}</span>
+                        {statsCountryAdmin?.isGrouped && (() => {
+                          const reg = statsCountryAdmin.regions.find((r) => r.provIds.includes(selectedProv.id));
+                          return reg ? (
+                            <>
+                              <span className="text-slate-600">·</span>
+                              <span className="text-sky-300">{lang === 'en' ? reg.nameEN : reg.nameTR}</span>
+                            </>
+                          ) : null;
+                        })()}
                       </div>
                       {occupierC && (
                         <div className="mt-1 inline-block px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-600/70 text-[10px] text-amber-200 font-semibold">
@@ -9973,7 +10296,7 @@ const GameHUDInner: React.FC<Props> = ({
                 <div className="flex-1 min-h-0 p-3 pb-5 space-y-2.5 overflow-y-auto">
                   <div className="text-[11px] font-semibold text-slate-200 flex items-center justify-between">
                     <span>{statsCountry?.nameTR || (lang === 'en' ? 'Country' : 'Ülke')} — {lang === 'en' ? 'Province Report' : 'İl & Eyalet Raporu'}</span>
-                    <span className="font-mono-num text-amber-400">{countryProvTotals.count} {lang === 'en' ? 'Prov.' : 'İl'}</span>
+                    <span className="font-mono-num text-amber-400">{countryProvTotals.realCount} {countryProvTotals.unitLabel}</span>
                   </div>
 
                   {!listCountryIsOwn && statsCountry && (
@@ -10106,6 +10429,16 @@ const GameHUDInner: React.FC<Props> = ({
           onOpenWarScreen={onOpenWarScreen}
           onUpdateState={onUpdateState}
           onNotify={notify}
+        />
+      )}
+
+      {/* Found Sovereign Nation Modal (Stateless Sect / Org Mode) */}
+      {foundNationOpen && state.statelessOrg?.active && (
+        <FoundNationModal
+          state={state}
+          lang={lang}
+          onUpdateState={onUpdateState}
+          onClose={() => setFoundNationOpen(false)}
         />
       )}
 

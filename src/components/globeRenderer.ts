@@ -1,4 +1,4 @@
-import { ActiveBattle, ArmyUnit, GameSettings, GameState, Language, UnitType } from '../types/game';
+import { ActiveBattle, ArmyUnit, GameSettings, GameState, Language, Province, UnitType } from '../types/game';
 import { WorldMapRaw } from '../engine/state';
 import { ANTARCTIC_BASES, ANTARCTICA_LON_LAT_RING } from '../data/antarctica';
 import { getCanalAvailable, WORLD_CANALS, WORLD_LAKES, WORLD_RIVERS } from '../data/worldWaterAndDams';
@@ -16,12 +16,45 @@ export const GLOBE_ZOOM_MIN = 0.78;
 export const GLOBE_ZOOM_MAX = 14.0;
 
 /**
- * Least-squares equirectangular calibration fitted to public/data/world_map.json
- * (2200×1100, verified across GBR, TUR, NOR, ZAF, BRA, JPN, USA, AUS < 1.7° error).
+ * Exact D3 geoNaturalEarth1 projection calibration fitted to public/data/world_map.json
+ * (2200×1100, verified across FJI ±180°, RUS Chukotka ±180° seams, TUR, EGY, JPN, IND, NOR, ARG, MEX < 0.4° error).
  */
+const NE1_X0 = 1099.8;
+const NE1_Y0 = 620.5;
+const NE1_SX = 396.0;
+const NE1_SY = 395.5;
+
+function ne1L(latRad: number): number {
+  const p2 = latRad * latRad;
+  const p4 = p2 * p2;
+  return 0.8707 - 0.131979 * p2 - 0.013791 * p4 + p4 * p4 * p2 * (0.003971 - 0.001529 * p2);
+}
+
+function ne1Y(latRad: number): number {
+  const p2 = latRad * latRad;
+  const p4 = p2 * p2;
+  return latRad * (1.007226 + p2 * (0.015085 + p4 * (-0.044475 + 0.028874 * p2 - 0.005916 * p4)));
+}
+
+function invNe1Y(yn: number): number {
+  let phi = Math.max(-1.57, Math.min(1.57, yn));
+  for (let i = 0; i < 12; i++) {
+    const p2 = phi * phi;
+    const p4 = p2 * p2;
+    const f = phi * (1.007226 + p2 * (0.015085 + p4 * (-0.044475 + 0.028874 * p2 - 0.005916 * p4))) - yn;
+    const df = 1.007226 + p2 * (0.045255 + p4 * (-0.311325 + 0.259866 * p2 - 0.065076 * p4));
+    const step = f / (df || 1);
+    phi -= step;
+    if (Math.abs(step) < 1e-10) break;
+  }
+  return Math.max(-Math.PI * 0.5, Math.min(Math.PI * 0.5, phi));
+}
+
 export function worldToLonLat(x: number, y: number): { lonDeg: number; latDeg: number } {
-  const lonDeg = 0.176549 * x - 193.642;
-  const latDeg = -0.143178 * y + 88.9021;
+  const latRad = invNe1Y((NE1_Y0 - y) / NE1_SY);
+  const denom = NE1_SX * ne1L(latRad);
+  const lonDeg = ((x - NE1_X0) / (denom || 1)) * RAD2DEG;
+  const latDeg = latRad * RAD2DEG;
   return {
     lonDeg: Math.max(-180, Math.min(180, lonDeg)),
     latDeg: Math.max(-89.5, Math.min(89.5, latDeg)),
@@ -30,21 +63,46 @@ export function worldToLonLat(x: number, y: number): { lonDeg: number; latDeg: n
 
 export function lonLatToWorld(lonDeg: number, latDeg: number): { x: number; y: number } {
   const wrappedLon = ((((lonDeg + 180) % 360) + 360) % 360) - 180;
-  const x = (wrappedLon + 193.642) / 0.176549;
-  const y = (88.9021 - Math.max(-85, Math.min(85, latDeg))) / 0.143178;
+  const latRad = Math.max(-85, Math.min(85, latDeg)) * DEG2RAD;
+  const x = NE1_X0 + NE1_SX * (wrappedLon * DEG2RAD) * ne1L(latRad);
+  const y = NE1_Y0 - NE1_SY * ne1Y(latRad);
   return { x, y };
 }
 
+/** Precomputed unit-sphere Cartesian coordinates eliminate per-vertex sin/cos calls in the render loop. */
 export interface SpherePoint {
   lonRad: number;
   latRad: number;
-  cosLat: number;
-  sinLat: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SphereRing {
+  pts: SpherePoint[];
+  cx: number;
+  cy: number;
+  cz: number;
+  minDot: number;
+  areaScore: number;
+}
+
+export interface GlobeBorderArc {
+  pts: SpherePoint[];
+  p1: number;
+  p2: number; // -1 for true coastline
+  c1: string;
+  c2: string;
+  sameGroup: boolean;
+  cx: number;
+  cy: number;
+  cz: number;
+  minDot: number;
 }
 
 export interface GlobeCountryCacheEntry {
   iso3: string;
-  rings: SpherePoint[][];
+  rings: SphereRing[];
   centerLonRad: number;
   centerLatRad: number;
   centerX: number;
@@ -61,6 +119,7 @@ export interface GlobeProvinceCacheEntry {
   name: string;
   isCapital: boolean;
   ring: SpherePoint[];
+  ringMinDot: number;
   centerLonRad: number;
   centerLatRad: number;
   centerX: number;
@@ -69,6 +128,20 @@ export interface GlobeProvinceCacheEntry {
   areaScore: number;
   rawRing: number[][];
   bbox: [number, number, number, number];
+}
+
+export interface GlobeGroupedRegion {
+  key: string;
+  core: string;
+  nameTR: string;
+  nameEN: string;
+  isCapital: boolean;
+  provIds: number[];
+  centerLonRad: number;
+  centerLatRad: number;
+  centerX: number;
+  centerY: number;
+  centerZ: number;
 }
 
 export interface GlobeWaterPoly {
@@ -105,18 +178,30 @@ export interface GlobeBattleHitBox {
   provId: number;
 }
 
-export interface GlobeGroupedRegion {
-  key: string;
-  core: string;
+export interface GlobeBaseMarker {
+  id: string;
+  countryIso3: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface GlobeStraitMarker {
+  id: (typeof STRATEGIC_STRAITS)[number]['id'];
   nameTR: string;
-  nameEN: string;
-  isCapital: boolean;
-  provIds: number[];
-  centerLonRad: number;
-  centerLatRad: number;
-  centerX: number;
-  centerY: number;
-  centerZ: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface GlobeOceanWave {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
+  amp: number;
+  size: number;
+  isGlint: boolean;
 }
 
 export interface GlobeCache {
@@ -126,14 +211,44 @@ export interface GlobeCache {
   groupedCores: Set<string>;
   groupedRegions: GlobeGroupedRegion[];
   groupedRegionByProvId: Map<number, GlobeGroupedRegion>;
-  regionBorderSegments: Array<[SpherePoint, SpherePoint, number, number, number]>;
+  borderArcs: GlobeBorderArc[];
+  antarcticaRing: SpherePoint[];
+  antarcticaBases: GlobeBaseMarker[];
+  straitMarkers: GlobeStraitMarker[];
   lakes: GlobeWaterPoly[];
   rivers: GlobeWaterLine[];
   canals: GlobeWaterLine[];
   stars: Array<{ x: number; y: number; r: number; a: number; tint: string }>;
+  oceanWaves: GlobeOceanWave[];
 }
 
-function makeStars(count = 170): GlobeCache['stars'] {
+function makeOceanWaves(count = 280): GlobeOceanWave[] {
+  const waves: GlobeOceanWave[] = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  let s = 482711;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const y = (1 - 2 * t) * 0.96;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * i;
+    waves.push({
+      x: r * Math.sin(theta),
+      y,
+      z: r * Math.cos(theta),
+      phase: rnd() * Math.PI * 2,
+      amp: 0.55 + rnd() * 0.6,
+      size: 0.8 + rnd() * 0.95,
+      isGlint: rnd() > 0.72,
+    });
+  }
+  return waves;
+}
+
+function makeStars(count = 200): GlobeCache['stars'] {
   const stars: GlobeCache['stars'] = [];
   let s = 133791;
   const rnd = () => {
@@ -145,36 +260,86 @@ function makeStars(count = 170): GlobeCache['stars'] {
     stars.push({
       x: rnd(),
       y: rnd(),
-      r: 0.45 + rnd() * 1.15,
-      a: 0.25 + rnd() * 0.65,
-      tint: tintRoll > 0.85 ? '#bae6fd' : tintRoll > 0.72 ? '#fef3c7' : '#e2e8f0',
+      r: 0.4 + rnd() * 1.15,
+      a: 0.22 + rnd() * 0.68,
+      tint: tintRoll > 0.86 ? '#bae6fd' : tintRoll > 0.72 ? '#fef3c7' : '#e2e8f0',
     });
   }
   return stars;
 }
 
-function toUnitVector(lonRad: number, latRad: number): [number, number, number] {
+function lonLatToUnit(lonRad: number, latRad: number): [number, number, number] {
   const cosLat = Math.cos(latRad);
   return [cosLat * Math.sin(lonRad), Math.sin(latRad), cosLat * Math.cos(lonRad)];
 }
 
-function worldPtToSphere(wx: number, wy: number): SpherePoint {
-  const { lonDeg, latDeg } = worldToLonLat(wx, wy);
+function makeSpherePoint(lonDeg: number, latDeg: number): SpherePoint {
   const lonRad = lonDeg * DEG2RAD;
   const latRad = latDeg * DEG2RAD;
-  return { lonRad, latRad, cosLat: Math.cos(latRad), sinLat: Math.sin(latRad) };
+  const cosLat = Math.cos(latRad);
+  return {
+    lonRad,
+    latRad,
+    x: cosLat * Math.sin(lonRad),
+    y: Math.sin(latRad),
+    z: cosLat * Math.cos(lonRad),
+  };
+}
+
+function worldPtToSphere(wx: number, wy: number): SpherePoint {
+  const { lonDeg, latDeg } = worldToLonLat(wx, wy);
+  return makeSpherePoint(lonDeg, latDeg);
+}
+
+function computeSphericalCap(pts: SpherePoint[]): { cx: number; cy: number; cz: number; minDot: number } {
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    sx += pts[i].x;
+    sy += pts[i].y;
+    sz += pts[i].z;
+  }
+  const len = Math.hypot(sx, sy, sz);
+  if (len < 1e-6) {
+    return { cx: pts[0]?.x || 0, cy: pts[0]?.y || 0, cz: pts[0]?.z || 1, minDot: -1 };
+  }
+  const cx = sx / len;
+  const cy = sy / len;
+  const cz = sz / len;
+  let minDot = 1;
+  for (let i = 0; i < n; i++) {
+    const d = pts[i].x * cx + pts[i].y * cy + pts[i].z * cz;
+    if (d < minDot) minDot = d;
+  }
+  return { cx, cy, cz, minDot };
+}
+
+function pointInRingXYFast(wx: number, wy: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    if (yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-12) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
 }
 
 export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
   const entries: GlobeCountryCacheEntry[] = [];
   const cp = mapData.countryPolygons || {};
-  const minStepSq = 0.04 * 0.04; // Match province precision so borders align cleanly at high zoom
 
+  // Use exact unsimplified vertices so country polygons & province borders share identical geometry
   for (const iso3 of Object.keys(cp)) {
     const rawRings = cp[iso3];
     if (!Array.isArray(rawRings) || rawRings.length === 0) continue;
 
-    const simplifiedRings: SpherePoint[][] = [];
+    const sphereRings: SphereRing[] = [];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -188,59 +353,49 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
     for (const ring of rawRings) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
       const pts: SpherePoint[] = [];
-      const fallbackPts: SpherePoint[] = [];
-      let prevLon = 999;
-      let prevLat = 999;
       let rMinX = Infinity;
       let rMinY = Infinity;
       let rMaxX = -Infinity;
       let rMaxY = -Infinity;
+      let prevX = NaN;
+      let prevY = NaN;
 
       for (let i = 0; i < ring.length; i++) {
         const pt = ring[i];
         if (!Array.isArray(pt) || pt.length < 2) continue;
         const wx = pt[0];
         const wy = pt[1];
+        if (i > 0 && Math.abs(wx - prevX) < 1e-5 && Math.abs(wy - prevY) < 1e-5) continue;
+        prevX = wx;
+        prevY = wy;
         if (wx < rMinX) rMinX = wx;
         if (wx > rMaxX) rMaxX = wx;
         if (wy < rMinY) rMinY = wy;
         if (wy > rMaxY) rMaxY = wy;
 
         const { lonDeg, latDeg } = worldToLonLat(wx, wy);
-        const lonRad = lonDeg * DEG2RAD;
-        const latRad = latDeg * DEG2RAD;
-        const sp: SpherePoint = { lonRad, latRad, cosLat: Math.cos(latRad), sinLat: Math.sin(latRad) };
-        if (fallbackPts.length < 24) fallbackPts.push(sp);
-        if (i > 0 && i < ring.length - 1) {
-          const dl = lonDeg - prevLon;
-          const da = latDeg - prevLat;
-          if (dl * dl + da * da < minStepSq) continue;
-        }
-        prevLon = lonDeg;
-        prevLat = latDeg;
-        pts.push(sp);
+        pts.push(makeSpherePoint(lonDeg, latDeg));
       }
 
+      if (pts.length < 3) continue;
       if (rMinX < minX) minX = rMinX;
       if (rMinY < minY) minY = rMinY;
       if (rMaxX > maxX) maxX = rMaxX;
       if (rMaxY > maxY) maxY = rMaxY;
-      areaAccum += Math.max(0, (rMaxX - rMinX) * (rMaxY - rMinY));
+      const rArea = Math.max(0, (rMaxX - rMinX) * (rMaxY - rMinY));
+      areaAccum += rArea;
 
-      const finalPts = pts.length >= 3 ? pts : fallbackPts;
-      if (finalPts.length >= 3) {
-        simplifiedRings.push(finalPts);
-        for (const sp of finalPts) {
-          const [vx, vy, vz] = toUnitVector(sp.lonRad, sp.latRad);
-          sumVx += vx;
-          sumVy += vy;
-          sumVz += vz;
-          sumCount++;
-        }
+      const cap = computeSphericalCap(pts);
+      sphereRings.push({ pts, cx: cap.cx, cy: cap.cy, cz: cap.cz, minDot: cap.minDot, areaScore: rArea });
+      for (let k = 0; k < pts.length; k++) {
+        sumVx += pts[k].x;
+        sumVy += pts[k].y;
+        sumVz += pts[k].z;
+        sumCount++;
       }
     }
 
-    if (simplifiedRings.length === 0 || sumCount === 0) continue;
+    if (sphereRings.length === 0 || sumCount === 0) continue;
 
     const avgLen = Math.hypot(sumVx, sumVy, sumVz) || 1;
     const cx = sumVx / avgLen;
@@ -248,7 +403,7 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
     const cz = sumVz / avgLen;
     entries.push({
       iso3,
-      rings: simplifiedRings,
+      rings: sphereRings,
       centerLonRad: Math.atan2(cx, cz),
       centerLatRad: Math.asin(Math.max(-1, Math.min(1, cy))),
       centerX: cx,
@@ -265,79 +420,104 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
   const provinces: GlobeProvinceCacheEntry[] = [];
   const provinceById = new Map<number, GlobeProvinceCacheEntry>();
   const rawProvs = mapData.provinces || [];
-  const provStepSq = 0.025 * 0.025; // Preserve small provinces (Slovenia, Malta, micro-states)
+
+  // Build spatial grid (20px cells) for fast T-junction neighbor detection on unshared edges
+  const CELL = 20;
+  const provGrid = new Map<number, GlobeProvinceCacheEntry[]>();
+  const cellKey = (gx: number, gy: number) => (gx + 200) * 1000 + (gy + 200);
 
   for (let i = 0; i < rawProvs.length; i++) {
     const p = rawProvs[i];
     if (!p || !Array.isArray(p.poly) || p.poly.length < 3) continue;
 
     const ring: SpherePoint[] = [];
-    const fallbackRing: SpherePoint[] = [];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    let prevLon = 999;
-    let prevLat = 999;
+    let prevX = NaN;
+    let prevY = NaN;
 
     for (let k = 0; k < p.poly.length; k++) {
       const pt = p.poly[k];
       if (!Array.isArray(pt) || pt.length < 2) continue;
       const wx = pt[0];
       const wy = pt[1];
+      if (k > 0 && Math.abs(wx - prevX) < 1e-5 && Math.abs(wy - prevY) < 1e-5) continue;
+      prevX = wx;
+      prevY = wy;
       if (wx < minX) minX = wx;
       if (wx > maxX) maxX = wx;
       if (wy < minY) minY = wy;
       if (wy > maxY) maxY = wy;
 
       const { lonDeg, latDeg } = worldToLonLat(wx, wy);
-      const lonRad = lonDeg * DEG2RAD;
-      const latRad = latDeg * DEG2RAD;
-      const sp: SpherePoint = { lonRad, latRad, cosLat: Math.cos(latRad), sinLat: Math.sin(latRad) };
-      if (fallbackRing.length < 18) fallbackRing.push(sp);
-      if (k > 0 && k < p.poly.length - 1) {
-        const dl = lonDeg - prevLon;
-        const da = latDeg - prevLat;
-        if (dl * dl + da * da < provStepSq) continue;
-      }
-      prevLon = lonDeg;
-      prevLat = latDeg;
-      ring.push(sp);
+      ring.push(makeSpherePoint(lonDeg, latDeg));
     }
 
-    const finalRing = ring.length >= 3 ? ring : fallbackRing;
-    if (finalRing.length < 3) continue;
-
+    if (ring.length < 3) continue;
     const centerLL = worldToLonLat(p.cx, p.cy);
-    const centerLonRad = centerLL.lonDeg * DEG2RAD;
-    const centerLatRad = centerLL.latDeg * DEG2RAD;
-    const [cx, cy, cz] = toUnitVector(centerLonRad, centerLatRad);
+    const centerSP = makeSpherePoint(centerLL.lonDeg, centerLL.latDeg);
+    let minDot = 1;
+    for (let k = 0; k < ring.length; k++) {
+      const d = ring[k].x * centerSP.x + ring[k].y * centerSP.y + ring[k].z * centerSP.z;
+      if (d < minDot) minDot = d;
+    }
 
     const entry: GlobeProvinceCacheEntry = {
       id: p.id,
       core: p.core,
       name: p.name,
       isCapital: Boolean(p.isCapital),
-      ring: finalRing,
-      centerLonRad,
-      centerLatRad,
-      centerX: cx,
-      centerY: cy,
-      centerZ: cz,
+      ring,
+      ringMinDot: minDot,
+      centerLonRad: centerSP.lonRad,
+      centerLatRad: centerSP.latRad,
+      centerX: centerSP.x,
+      centerY: centerSP.y,
+      centerZ: centerSP.z,
       areaScore: Math.max(0, (maxX - minX) * (maxY - minY)),
       rawRing: p.poly,
       bbox: [minX, minY, maxX, maxY],
     };
     provinces.push(entry);
     provinceById.set(p.id, entry);
+
+    const gx1 = Math.floor(minX / CELL);
+    const gx2 = Math.floor(maxX / CELL);
+    const gy1 = Math.floor(minY / CELL);
+    const gy2 = Math.floor(maxY / CELL);
+    for (let gx = gx1; gx <= gx2; gx++) {
+      for (let gy = gy1; gy <= gy2; gy++) {
+        const ck = cellKey(gx, gy);
+        let bucket = provGrid.get(ck);
+        if (!bucket) {
+          bucket = [];
+          provGrid.set(ck, bucket);
+        }
+        bucket.push(entry);
+      }
+    }
   }
 
-  // Pre-project global lakes, rivers, and canals onto the sphere
+  // Sort provinces largest-first so hit-testing iterates backwards (smallest enclave wins)
+  provinces.sort((a, b) => b.areaScore - a.areaScore);
+
+  // Pre-project Antarctica, bases, straits, lakes, rivers, and canals
+  const antarcticaRing: SpherePoint[] = ANTARCTICA_LON_LAT_RING.map(([lon, lat]) => makeSpherePoint(lon, lat));
+  const antarcticaBases: GlobeBaseMarker[] = ANTARCTIC_BASES.map((base) => {
+    const sp = makeSpherePoint(base.lonDeg, base.latDeg);
+    return { id: base.id, countryIso3: base.countryIso3, x: sp.x, y: sp.y, z: sp.z };
+  });
+  const straitMarkers: GlobeStraitMarker[] = STRATEGIC_STRAITS.map((s) => {
+    const sp = makeSpherePoint(s.lon, s.lat);
+    return { id: s.id, nameTR: s.nameTR, x: sp.x, y: sp.y, z: sp.z };
+  });
+
   const lakes: GlobeWaterPoly[] = WORLD_LAKES.map((lk) => {
     const pts = lk.poly.map(([wx, wy]) => worldPtToSphere(wx, wy));
     const c = worldPtToSphere(lk.cx, lk.cy);
-    const [centerX, centerY, centerZ] = toUnitVector(c.lonRad, c.latRad);
-    return { pts, centerX, centerY, centerZ, isMajor: lk.isMajor };
+    return { pts, centerX: c.x, centerY: c.y, centerZ: c.z, isMajor: lk.isMajor };
   });
 
   const rivers: GlobeWaterLine[] = WORLD_RIVERS.map((rv) => ({
@@ -355,11 +535,10 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
     canalIndex: idx,
   }));
 
-  // Pre-compute clean real-world grouped regions for over-split countries (MKD 8, SVN 12, MLT 5, AZE 14, etc.)
+  // Pre-compute real-world grouped regions for over-split countries (MKD 8, SVN 12, MLT 5, AZE 14, etc.)
   const groupedCores = new Set<string>();
   const groupedRegions: GlobeGroupedRegion[] = [];
   const groupedRegionByProvId = new Map<number, GlobeGroupedRegion>();
-  const regionBorderSegments: Array<[SpherePoint, SpherePoint, number, number, number]> = [];
   const rawByCore: Record<string, typeof rawProvs> = {};
   for (let i = 0; i < rawProvs.length; i++) {
     const p = rawProvs[i];
@@ -367,17 +546,13 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
       (rawByCore[p.core] ||= []).push(p);
     }
   }
-  const quantPt = (x: number, y: number) => `${Math.round(x * 10)}_${Math.round(y * 10)}`;
   for (const [iso, coreProvs] of Object.entries(rawByCore)) {
     const summary = partitionProvsIntoRealRegions(iso, coreProvs);
     if (!summary.isGrouped) continue;
     groupedCores.add(iso);
-    const provToKey = new Map<number, string>();
     for (const r of summary.regions) {
       const cLL = worldToLonLat(r.cx, r.cy);
-      const cLonRad = cLL.lonDeg * DEG2RAD;
-      const cLatRad = cLL.latDeg * DEG2RAD;
-      const [ux, uy, uz] = toUnitVector(cLonRad, cLatRad);
+      const cSP = makeSpherePoint(cLL.lonDeg, cLL.latDeg);
       const gg: GlobeGroupedRegion = {
         key: r.key,
         core: iso,
@@ -385,41 +560,264 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
         nameEN: r.nameEN,
         isCapital: r.isCapital,
         provIds: r.provIds,
-        centerLonRad: cLonRad,
-        centerLatRad: cLatRad,
-        centerX: ux,
-        centerY: uy,
-        centerZ: uz,
+        centerLonRad: cSP.lonRad,
+        centerLatRad: cSP.latRad,
+        centerX: cSP.x,
+        centerY: cSP.y,
+        centerZ: cSP.z,
       };
       groupedRegions.push(gg);
       for (const pid of r.provIds) {
         groupedRegionByProvId.set(pid, gg);
-        provToKey.set(pid, r.key);
       }
     }
-    // Extract ONLY inter-region shared edges so tiny municipality webs vanish
-    const edgeOwner = new Map<string, { regKey: string; ax: number; ay: number; bx: number; by: number }>();
-    const emitted = new Set<string>();
-    for (const p of coreProvs) {
-      const rKey = provToKey.get(p.id);
-      if (!rKey || !Array.isArray(p.poly) || p.poly.length < 3) continue;
-      for (let k = 0; k < p.poly.length; k++) {
-        const a = p.poly[k];
-        const b = p.poly[(k + 1) % p.poly.length];
-        const ka = quantPt(a[0], a[1]);
-        const kb = quantPt(b[0], b[1]);
-        if (ka === kb) continue;
-        const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-        const prev = edgeOwner.get(ek);
-        if (!prev) {
-          edgeOwner.set(ek, { regKey: rKey, ax: a[0], ay: a[1], bx: b[0], by: b[1] });
-        } else if (prev.regKey !== rKey && !emitted.has(ek)) {
-          emitted.add(ek);
-          const sa = worldPtToSphere(a[0], a[1]);
-          const sb = worldPtToSphere(b[0], b[1]);
-          const [mx, my, mz] = toUnitVector((sa.lonRad + sb.lonRad) * 0.5, (sa.latRad + sb.latRad) * 0.5);
-          regionBorderSegments.push([sa, sb, mx, my, mz]);
+  }
+
+  // Build exact topological border arcs across ALL 3,556 provinces:
+  // 1) Exact 0.01px edge deduplication pairs shared borders
+  // 2) Outward normal probe resolves T-junction borders (e.g. landlocked MKD's 70 edges)
+  // 3) Contiguous edges sharing the same (p1, p2) pair are chained into smooth polylines
+  type RawEdge = {
+    ax: number;
+    ay: number;
+    bx: number;
+    by: number;
+    ka: string;
+    kb: string;
+    p1: number;
+    p2: number;
+    c1: string;
+    c2: string;
+  };
+  const q100 = (x: number, y: number) => `${Math.round(x * 100)}_${Math.round(y * 100)}`;
+  const edgeMap = new Map<string, RawEdge>();
+  const spherePtMemo = new Map<string, SpherePoint>();
+  const getSP = (k: string, wx: number, wy: number): SpherePoint => {
+    let sp = spherePtMemo.get(k);
+    if (!sp) {
+      sp = worldPtToSphere(wx, wy);
+      spherePtMemo.set(k, sp);
+    }
+    return sp;
+  };
+
+  for (let i = 0; i < provinces.length; i++) {
+    const p = provinces[i];
+    const poly = p.rawRing;
+    const n = poly.length;
+    for (let k = 0; k < n; k++) {
+      const a = poly[k];
+      const b = poly[(k + 1) % n];
+      const ka = q100(a[0], a[1]);
+      const kb = q100(b[0], b[1]);
+      if (ka === kb) continue;
+      const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+      const ex = edgeMap.get(ek);
+      if (!ex) {
+        edgeMap.set(ek, {
+          ax: a[0],
+          ay: a[1],
+          bx: b[0],
+          by: b[1],
+          ka,
+          kb,
+          p1: p.id,
+          p2: -1,
+          c1: p.core,
+          c2: '',
+        });
+      } else if (ex.p1 !== p.id && ex.p2 === -1) {
+        ex.p2 = p.id;
+        ex.c2 = p.core;
+      }
+    }
+  }
+
+  // Resolve T-junction / slightly un-snapped shared borders via outward normal probe
+  for (const e of edgeMap.values()) {
+    if (e.p2 !== -1) continue;
+    const p1 = provinceById.get(e.p1);
+    if (!p1) continue;
+    const dx = e.bx - e.ax;
+    const dy = e.by - e.ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.03) continue;
+    const mx = (e.ax + e.bx) * 0.5;
+    const my = (e.ay + e.by) * 0.5;
+    let nx = -dy / len;
+    let ny = dx / len;
+    const probe = Math.min(0.45, Math.max(0.08, len * 0.28));
+    let qx = mx + nx * probe;
+    let qy = my + ny * probe;
+    if (pointInRingXYFast(qx, qy, p1.rawRing)) {
+      nx = -nx;
+      ny = -ny;
+      qx = mx + nx * probe;
+      qy = my + ny * probe;
+      if (pointInRingXYFast(qx, qy, p1.rawRing)) continue;
+    }
+    const bucket = provGrid.get(cellKey(Math.floor(qx / CELL), Math.floor(qy / CELL)));
+    if (!bucket) continue;
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const cand = bucket[bi];
+      if (cand.id === e.p1) continue;
+      const [bx1, by1, bx2, by2] = cand.bbox;
+      if (qx < bx1 || qx > bx2 || qy < by1 || qy > by2) continue;
+      if (pointInRingXYFast(qx, qy, cand.rawRing)) {
+        e.p2 = cand.id;
+        e.c2 = cand.core;
+        break;
+      }
+    }
+  }
+
+  // Group edges by canonical unordered (p1, p2) pair and chain into polylines
+  const pairGroups = new Map<string, RawEdge[]>();
+  for (const e of edgeMap.values()) {
+    let a = e.p1;
+    let b = e.p2;
+    let c1 = e.c1;
+    let c2 = e.c2;
+    if (b !== -1 && b < a) {
+      a = e.p2;
+      b = e.p1;
+      c1 = e.c2;
+      c2 = e.c1;
+    }
+    e.p1 = a;
+    e.p2 = b;
+    e.c1 = c1;
+    e.c2 = c2;
+    const pk = `${a}:${b}`;
+    let list = pairGroups.get(pk);
+    if (!list) {
+      list = [];
+      pairGroups.set(pk, list);
+    }
+    list.push(e);
+  }
+
+  const borderArcs: GlobeBorderArc[] = [];
+  for (const list of pairGroups.values()) {
+    const first = list[0];
+    const g1 = groupedRegionByProvId.get(first.p1);
+    const g2 = first.p2 !== -1 ? groupedRegionByProvId.get(first.p2) : undefined;
+    const sameGroup = Boolean(g1 && g2 && g1.key === g2.key);
+
+    if (list.length === 1) {
+      const spA = getSP(first.ka, first.ax, first.ay);
+      const spB = getSP(first.kb, first.bx, first.by);
+      const cap = computeSphericalCap([spA, spB]);
+      borderArcs.push({
+        pts: [spA, spB],
+        p1: first.p1,
+        p2: first.p2,
+        c1: first.c1,
+        c2: first.c2,
+        sameGroup,
+        cx: cap.cx,
+        cy: cap.cy,
+        cz: cap.cz,
+        minDot: cap.minDot,
+      });
+      continue;
+    }
+
+    // Build adjacency by vertex key for polyline chaining
+    const adj = new Map<string, number[]>();
+    const spByKey = new Map<string, SpherePoint>();
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!spByKey.has(e.ka)) spByKey.set(e.ka, getSP(e.ka, e.ax, e.ay));
+      if (!spByKey.has(e.kb)) spByKey.set(e.kb, getSP(e.kb, e.bx, e.by));
+      let la = adj.get(e.ka);
+      if (!la) {
+        la = [];
+        adj.set(e.ka, la);
+      }
+      la.push(i);
+      let lb = adj.get(e.kb);
+      if (!lb) {
+        lb = [];
+        adj.set(e.kb, lb);
+      }
+      lb.push(i);
+    }
+
+    const used = new Uint8Array(list.length);
+    for (let startIdx = 0; startIdx < list.length; startIdx++) {
+      if (used[startIdx]) continue;
+      // Prefer starting from a degree-1 endpoint so open chains trace end-to-end
+      let seedIdx = startIdx;
+      const e0 = list[startIdx];
+      let startKey = e0.ka;
+      if ((adj.get(e0.kb)?.length || 0) === 1) {
+        startKey = e0.kb;
+      }
+
+      used[seedIdx] = 1;
+      const chain: SpherePoint[] = [];
+      let curKey = startKey === e0.ka ? e0.kb : e0.ka;
+      chain.push(spByKey.get(startKey)!);
+      chain.push(spByKey.get(curKey)!);
+
+      // Extend forward
+      while (true) {
+        const inc = adj.get(curKey);
+        if (!inc) break;
+        let nextEdge = -1;
+        for (let k = 0; k < inc.length; k++) {
+          if (!used[inc[k]]) {
+            nextEdge = inc[k];
+            break;
+          }
         }
+        if (nextEdge === -1) break;
+        used[nextEdge] = 1;
+        const ne = list[nextEdge];
+        curKey = ne.ka === curKey ? ne.kb : ne.ka;
+        chain.push(spByKey.get(curKey)!);
+      }
+
+      // Extend backward if we began mid-chain
+      let backKey = startKey;
+      const backPts: SpherePoint[] = [];
+      while (true) {
+        const inc = adj.get(backKey);
+        if (!inc) break;
+        let nextEdge = -1;
+        for (let k = 0; k < inc.length; k++) {
+          if (!used[inc[k]]) {
+            nextEdge = inc[k];
+            break;
+          }
+        }
+        if (nextEdge === -1) break;
+        used[nextEdge] = 1;
+        const ne = list[nextEdge];
+        backKey = ne.ka === backKey ? ne.kb : ne.ka;
+        backPts.push(spByKey.get(backKey)!);
+      }
+
+      const fullPts = backPts.length > 0 ? backPts.reverse().concat(chain) : chain;
+      // Split very long coastline arcs (> 160 pts) for tighter spherical bounding-cap culling
+      const CHUNK = 160;
+      for (let off = 0; off < fullPts.length - 1; off += CHUNK - 1) {
+        const slice = fullPts.slice(off, Math.min(fullPts.length, off + CHUNK));
+        if (slice.length < 2) continue;
+        const cap = computeSphericalCap(slice);
+        borderArcs.push({
+          pts: slice,
+          p1: first.p1,
+          p2: first.p2,
+          c1: first.c1,
+          c2: first.c2,
+          sameGroup,
+          cx: cap.cx,
+          cy: cap.cy,
+          cz: cap.cz,
+          minDot: cap.minDot,
+        });
       }
     }
   }
@@ -431,54 +829,214 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
     groupedCores,
     groupedRegions,
     groupedRegionByProvId,
-    regionBorderSegments,
+    borderArcs,
+    antarcticaRing,
+    antarcticaBases,
+    straitMarkers,
     lakes,
     rivers,
     canals,
-    stars: makeStars(170),
+    stars: makeStars(200),
+    oceanWaves: makeOceanWaves(280),
   };
 }
 
-function rotatePointToView(
-  lonRad: number,
-  cosLat: number,
-  sinLat: number,
-  centerLonRad: number,
-  cosCenterLat: number,
-  sinCenterLat: number
-): [number, number, number] {
-  const dLon = lonRad - centerLonRad;
-  const sinDLon = Math.sin(dLon);
-  const cosDLon = Math.cos(dLon);
-  const x = cosLat * sinDLon;
-  const y = cosCenterLat * sinLat - sinCenterLat * cosLat * cosDLon;
-  const z = sinCenterLat * sinLat + cosCenterLat * cosLat * cosDLon;
-  return [x, y, z];
-}
+/** Reusable scratch buffers eliminate per-frame array allocations during clipping. */
+const _projX = new Float64Array(8192);
+const _projY = new Float64Array(8192);
+const _projZ = new Float64Array(8192);
+const _clipX = new Float64Array(8192);
+const _clipY = new Float64Array(8192);
+const _clipIsLimb = new Uint8Array(8192);
 
-function clipRingToFrontHemisphere(ring: [number, number, number][]): [number, number, number][] {
+/**
+ * Projects a ring using the orthonormal camera basis and clips it cleanly to z >= 0 (front hemisphere).
+ * Zero heap allocations per ring.
+ */
+function traceFrontRing(
+  ctx: CanvasRenderingContext2D,
+  ring: SpherePoint[],
+  rx: number,
+  ry: number,
+  rz: number,
+  ux: number,
+  uy: number,
+  uz: number,
+  fx: number,
+  fy: number,
+  fz: number,
+  cx: number,
+  cy: number,
+  radius: number
+): boolean {
   const n = ring.length;
-  if (n < 3) return [];
-  const out: [number, number, number][] = [];
-  let prev = ring[n - 1];
-  let prevIn = prev[2] >= 0;
+  if (n < 3 || n > 8000) return false;
+
+  let anyFront = false;
+  let allFront = true;
+  for (let i = 0; i < n; i++) {
+    const sp = ring[i];
+    const vz = sp.x * fx + sp.y * fy + sp.z * fz;
+    const vx = sp.x * rx + sp.y * ry + sp.z * rz;
+    const vy = sp.x * ux + sp.y * uy + sp.z * uz;
+    _projX[i] = vx;
+    _projY[i] = vy;
+    _projZ[i] = vz;
+    if (vz >= 0) anyFront = true;
+    else allFront = false;
+  }
+  if (!anyFront) return false;
+
+  if (allFront) {
+    ctx.moveTo(cx + _projX[0] * radius, cy - _projY[0] * radius);
+    for (let i = 1; i < n; i++) {
+      ctx.lineTo(cx + _projX[i] * radius, cy - _projY[i] * radius);
+    }
+    ctx.closePath();
+    return true;
+  }
+
+  // Front-hemisphere Sutherland–Hodgman clip against z = 0 with spherical limb-arc tracing
+  let outLen = 0;
+  let px = _projX[n - 1];
+  let py = _projY[n - 1];
+  let pz = _projZ[n - 1];
+  let prevIn = pz >= 0;
 
   for (let i = 0; i < n; i++) {
-    const curr = ring[i];
-    const currIn = curr[2] >= 0;
+    const qx = _projX[i];
+    const qy = _projY[i];
+    const qz = _projZ[i];
+    const currIn = qz >= 0;
     if (currIn !== prevIn) {
-      const denom = prev[2] - curr[2];
-      const t = Math.abs(denom) > 1e-8 ? prev[2] / denom : 0.5;
-      const ix = prev[0] + t * (curr[0] - prev[0]);
-      const iy = prev[1] + t * (curr[1] - prev[1]);
+      const denom = pz - qz;
+      const t = Math.abs(denom) > 1e-8 ? pz / denom : 0.5;
+      const ix = px + t * (qx - px);
+      const iy = py + t * (qy - py);
       const len = Math.hypot(ix, iy) || 1;
-      out.push([ix / len, iy / len, 0]);
+      _clipX[outLen] = ix / len;
+      _clipY[outLen] = iy / len;
+      _clipIsLimb[outLen] = currIn ? 2 : 1; // 1 = exit to back, 2 = re-enter from back
+      outLen++;
     }
-    if (currIn) out.push(curr);
-    prev = curr;
+    if (currIn) {
+      _clipX[outLen] = qx;
+      _clipY[outLen] = qy;
+      _clipIsLimb[outLen] = 0;
+      outLen++;
+    }
+    px = qx;
+    py = qy;
+    pz = qz;
     prevIn = currIn;
   }
-  return out;
+  if (outLen < 3) return false;
+
+  ctx.moveTo(cx + _clipX[0] * radius, cy - _clipY[0] * radius);
+  for (let i = 1; i <= outLen; i++) {
+    const idx = i % outLen;
+    const prevIdx = i - 1;
+    const ax = _clipX[prevIdx];
+    const ay = _clipY[prevIdx];
+    const bx = _clipX[idx];
+    const by = _clipY[idx];
+
+    // Walk along the unit-circle horizon limb when crossing between exit (1) and re-enter (2)
+    if (_clipIsLimb[prevIdx] === 1 && _clipIsLimb[idx] === 2) {
+      const a0 = Math.atan2(ay, ax);
+      const a1 = Math.atan2(by, bx);
+      let dAng = a1 - a0;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      const absAng = Math.abs(dAng);
+      if (absAng > 0.06) {
+        const steps = Math.min(28, Math.max(2, Math.ceil(absAng / 0.1)));
+        for (let s = 1; s < steps; s++) {
+          const ang = a0 + (dAng * s) / steps;
+          ctx.lineTo(cx + Math.cos(ang) * radius, cy - Math.sin(ang) * radius);
+        }
+      }
+    }
+    if (i < outLen) {
+      ctx.lineTo(cx + bx * radius, cy - by * radius);
+    }
+  }
+  ctx.closePath();
+  return true;
+}
+
+/**
+ * Exact segment-level front-hemisphere polyline tracer for border arcs.
+ * Interpolates z = 0 horizon crossings onto the unit circle and NEVER draws fake limb chords.
+ */
+function traceFrontPolyline(
+  ctx: CanvasRenderingContext2D,
+  pts: SpherePoint[],
+  rx: number,
+  ry: number,
+  rz: number,
+  ux: number,
+  uy: number,
+  uz: number,
+  fx: number,
+  fy: number,
+  fz: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  closed = false
+): boolean {
+  const n = pts.length;
+  if (n < 2) return false;
+  let drew = false;
+  const p0 = pts[0];
+  let px = p0.x * rx + p0.y * ry + p0.z * rz;
+  let py = p0.x * ux + p0.y * uy + p0.z * uz;
+  let pz = p0.x * fx + p0.y * fy + p0.z * fz;
+  let penDown = false;
+  const limit = closed ? n : n - 1;
+  for (let i = 0; i < limit; i++) {
+    const q = pts[(i + 1) % n];
+    const qx = q.x * rx + q.y * ry + q.z * rz;
+    const qy = q.x * ux + q.y * uy + q.z * uz;
+    const qz = q.x * fx + q.y * fy + q.z * fz;
+    const pIn = pz >= 0;
+    const qIn = qz >= 0;
+    if (pIn && qIn) {
+      if (!penDown) {
+        ctx.moveTo(cx + px * radius, cy - py * radius);
+        penDown = true;
+      }
+      ctx.lineTo(cx + qx * radius, cy - qy * radius);
+      drew = true;
+    } else if (pIn && !qIn) {
+      const denom = pz - qz;
+      const t = Math.abs(denom) > 1e-8 ? pz / denom : 0.5;
+      const ix = px + t * (qx - px);
+      const iy = py + t * (qy - py);
+      const len = Math.hypot(ix, iy) || 1;
+      if (!penDown) ctx.moveTo(cx + px * radius, cy - py * radius);
+      ctx.lineTo(cx + (ix / len) * radius, cy - (iy / len) * radius);
+      penDown = false;
+      drew = true;
+    } else if (!pIn && qIn) {
+      const denom = pz - qz;
+      const t = Math.abs(denom) > 1e-8 ? pz / denom : 0.5;
+      const ix = px + t * (qx - px);
+      const iy = py + t * (qy - py);
+      const len = Math.hypot(ix, iy) || 1;
+      ctx.moveTo(cx + (ix / len) * radius, cy - (iy / len) * radius);
+      ctx.lineTo(cx + qx * radius, cy - qy * radius);
+      penDown = true;
+      drew = true;
+    } else {
+      penDown = false;
+    }
+    px = qx;
+    py = qy;
+    pz = qz;
+  }
+  return drew;
 }
 
 function unitGlyph(unitType: UnitType): string {
@@ -487,7 +1045,6 @@ function unitGlyph(unitType: UnitType): string {
   if (unitType === 'armor' || unitType === 'mechanized') return '■';
   if (unitType === 'artillery') return '◎';
   if (unitType === 'militia') return '◆';
-  if (unitType === 'mg_infantry') return '▲';
   return '▲';
 }
 
@@ -561,12 +1118,15 @@ export interface DrawGlobeOptions {
   centerLatDeg: number;
   radius: number;
   zoom?: number;
+  isDragging?: boolean;
+  wavePhase?: number;
+  showWaves?: boolean;
   selectedCountryId: string | null;
   selectedProvinceId?: number | null;
   selectedArmyIds?: string[];
-  hoveredIso3?: string | null;
+  hoveredIso3: string | null;
   hoveredProvinceId?: number | null;
-  foreignUnitVisibility?: NonNullable<GameSettings['foreignUnitVisibility']>;
+  foreignUnitVisibility?: GameSettings['foreignUnitVisibility'];
   effDpr: number;
   outArmyHits?: GlobeArmyHitBox[];
   outBattleHits?: GlobeBattleHitBox[];
@@ -587,6 +1147,9 @@ export function drawOrthographicGlobe(
     centerLatDeg,
     radius,
     zoom = 1.0,
+    isDragging = false,
+    wavePhase = 0,
+    showWaves = true,
     selectedCountryId,
     selectedProvinceId = null,
     selectedArmyIds = [],
@@ -605,73 +1168,95 @@ export function drawOrthographicGlobe(
   const cy = ch * 0.5;
   const centerLonRad = centerLonDeg * DEG2RAD;
   const centerLatRad = Math.max(-85, Math.min(85, centerLatDeg)) * DEG2RAD;
-  const cosCenterLat = Math.cos(centerLatRad);
-  const sinCenterLat = Math.sin(centerLatRad);
-  const viewX = cosCenterLat * Math.sin(centerLonRad);
-  const viewY = sinCenterLat;
-  const viewZ = cosCenterLat * Math.cos(centerLonRad);
+  const sinLon = Math.sin(centerLonRad);
+  const cosLon = Math.cos(centerLonRad);
+  const sinLat = Math.sin(centerLatRad);
+  const cosLat = Math.cos(centerLatRad);
 
-  const showProvinces = zoom >= 1.0;
-  const showProvLabels = zoom >= 1.25;
-  const showProvSubInfo = zoom >= 3.8;
-  const showRivers = zoom >= 1.5;
+  // Orthonormal camera basis (computed ONCE per frame — zero trig inside vertex loops!)
+  const fx = cosLat * sinLon; // forward (toward viewer)
+  const fy = sinLat;
+  const fz = cosLat * cosLon;
+  const rx = cosLon; // right
+  const ry = 0;
+  const rz = -sinLon;
+  const ux = -sinLat * sinLon; // up
+  const uy = cosLat;
+  const uz = -sinLat * cosLon;
+
+  const showProvinces = zoom >= 1.0 && !(isDragging && zoom < 1.3);
+  const showProvLabels = zoom >= 1.25 && !isDragging;
+  const showProvSubInfo = zoom >= 3.8 && !isDragging;
+  const showRivers = zoom >= 1.5 && !isDragging;
   const showCanals = zoom >= 1.8;
-  const showStraits = zoom >= 1.3;
-  const showBuildingBadges = zoom >= 3.0;
+  const showStraits = zoom >= 1.35;
+  const showBuildingBadges = zoom >= 3.1 && !isDragging;
   const showFullArmyCounters = zoom >= 1.35;
   const playerIso = state.playerCountryId;
-  const selArmySet = new Set(selectedArmyIds);
+  const selArmySet = selectedArmyIds.length > 0 ? new Set(selectedArmyIds) : null;
   const isHugeRadius = radius > Math.max(cw, ch) * 0.6;
-  const frustumMargin = 130 * effDpr;
+  const frustumMargin = 140 * effDpr;
 
-  const projectWorldXY = (wx: number, wy: number): [number, number, number] => {
-    const ll = worldToLonLat(wx, wy);
-    const latR = ll.latDeg * DEG2RAD;
-    const [vx, vy, vz] = rotatePointToView(
-      ll.lonDeg * DEG2RAD,
-      Math.cos(latR),
-      Math.sin(latR),
-      centerLonRad,
-      cosCenterLat,
-      sinCenterLat
-    );
+  const projectXY = (wx: number, wy: number): [number, number, number] => {
+    const sp = worldPtToSphere(wx, wy);
+    const vz = sp.x * fx + sp.y * fy + sp.z * fz;
+    const vx = sp.x * rx + sp.y * ry + sp.z * rz;
+    const vy = sp.x * ux + sp.y * uy + sp.z * uz;
     return [cx + vx * radius, cy - vy * radius, vz];
   };
 
-  // 1. Deep space backdrop
-  const spaceGrad = ctx.createRadialGradient(cx, cy, radius * 0.65, cx, cy, Math.max(cw, ch) * 0.78);
-  spaceGrad.addColorStop(0, '#071326');
-  spaceGrad.addColorStop(0.55, '#030916');
-  spaceGrad.addColorStop(1, '#01040b');
+  // 1. Deep Orbital Space Backdrop with subtle Milky-Way warmth/cool tint
+  const spaceGrad = ctx.createRadialGradient(cx, cy, radius * 0.55, cx, cy, Math.max(cw, ch) * 0.82);
+  spaceGrad.addColorStop(0, '#0a1930');
+  spaceGrad.addColorStop(0.5, '#040c1a');
+  spaceGrad.addColorStop(1, '#02050c');
   ctx.fillStyle = spaceGrad;
   ctx.fillRect(0, 0, cw, ch);
 
-  // 2. Starfield
-  for (let i = 0; i < cache.stars.length; i++) {
-    const st = cache.stars[i];
-    const sx = st.x * cw;
-    const sy = st.y * ch;
-    const dx = sx - cx;
-    const dy = sy - cy;
-    if (dx * dx + dy * dy < radius * radius * 1.03) continue;
-    ctx.globalAlpha = st.a;
-    ctx.fillStyle = st.tint;
-    ctx.beginPath();
-    ctx.arc(sx, sy, st.r * effDpr, 0, Math.PI * 2);
-    ctx.fill();
+  // Subtle cosmic dust glow band (only when outer space visible)
+  if (zoom < 2.2) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - (zoom - 1.0) / 1.2) * 0.22;
+    const nebula = ctx.createLinearGradient(0, ch * 0.15, cw, ch * 0.85);
+    nebula.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    nebula.addColorStop(0.42, 'rgba(30, 64, 175, 0.35)');
+    nebula.addColorStop(0.58, 'rgba(14, 116, 144, 0.22)');
+    nebula.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = nebula;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.restore();
   }
-  ctx.globalAlpha = 1;
 
-  // 3. Outer atmospheric halo (fades gracefully when zoomed deep inside)
+  // 2. Crisp Starfield
+  if (radius < Math.max(cw, ch) * 1.15) {
+    const r2Skip = radius * radius * 1.02;
+    for (let i = 0; i < cache.stars.length; i++) {
+      const st = cache.stars[i];
+      const sx = st.x * cw;
+      const sy = st.y * ch;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      if (dx * dx + dy * dy < r2Skip) continue;
+      ctx.globalAlpha = st.a;
+      ctx.fillStyle = st.tint;
+      ctx.beginPath();
+      ctx.arc(sx, sy, st.r * effDpr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. Multi-stop Fresnel Atmospheric Halo
   if (zoom < 4.5) {
-    const atmoAlpha = Math.max(0, 1 - (zoom - 1.5) / 3.0);
-    const atmoGrad = ctx.createRadialGradient(cx, cy, radius * 0.94, cx, cy, radius * 1.15);
-    atmoGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.32 * atmoAlpha).toFixed(3)})`);
-    atmoGrad.addColorStop(0.5, `rgba(14, 165, 233, ${(0.12 * atmoAlpha).toFixed(3)})`);
+    const atmoAlpha = Math.max(0, 1 - (zoom - 1.4) / 3.1);
+    const atmoGrad = ctx.createRadialGradient(cx, cy, radius * 0.94, cx, cy, radius * 1.16);
+    atmoGrad.addColorStop(0, `rgba(125, 211, 252, ${(0.34 * atmoAlpha).toFixed(3)})`);
+    atmoGrad.addColorStop(0.32, `rgba(56, 189, 248, ${(0.18 * atmoAlpha).toFixed(3)})`);
+    atmoGrad.addColorStop(0.68, `rgba(30, 64, 175, ${(0.07 * atmoAlpha).toFixed(3)})`);
     atmoGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
     ctx.fillStyle = atmoGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.15, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 1.16, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -681,36 +1266,115 @@ export function drawOrthographicGlobe(
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
 
-  // 4. Ocean sphere with lighting
+  // 4. Ocean Bathymetry & Soft Solar Lighting
   const oceanGrad = ctx.createRadialGradient(
-    cx - radius * 0.32,
+    cx - radius * 0.34,
     cy - radius * 0.28,
-    radius * 0.08,
+    radius * 0.05,
     cx,
     cy,
-    radius * 1.05
+    radius * 1.06
   );
-  oceanGrad.addColorStop(0, '#143f6b');
-  oceanGrad.addColorStop(0.55, '#0b223d');
-  oceanGrad.addColorStop(1, '#040e1f');
+  oceanGrad.addColorStop(0, '#194d7d');
+  oceanGrad.addColorStop(0.38, '#103459');
+  oceanGrad.addColorStop(0.76, '#0a2038');
+  oceanGrad.addColorStop(1, '#040d1d');
   ctx.fillStyle = oceanGrad;
   ctx.fillRect(0, 0, cw, ch);
 
-  // 5. Graticule
-  ctx.strokeStyle = zoom >= 3.5 ? 'rgba(148, 163, 184, 0.07)' : 'rgba(148, 163, 184, 0.11)';
-  ctx.lineWidth = Math.max(0.6, 0.7 * effDpr);
+  // 4b. Animated 3D Ocean Swells & Wave Crests (drawn before continents so land cleanly occludes them)
+  if (showWaves && !isDragging) {
+    const t = wavePhase;
+    // Soft drifting oceanic specular current bands across the sunlit hemisphere
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let band = 0; band < 4; band++) {
+      const bandLat = -38 + band * 26 + Math.sin(t * 0.45 + band * 1.7) * 2.5;
+      const latRad = bandLat * DEG2RAD;
+      const cosB = Math.cos(latRad);
+      const sinB = Math.sin(latRad);
+      const bandAlpha = 0.035 + 0.025 * Math.sin(t * 0.8 + band * 1.4);
+      ctx.strokeStyle = `rgba(125, 211, 252, ${bandAlpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, (1.4 + Math.min(2.2, zoom * 0.45)) * effDpr);
+      ctx.beginPath();
+      let started = false;
+      for (let lon = -180; lon <= 180; lon += 8) {
+        const lonRad = lon * DEG2RAD;
+        const wobLat = Math.sin(lonRad * 5 + t * 1.15 + band * 2.1) * 0.024;
+        const sx0 = cosB * Math.sin(lonRad);
+        const sy0 = sinB + wobLat;
+        const sz0 = cosB * Math.cos(lonRad);
+        const vz = sx0 * fx + sy0 * fy + sz0 * fz;
+        if (vz > 0.08) {
+          const px = cx + (sx0 * rx + sy0 * ry + sz0 * rz) * radius;
+          const py = cy - (sx0 * ux + sy0 * uy + sz0 * uz) * radius;
+          if (!started) {
+            ctx.moveTo(px, py);
+            started = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        } else {
+          started = false;
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Individual 3D ocean wave-crest arcs & gentle sun glints (attached to planet sphere)
+    const waveLenScale = Math.min(2.1, Math.max(0.75, 0.55 + zoom * 0.34)) * effDpr;
+    const waveW = Math.max(0.75, 1.05 * effDpr);
+    ctx.lineWidth = waveW;
+    for (let i = 0; i < cache.oceanWaves.length; i++) {
+      const w = cache.oceanWaves[i];
+      const vz = w.x * fx + w.y * fy + w.z * fz;
+      if (vz < 0.14) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 1.65 + w.phase);
+      if (pulse < 0.18) continue;
+
+      const baseX = cx + (w.x * rx + w.y * ry + w.z * rz) * radius;
+      const baseY = cy - (w.x * ux + w.y * uy + w.z * uz) * radius;
+      if (baseX < -40 || baseX > cw + 40 || baseY < -40 || baseY > ch + 40) continue;
+
+      const driftX = Math.sin(t * 1.15 + w.phase) * 3.8 * waveLenScale;
+      const driftY = Math.cos(t * 0.9 + w.phase) * 0.8 * waveLenScale;
+      const px = baseX + driftX;
+      const py = baseY + driftY;
+      const hw = (w.isGlint ? 4.2 : 6.4) * w.size * waveLenScale * (0.45 + 0.55 * vz);
+      const crestH = (1.6 + pulse * 1.1) * w.amp * waveLenScale * 0.72;
+      const alpha = (w.isGlint ? 0.2 : 0.13) * pulse * Math.min(1, vz * 1.6);
+
+      ctx.strokeStyle = w.isGlint
+        ? `rgba(186, 230, 253, ${alpha.toFixed(3)})`
+        : `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(px - hw, py);
+      ctx.quadraticCurveTo(px - hw * 0.48, py - crestH, px, py);
+      ctx.quadraticCurveTo(px + hw * 0.48, py + crestH * 0.65, px + hw, py);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. Refined Cartographic Graticule
   const gratStep = zoom >= 4.0 ? 10 : zoom >= 2.0 ? 15 : 30;
+  ctx.strokeStyle = zoom >= 3.5 ? 'rgba(148, 163, 184, 0.06)' : 'rgba(148, 163, 184, 0.1)';
+  ctx.lineWidth = Math.max(0.55, 0.65 * effDpr);
   for (let lat = -60; lat <= 60; lat += gratStep) {
     const latRad = lat * DEG2RAD;
     const cosL = Math.cos(latRad);
     const sinL = Math.sin(latRad);
     ctx.beginPath();
     let started = false;
-    for (let lon = -180; lon <= 180; lon += 4) {
-      const [vx, vy, vz] = rotatePointToView(lon * DEG2RAD, cosL, sinL, centerLonRad, cosCenterLat, sinCenterLat);
+    for (let lon = -180; lon <= 180; lon += 6) {
+      const lonRad = lon * DEG2RAD;
+      const sx0 = cosL * Math.sin(lonRad);
+      const sy0 = sinL;
+      const sz0 = cosL * Math.cos(lonRad);
+      const vz = sx0 * fx + sy0 * fy + sz0 * fz;
       if (vz >= 0) {
-        const px = cx + vx * radius;
-        const py = cy - vy * radius;
+        const px = cx + (sx0 * rx + sy0 * ry + sz0 * rz) * radius;
+        const py = cy - (sx0 * ux + sy0 * uy + sz0 * uz) * radius;
         if (!started) {
           ctx.moveTo(px, py);
           started = true;
@@ -721,25 +1385,31 @@ export function drawOrthographicGlobe(
         started = false;
       }
     }
-    ctx.stroke();
+    if (lat === 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.stroke();
+    }
   }
   for (let lon = -180; lon < 180; lon += gratStep) {
     const lonRad = lon * DEG2RAD;
+    const sL = Math.sin(lonRad);
+    const cL = Math.cos(lonRad);
     ctx.beginPath();
     let started = false;
-    for (let lat = -84; lat <= 84; lat += 4) {
+    for (let lat = -84; lat <= 84; lat += 6) {
       const latRad = lat * DEG2RAD;
-      const [vx, vy, vz] = rotatePointToView(
-        lonRad,
-        Math.cos(latRad),
-        Math.sin(latRad),
-        centerLonRad,
-        cosCenterLat,
-        sinCenterLat
-      );
+      const cosA = Math.cos(latRad);
+      const sx0 = cosA * sL;
+      const sy0 = Math.sin(latRad);
+      const sz0 = cosA * cL;
+      const vz = sx0 * fx + sy0 * fy + sz0 * fz;
       if (vz >= 0) {
-        const px = cx + vx * radius;
-        const py = cy - vy * radius;
+        const px = cx + (sx0 * rx + sy0 * ry + sz0 * rz) * radius;
+        const py = cy - (sx0 * ux + sy0 * uy + sz0 * uz) * radius;
         if (!started) {
           ctx.moveTo(px, py);
           started = true;
@@ -753,55 +1423,43 @@ export function drawOrthographicGlobe(
     ctx.stroke();
   }
 
-  // 6. Country Landmass Fills
-  const borderLineW = Math.max(0.75, Math.min(2.6, 0.85 * effDpr * (0.8 + Math.min(zoom, 6) * 0.2)));
+  // 6. Country Landmass Fills (per-ring spherical cap culling ensures overseas territories like FRA/GBR/USA never vanish)
+  const borderLineW = Math.max(0.95, Math.min(2.6, 0.95 * effDpr * (0.8 + Math.min(zoom, 6) * 0.2)));
   for (let i = 0; i < cache.entries.length; i++) {
     const c = cache.entries[i];
-    if (c.areaScore < 9000) {
-      const dot = c.centerX * viewX + c.centerY * viewY + c.centerZ * viewZ;
-      if (dot < -0.22) continue;
-    }
-
-    const fill =
-      dominantFillByCore[c.iso3] ||
-      state.countries[c.iso3]?.color ||
-      '#1e293b';
-
     ctx.beginPath();
     let hasPath = false;
     for (let r = 0; r < c.rings.length; r++) {
-      const ring = c.rings[r];
-      let anyFront = false;
-      const projected: [number, number, number][] = new Array(ring.length);
-      for (let k = 0; k < ring.length; k++) {
-        const sp = ring[k];
-        const pt = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-        projected[k] = pt;
-        if (pt[2] >= 0) anyFront = true;
+      const rg = c.rings[r];
+      // Check individual ring visibility via exact spherical cap bound
+      const rDot = rg.cx * fx + rg.cy * fy + rg.cz * fz;
+      const sinCap = Math.sqrt(Math.max(0, 1 - rg.minDot * rg.minDot));
+      if (rg.minDot > 0 && rDot < -sinCap - 0.04) continue;
+      if (traceFrontRing(ctx, rg.pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) {
+        hasPath = true;
       }
-      if (!anyFront) continue;
-      const clipped = clipRingToFrontHemisphere(projected);
-      if (clipped.length < 3) continue;
-      hasPath = true;
-      ctx.moveTo(cx + clipped[0][0] * radius, cy - clipped[0][1] * radius);
-      for (let k = 1; k < clipped.length; k++) {
-        ctx.lineTo(cx + clipped[k][0] * radius, cy - clipped[k][1] * radius);
-      }
-      ctx.closePath();
     }
     if (!hasPath) continue;
 
-    ctx.fillStyle = fill;
+    // Subtle coastal bathymetry halo around continents
+    if (!isDragging && zoom < 3.6 && c.areaScore > 300) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = Math.max(2.0, 2.8 * effDpr);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = dominantFillByCore[c.iso3] || state.countries[c.iso3]?.color || '#1e293b';
     ctx.fill();
+
     if (c.iso3 === hoveredIso3 && c.iso3 !== selectedCountryId && !showProvinces) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.fill();
     }
   }
 
-  // 6b. Province fills (ownership/occupation) & crisp province borders (interior borders only)
-  const provBorderAlpha = zoom >= 3.5 ? 0.56 : zoom >= 2.2 ? 0.44 : zoom >= 1.4 ? 0.34 : 0.22;
-  const provBorderW = Math.max(0.45, Math.min(1.25, 0.48 * effDpr * (0.7 + Math.min(zoom, 6) * 0.14)));
+  // 6b. Province fills (ownership/occupation/hover/selection ONLY — borders drawn cleanly via topological borderArcs!)
+  const provBorderAlpha = zoom >= 3.5 ? 0.52 : zoom >= 2.2 ? 0.42 : zoom >= 1.4 ? 0.34 : 0.24;
+  const provBorderW = Math.max(0.45, Math.min(1.2, 0.5 * effDpr * (0.7 + Math.min(zoom, 6) * 0.14)));
 
   const hoveredGroup = hoveredProvinceId != null ? cache.groupedRegionByProvId.get(hoveredProvinceId) || null : null;
   const selectedGroup = selectedProvinceId != null ? cache.groupedRegionByProvId.get(selectedProvinceId) || null : null;
@@ -829,8 +1487,9 @@ export function drawOrthographicGlobe(
 
   for (let i = 0; i < cache.provinces.length; i++) {
     const p = cache.provinces[i];
-    const dot = p.centerX * viewX + p.centerY * viewY + p.centerZ * viewZ;
-    if (dot < -0.14) continue;
+    const cvz = p.centerX * fx + p.centerY * fy + p.centerZ * fz;
+    const pSinCap = Math.sqrt(Math.max(0, 1 - p.ringMinDot * p.ringMinDot));
+    if (p.ringMinDot > 0 && cvz < -pSinCap - 0.04) continue;
 
     const liveProv = state.provinces[p.id];
     const owner = liveProv?.owner || p.core;
@@ -839,78 +1498,39 @@ export function drawOrthographicGlobe(
     const isHovProv = p.id === hoveredProvinceId;
     const ownerChanged = owner !== p.core;
 
-    if (!showProvinces && !isSelProv && !isHovProv && !ownerChanged && !occupier) continue;
-
-    const [cvx, cvy, cvz] = rotatePointToView(
-      p.centerLonRad,
-      Math.cos(p.centerLatRad),
-      Math.sin(p.centerLatRad),
-      centerLonRad,
-      cosCenterLat,
-      sinCenterLat
-    );
-    const scx = cx + cvx * radius;
-    const scy = cy - cvy * radius;
-    if (isHugeRadius && (scx < -frustumMargin || scx > cw + frustumMargin || scy < -frustumMargin || scy > ch + frustumMargin)) {
-      if (p.areaScore < 1800) continue;
-    }
-
-    const projected: [number, number, number][] = new Array(p.ring.length);
-    let anyFront = false;
-    for (let k = 0; k < p.ring.length; k++) {
-      const sp = p.ring[k];
-      const pt = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-      projected[k] = pt;
-      if (pt[2] >= 0) anyFront = true;
-    }
-    if (!anyFront) continue;
-
-    const clipped = clipRingToFrontHemisphere(projected);
-    if (clipped.length < 3) continue;
-
-    ctx.beginPath();
-    ctx.moveTo(cx + clipped[0][0] * radius, cy - clipped[0][1] * radius);
-    for (let k = 1; k < clipped.length; k++) {
-      ctx.lineTo(cx + clipped[k][0] * radius, cy - clipped[k][1] * radius);
-    }
-    ctx.closePath();
-
     const isGroupedProv = cache.groupedCores.has(p.core);
     const provGroup = isGroupedProv ? cache.groupedRegionByProvId.get(p.id) || null : null;
     const isSelRegion = Boolean(selectedGroup && provGroup && selectedGroup.key === provGroup.key);
     const isHovRegion = Boolean(hoveredGroup && provGroup && hoveredGroup.key === provGroup.key);
 
-    if (ownerChanged) {
-      ctx.fillStyle = state.countries[owner]?.color || dominantFillByCore[owner] || '#475569';
-      ctx.fill();
-    }
-    if (occupier && occupier !== owner) {
-      ctx.save();
-      ctx.globalAlpha = 0.42;
-      ctx.fillStyle = state.countries[occupier]?.color || '#e11d48';
-      ctx.fill();
-      ctx.restore();
-    }
-    if (isSelProv || isSelRegion) {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
-      ctx.fill();
-      if (!isGroupedProv) {
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = Math.max(1.6, 2.0 * effDpr);
-        ctx.stroke();
+    const scx = cx + (p.centerX * rx + p.centerY * ry + p.centerZ * rz) * radius;
+    const scy = cy - (p.centerX * ux + p.centerY * uy + p.centerZ * uz) * radius;
+    const inScreen =
+      !isHugeRadius || (scx >= -frustumMargin && scx <= cw + frustumMargin && scy >= -frustumMargin && scy <= ch + frustumMargin);
+
+    const needsFill = ownerChanged || Boolean(occupier && occupier !== owner) || isSelProv || isHovProv || isSelRegion || isHovRegion;
+    if (needsFill && (inScreen || p.areaScore >= 1800)) {
+      ctx.beginPath();
+      if (traceFrontRing(ctx, p.ring, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) {
+        if (ownerChanged) {
+          ctx.fillStyle = state.countries[owner]?.color || dominantFillByCore[owner] || '#475569';
+          ctx.fill();
+        }
+        if (occupier && occupier !== owner) {
+          ctx.save();
+          ctx.globalAlpha = 0.42;
+          ctx.fillStyle = state.countries[occupier]?.color || '#e11d48';
+          ctx.fill();
+          ctx.restore();
+        }
+        if (isSelProv || isSelRegion) {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+          ctx.fill();
+        } else if (isHovProv || isHovRegion) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.fill();
+        }
       }
-    } else if (isHovProv || isHovRegion) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.fill();
-      if (!isGroupedProv) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-        ctx.lineWidth = Math.max(1.0, 1.2 * effDpr);
-        ctx.stroke();
-      }
-    } else if (showProvinces && !isGroupedProv) {
-      ctx.strokeStyle = `rgba(2, 6, 23, ${provBorderAlpha})`;
-      ctx.lineWidth = provBorderW;
-      ctx.stroke();
     }
 
     if (showBuildingBadges && liveProv && cvz > 0.25 && scx >= 10 && scx <= cw - 10 && scy >= 10 && scy <= ch - 10) {
@@ -925,7 +1545,6 @@ export function drawOrthographicGlobe(
       }
     }
 
-    // Individual province labels for normal countries only (over-split countries show clean grouped region labels below!)
     if (!isGroupedProv && showProvLabels && cvz > 0.16 && scx >= 10 && scx <= cw - 10 && scy >= 10 && scy <= ch - 10) {
       const isCap = Boolean(liveProv?.isCapital ?? p.isCapital);
       const isMine = owner === playerIso;
@@ -933,7 +1552,7 @@ export function drawOrthographicGlobe(
         isSelProv ||
         isHovProv ||
         isCap ||
-        (zoom >= 2.1) ||
+        zoom >= 2.1 ||
         (zoom >= 1.45 && (isMine || owner === selectedCountryId || p.areaScore >= 38)) ||
         (zoom >= 1.25 && isMine && p.areaScore >= 70);
       if (shouldInclude) {
@@ -955,21 +1574,14 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 6b1. Queue real-world grouped region labels for over-split countries (MKD 8, SVN 12, MLT 5, AZE 14, etc.)
+  // 6b1. Real-world grouped region labels for over-split countries (MKD 8, SVN 12, MLT 5, AZE 14, etc.)
   if (showProvLabels && cache.groupedRegions.length > 0) {
     for (let i = 0; i < cache.groupedRegions.length; i++) {
       const gr = cache.groupedRegions[i];
-      const [vx, vy, cvz] = rotatePointToView(
-        gr.centerLonRad,
-        Math.cos(gr.centerLatRad),
-        Math.sin(gr.centerLatRad),
-        centerLonRad,
-        cosCenterLat,
-        sinCenterLat
-      );
+      const cvz = gr.centerX * fx + gr.centerY * fy + gr.centerZ * fz;
       if (cvz < 0.16) continue;
-      const scx = cx + vx * radius;
-      const scy = cy - vy * radius;
+      const scx = cx + (gr.centerX * rx + gr.centerY * ry + gr.centerZ * rz) * radius;
+      const scy = cy - (gr.centerX * ux + gr.centerY * uy + gr.centerZ * uz) * radius;
       if (scx < 10 || scx > cw - 10 || scy < 10 || scy > ch - 10) continue;
       const isSel = Boolean(selectedGroup && selectedGroup.key === gr.key);
       const isHov = Boolean(hoveredGroup && hoveredGroup.key === gr.key);
@@ -979,8 +1591,8 @@ export function drawOrthographicGlobe(
       let loySum = 0;
       let loyCnt = 0;
       let primaryRes = 'food';
-      for (const pid of gr.provIds) {
-        const lp = state.provinces[pid];
+      for (let j = 0; j < gr.provIds.length; j++) {
+        const lp = state.provinces[gr.provIds[j]];
         if (!lp) continue;
         totalPop += lp.population || 0;
         loySum += lp.loyalty ?? 70;
@@ -1003,41 +1615,49 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 6b2. Render dynamically injected special-state provinces (e.g. TRNC, Taiwan, Kosovo, Abkhazia)
-  for (const liveP of Object.values(state.provinces)) {
-    if (cache.provinceById.has(liveP.id) || !Array.isArray(liveP.poly) || liveP.poly.length < 3) continue;
+  // 6b2. Render dynamically injected special-state provinces (TRNC, Taiwan, Kosovo, Abkhazia, etc.) with exact spherical clipping
+  for (const pidKey in state.provinces) {
+    const pid = Number(pidKey);
+    if (pid < 4000) continue;
+    const liveP = state.provinces[pid];
+    if (!liveP || !Array.isArray(liveP.poly) || liveP.poly.length < 3) continue;
     const isSelProv = liveP.id === selectedProvinceId;
     const isHovProv = liveP.id === hoveredProvinceId;
-    const [scx, scy, cvz] = projectWorldXY(liveP.cx, liveP.cy);
-    if (cvz < 0.08 || scx < -40 || scx > cw + 40 || scy < -40 || scy > ch + 40) continue;
+    const [scx, scy, cvz] = projectXY(liveP.cx, liveP.cy);
+    if (cvz < -0.15 || (isHugeRadius && (scx < -frustumMargin || scx > cw + frustumMargin || scy < -frustumMargin || scy > ch + frustumMargin))) continue;
 
+    const spPts = liveP.poly.map(([wx, wy]) => worldPtToSphere(wx, wy));
     ctx.beginPath();
-    let started = false;
-    for (let k = 0; k < liveP.poly.length; k++) {
-      const [px, py, pvz] = projectWorldXY(liveP.poly[k][0], liveP.poly[k][1]);
-      if (pvz < 0) continue;
-      if (!started) {
-        ctx.moveTo(px, py);
-        started = true;
-      } else {
-        ctx.lineTo(px, py);
-      }
-    }
-    if (started) {
-      ctx.closePath();
+    if (traceFrontRing(ctx, spPts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) {
       ctx.fillStyle = state.countries[liveP.owner]?.color || '#64748b';
       ctx.fill();
-      ctx.strokeStyle = isSelProv ? '#fbbf24' : isHovProv ? '#ffffff' : 'rgba(2, 6, 23, 0.72)';
-      ctx.lineWidth = isSelProv ? 2.0 * effDpr : 1.0 * effDpr;
+      if (isSelProv) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+        ctx.fill();
+      } else if (isHovProv) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.fill();
+      }
+    }
+    ctx.beginPath();
+    if (traceFrontPolyline(ctx, spPts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius, true)) {
+      ctx.strokeStyle = isSelProv
+        ? '#fbbf24'
+        : isHovProv
+        ? '#ffffff'
+        : liveP.owner === playerIso
+        ? 'rgba(186, 230, 253, 0.94)'
+        : 'rgba(2, 6, 23, 0.9)';
+      ctx.lineWidth = isSelProv ? Math.max(1.8, 2.2 * effDpr) : borderLineW * 1.15;
       ctx.stroke();
     }
 
-    if (showProvLabels && cvz > 0.16 && (zoom >= 1.75 || isSelProv || isHovProv || liveP.owner === playerIso)) {
+    if (showProvLabels && cvz > 0.16 && (zoom >= 1.7 || isSelProv || isHovProv || liveP.owner === playerIso)) {
       visibleProvLabels.push({
         x: scx,
         y: scy,
         name: cleanProvName(liveP.name),
-        subInfo: (isSelProv || isHovProv || showProvSubInfo) ? fmtProvInfoSub(liveP, lang) : '',
+        subInfo: isSelProv || isHovProv || showProvSubInfo ? fmtProvInfoSub(liveP, lang) : '',
         isSelected: isSelProv,
         isHovered: isHovProv,
         isCapital: Boolean(liveP.isCapital),
@@ -1048,99 +1668,182 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 6b3. Inter-region borders for grouped over-split countries (no municipality spiderweb!)
-  if (showProvinces && cache.regionBorderSegments.length > 0) {
-    ctx.beginPath();
-    for (let i = 0; i < cache.regionBorderSegments.length; i++) {
-      const [sa, sb, mx, my, mz] = cache.regionBorderSegments[i];
-      if (mx * viewX + my * viewY + mz * viewZ < 0.02) continue;
-      const [ax, ay, az] = rotatePointToView(sa.lonRad, sa.cosLat, sa.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-      const [bx, by, bz] = rotatePointToView(sb.lonRad, sb.cosLat, sb.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-      if (az < 0 || bz < 0) continue;
-      ctx.moveTo(cx + ax * radius, cy - ay * radius);
-      ctx.lineTo(cx + bx * radius, cy - by * radius);
+  // 6b3. TOPOLOGICAL BORDER ENGINE (Zero double strokes, zero misaligned seams, zero horizon limb chords!)
+  // Pass 1: Internal province / real-region borders
+  // Pass 2: True coastlines
+  // Pass 3: Live international borders (ownerA !== ownerB)
+  // Pass 4: Highlighted Player / Selected Country / Selected Province perimeter
+  const enemySet = new Set<string>();
+  for (const w of Object.values(state.wars)) {
+    if (w.attackers.includes(playerIso)) for (const id of w.defenders) enemySet.add(id);
+    if (w.defenders.includes(playerIso)) for (const id of w.attackers) enemySet.add(id);
+  }
+
+  const arcs = cache.borderArcs;
+  const provBorderArcs: GlobeBorderArc[] = [];
+  const coastArcs: GlobeBorderArc[] = [];
+  const intlArcs: GlobeBorderArc[] = [];
+  const selCountryArcs: GlobeBorderArc[] = [];
+  const playerCountryArcs: GlobeBorderArc[] = [];
+  const enemyCountryArcs: GlobeBorderArc[] = [];
+  const hovProvArcs: GlobeBorderArc[] = [];
+  const selProvArcs: GlobeBorderArc[] = [];
+
+  for (let i = 0; i < arcs.length; i++) {
+    const arc = arcs[i];
+    const dot = arc.cx * fx + arc.cy * fy + arc.cz * fz;
+    const sinCap = Math.sqrt(Math.max(0, 1 - arc.minDot * arc.minDot));
+    if (arc.minDot > 0 && dot < -sinCap - 0.04) continue;
+
+    const p1Live = state.provinces[arc.p1];
+    const o1 = p1Live?.owner || arc.c1;
+
+    if (arc.p2 === -1) {
+      coastArcs.push(arc);
+      if (selectedCountryId && o1 === selectedCountryId) selCountryArcs.push(arc);
+      else if (playerIso && o1 === playerIso) playerCountryArcs.push(arc);
+      else if (enemySet.has(o1)) enemyCountryArcs.push(arc);
+    } else {
+      const p2Live = state.provinces[arc.p2];
+      const o2 = p2Live?.owner || arc.c2;
+      if (o1 !== o2) {
+        intlArcs.push(arc);
+        if (selectedCountryId && (o1 === selectedCountryId || o2 === selectedCountryId)) {
+          selCountryArcs.push(arc);
+        } else if (playerIso && (o1 === playerIso || o2 === playerIso)) {
+          playerCountryArcs.push(arc);
+        } else if (enemySet.has(o1) || enemySet.has(o2)) {
+          enemyCountryArcs.push(arc);
+        }
+      } else if (showProvinces && !arc.sameGroup && !(isDragging && zoom < 1.35)) {
+        provBorderArcs.push(arc);
+      }
     }
-    ctx.strokeStyle = `rgba(2, 6, 23, ${Math.min(0.65, provBorderAlpha + 0.08)})`;
-    ctx.lineWidth = Math.max(0.6, provBorderW * 1.1);
+
+    if (selectedProvinceId != null) {
+      if (selectedGroup) {
+        const g1 = cache.groupedRegionByProvId.get(arc.p1);
+        const g2 = arc.p2 !== -1 ? cache.groupedRegionByProvId.get(arc.p2) : undefined;
+        const m1 = g1?.key === selectedGroup.key;
+        const m2 = g2?.key === selectedGroup.key;
+        if (m1 !== m2) selProvArcs.push(arc);
+      } else if (arc.p1 === selectedProvinceId || arc.p2 === selectedProvinceId) {
+        selProvArcs.push(arc);
+      }
+    }
+    if (hoveredProvinceId != null) {
+      if (hoveredGroup) {
+        const g1 = cache.groupedRegionByProvId.get(arc.p1);
+        const g2 = arc.p2 !== -1 ? cache.groupedRegionByProvId.get(arc.p2) : undefined;
+        const m1 = g1?.key === hoveredGroup.key;
+        const m2 = g2?.key === hoveredGroup.key;
+        if (m1 !== m2) hovProvArcs.push(arc);
+      } else if (arc.p1 === hoveredProvinceId || arc.p2 === hoveredProvinceId) {
+        hovProvArcs.push(arc);
+      }
+    }
+  }
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Pass 1: Internal province / real-region borders
+  if (provBorderArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < provBorderArcs.length; i++) {
+      traceFrontPolyline(ctx, provBorderArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = `rgba(2, 6, 23, ${provBorderAlpha})`;
+    ctx.lineWidth = provBorderW;
     ctx.stroke();
   }
 
-  // 6b4. Crisp International Country Borders drawn ON TOP of all province fills & interior lines
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < cache.entries.length; i++) {
-      const c = cache.entries[i];
-      const isSelCountry = c.iso3 === selectedCountryId;
-      const isPlayerCountry = c.iso3 === playerIso;
-      const isPriority = isSelCountry || isPlayerCountry;
-      if ((pass === 0 && isPriority) || (pass === 1 && !isPriority)) continue;
-      if (c.areaScore < 9000) {
-        const dot = c.centerX * viewX + c.centerY * viewY + c.centerZ * viewZ;
-        if (dot < -0.22) continue;
-      }
-      ctx.beginPath();
-      let hasPath = false;
-      for (let r = 0; r < c.rings.length; r++) {
-        const ring = c.rings[r];
-        let anyFront = false;
-        const projected: [number, number, number][] = new Array(ring.length);
-        for (let k = 0; k < ring.length; k++) {
-          const sp = ring[k];
-          const pt = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-          projected[k] = pt;
-          if (pt[2] >= 0) anyFront = true;
-        }
-        if (!anyFront) continue;
-        const clipped = clipRingToFrontHemisphere(projected);
-        if (clipped.length < 3) continue;
-        hasPath = true;
-        ctx.moveTo(cx + clipped[0][0] * radius, cy - clipped[0][1] * radius);
-        for (let k = 1; k < clipped.length; k++) {
-          ctx.lineTo(cx + clipped[k][0] * radius, cy - clipped[k][1] * radius);
-        }
-        ctx.closePath();
-      }
-      if (!hasPath) continue;
-      ctx.strokeStyle = isSelCountry
-        ? 'rgba(251, 191, 36, 0.96)'
-        : isPlayerCountry
-        ? 'rgba(186, 230, 253, 0.88)'
-        : 'rgba(2, 6, 23, 0.82)';
-      ctx.lineWidth = isSelCountry
-        ? borderLineW * 1.9
-        : isPlayerCountry
-        ? borderLineW * 1.65
-        : borderLineW * 1.15;
-      ctx.stroke();
+  // Pass 2: True coastlines
+  if (coastArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < coastArcs.length; i++) {
+      traceFrontPolyline(ctx, coastArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
     }
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.72)';
+    ctx.lineWidth = Math.max(0.75, borderLineW * 0.92);
+    ctx.stroke();
+  }
+
+  // Pass 3: Live international borders (ownerA !== ownerB)
+  if (intlArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < intlArcs.length; i++) {
+      traceFrontPolyline(ctx, intlArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.94)';
+    ctx.lineWidth = borderLineW * 1.28;
+    ctx.stroke();
+  }
+
+  // Pass 4a: War-enemy country borders
+  if (enemyCountryArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < enemyCountryArcs.length; i++) {
+      traceFrontPolyline(ctx, enemyCountryArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.92)';
+    ctx.lineWidth = borderLineW * 1.55;
+    ctx.stroke();
+  }
+
+  // Pass 4b: Player country borders
+  if (playerCountryArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < playerCountryArcs.length; i++) {
+      traceFrontPolyline(ctx, playerCountryArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.94)';
+    ctx.lineWidth = borderLineW * 1.65;
+    ctx.stroke();
+  }
+
+  // Pass 4c: Selected country borders
+  if (selCountryArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < selCountryArcs.length; i++) {
+      traceFrontPolyline(ctx, selCountryArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.98)';
+    ctx.lineWidth = borderLineW * 1.95;
+    ctx.stroke();
+  }
+
+  // Pass 4d: Hovered & Selected province / real-region perimeter
+  if (hovProvArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < hovProvArcs.length; i++) {
+      traceFrontPolyline(ctx, hovProvArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = Math.max(1.05, 1.3 * effDpr);
+    ctx.stroke();
+  }
+  if (selProvArcs.length > 0) {
+    ctx.beginPath();
+    for (let i = 0; i < selProvArcs.length; i++) {
+      traceFrontPolyline(ctx, selProvArcs[i].pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius);
+    }
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = Math.max(1.65, 2.2 * effDpr);
+    ctx.stroke();
   }
 
   // 6c. Lakes directly on the 3D sphere
   for (let i = 0; i < cache.lakes.length; i++) {
     const lk = cache.lakes[i];
     if (!lk.isMajor && zoom < 2.2) continue;
-    const dot = lk.centerX * viewX + lk.centerY * viewY + lk.centerZ * viewZ;
-    if (dot < -0.08) continue;
-    const proj: [number, number, number][] = [];
-    let anyFront = false;
-    for (let k = 0; k < lk.pts.length; k++) {
-      const sp = lk.pts[k];
-      const pt = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-      proj.push(pt);
-      if (pt[2] >= 0) anyFront = true;
-    }
-    if (!anyFront) continue;
-    const clipped = clipRingToFrontHemisphere(proj);
-    if (clipped.length < 3) continue;
+    if (lk.centerX * fx + lk.centerY * fy + lk.centerZ * fz < -0.06) continue;
     ctx.beginPath();
-    ctx.moveTo(cx + clipped[0][0] * radius, cy - clipped[0][1] * radius);
-    for (let k = 1; k < clipped.length; k++) {
-      ctx.lineTo(cx + clipped[k][0] * radius, cy - clipped[k][1] * radius);
-    }
-    ctx.closePath();
-    ctx.fillStyle = '#0e365e';
+    if (!traceFrontRing(ctx, lk.pts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) continue;
+    ctx.fillStyle = '#0e3a66';
     ctx.fill();
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
-    ctx.lineWidth = Math.max(0.6, 0.7 * effDpr);
+    ctx.lineWidth = Math.max(0.55, 0.7 * effDpr);
     ctx.stroke();
   }
 
@@ -1150,15 +1853,15 @@ export function drawOrthographicGlobe(
     ctx.lineJoin = 'round';
     for (let i = 0; i < cache.rivers.length; i++) {
       const rv = cache.rivers[i];
-      if (!rv.isMajor && zoom < 2.4) continue;
+      if (!rv.isMajor && zoom < 2.5) continue;
       ctx.beginPath();
       let started = false;
       for (let k = 0; k < rv.pts.length; k++) {
         const sp = rv.pts[k];
-        const [vx, vy, vz] = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-        if (vz >= 0.01) {
-          const px = cx + vx * radius;
-          const py = cy - vy * radius;
+        const vz = sp.x * fx + sp.y * fy + sp.z * fz;
+        if (vz >= 0) {
+          const px = cx + (sp.x * rx + sp.y * ry + sp.z * rz) * radius;
+          const py = cy - (sp.x * ux + sp.y * uy + sp.z * uz) * radius;
           if (!started) {
             ctx.moveTo(px, py);
             started = true;
@@ -1169,27 +1872,24 @@ export function drawOrthographicGlobe(
           started = false;
         }
       }
-      ctx.strokeStyle = rv.isMajor ? 'rgba(56, 189, 248, 0.62)' : 'rgba(56, 189, 248, 0.42)';
-      ctx.lineWidth = Math.max(0.8, Math.min(2.6, rv.width * 0.65 * effDpr * Math.sqrt(Math.min(zoom, 8))));
+      ctx.strokeStyle = rv.isMajor ? 'rgba(56, 189, 248, 0.58)' : 'rgba(56, 189, 248, 0.36)';
+      ctx.lineWidth = Math.max(0.7, rv.width * 0.5 * effDpr * Math.min(2.2, zoom * 0.42));
       ctx.stroke();
     }
   }
 
   if (showCanals) {
-    ctx.save();
-    ctx.setLineDash([4 * effDpr, 3 * effDpr]);
     for (let i = 0; i < cache.canals.length; i++) {
       const cn = cache.canals[i];
-      const rawCanal = cn.canalIndex !== undefined ? WORLD_CANALS[cn.canalIndex] : null;
-      if (rawCanal && !getCanalAvailable(rawCanal, state.scenarioId, state.day)) continue;
+      const def = cn.canalIndex !== undefined ? WORLD_CANALS[cn.canalIndex] : null;
+      if (def && !getCanalAvailable(def, state.scenarioId, state.day)) continue;
       ctx.beginPath();
       let started = false;
       for (let k = 0; k < cn.pts.length; k++) {
         const sp = cn.pts[k];
-        const [vx, vy, vz] = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-        if (vz >= 0.01) {
-          const px = cx + vx * radius;
-          const py = cy - vy * radius;
+        if (sp.x * fx + sp.y * fy + sp.z * fz >= 0) {
+          const px = cx + (sp.x * rx + sp.y * ry + sp.z * rz) * radius;
+          const py = cy - (sp.x * ux + sp.y * uy + sp.z * uz) * radius;
           if (!started) {
             ctx.moveTo(px, py);
             started = true;
@@ -1200,129 +1900,49 @@ export function drawOrthographicGlobe(
           started = false;
         }
       }
-      ctx.strokeStyle = '#67e8f9';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
       ctx.lineWidth = Math.max(1.2, 1.5 * effDpr);
       ctx.stroke();
     }
-    ctx.restore();
   }
 
-  // 6e. Country Borders on top of provinces & rivers
-  for (let i = 0; i < cache.entries.length; i++) {
-    const c = cache.entries[i];
-    if (c.areaScore < 9000) {
-      const dot = c.centerX * viewX + c.centerY * viewY + c.centerZ * viewZ;
-      if (dot < -0.22) continue;
-    }
-
-    const isSelected = c.iso3 === selectedCountryId;
-    const isPlayer = c.iso3 === playerIso;
-    ctx.beginPath();
-    let hasPath = false;
-    for (let r = 0; r < c.rings.length; r++) {
-      const ring = c.rings[r];
-      let anyFront = false;
-      const projected: [number, number, number][] = new Array(ring.length);
-      for (let k = 0; k < ring.length; k++) {
-        const sp = ring[k];
-        const pt = rotatePointToView(sp.lonRad, sp.cosLat, sp.sinLat, centerLonRad, cosCenterLat, sinCenterLat);
-        projected[k] = pt;
-        if (pt[2] >= 0) anyFront = true;
-      }
-      if (!anyFront) continue;
-      const clipped = clipRingToFrontHemisphere(projected);
-      if (clipped.length < 3) continue;
-      hasPath = true;
-      ctx.moveTo(cx + clipped[0][0] * radius, cy - clipped[0][1] * radius);
-      for (let k = 1; k < clipped.length; k++) {
-        ctx.lineTo(cx + clipped[k][0] * radius, cy - clipped[k][1] * radius);
-      }
-      ctx.closePath();
-    }
-    if (!hasPath) continue;
-
-    if (isSelected) {
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = Math.max(2.0, 2.4 * effDpr);
-    } else if (isPlayer) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = Math.max(1.55, 1.9 * effDpr);
-    } else {
-      ctx.strokeStyle = 'rgba(2, 6, 23, 0.8)';
-      ctx.lineWidth = borderLineW;
-    }
+  // 6e. Antarctica ice shelf
+  ctx.beginPath();
+  if (traceFrontRing(ctx, cache.antarcticaRing, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) {
+    ctx.fillStyle = '#dce8f4';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 184, 214, 0.65)';
+    ctx.lineWidth = Math.max(0.8, 1.0 * effDpr);
     ctx.stroke();
   }
 
-  // 6f. Antarctica icy landmass & stations
-  {
-    const antProj: [number, number, number][] = ANTARCTICA_LON_LAT_RING.map(([lonDeg, latDeg]) => {
-      const lr = lonDeg * DEG2RAD;
-      const ar = latDeg * DEG2RAD;
-      return rotatePointToView(lr, Math.cos(ar), Math.sin(ar), centerLonRad, cosCenterLat, sinCenterLat);
-    });
-    if (antProj.some((pt) => pt[2] >= 0)) {
-      const antClip = clipRingToFrontHemisphere(antProj);
-      if (antClip.length >= 3) {
-        ctx.beginPath();
-        ctx.moveTo(cx + antClip[0][0] * radius, cy - antClip[0][1] * radius);
-        for (let k = 1; k < antClip.length; k++) {
-          ctx.lineTo(cx + antClip[k][0] * radius, cy - antClip[k][1] * radius);
-        }
-        ctx.closePath();
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
-        ctx.lineWidth = Math.max(0.8, 0.9 * effDpr);
-        ctx.stroke();
-      }
-    }
-  }
-  for (let i = 0; i < ANTARCTIC_BASES.length; i++) {
-    const base = ANTARCTIC_BASES[i];
-    const [vx, vy, vz] = rotatePointToView(
-      base.lonDeg * DEG2RAD,
-      Math.cos(base.latDeg * DEG2RAD),
-      Math.sin(base.latDeg * DEG2RAD),
-      centerLonRad,
-      cosCenterLat,
-      sinCenterLat
-    );
+  // 6f. Antarctic Research Bases
+  for (let i = 0; i < cache.antarcticaBases.length; i++) {
+    const base = cache.antarcticaBases[i];
+    const vz = base.x * fx + base.y * fy + base.z * fz;
     if (vz < 0.08) continue;
-    const bx = cx + vx * radius;
-    const by = cy - vy * radius;
-    const isMine = base.countryIso3 === playerIso || base.secondaryIso3 === playerIso;
-    const sz = (isMine ? 4.4 : 3.0) * effDpr;
+    const bx = cx + (base.x * rx + base.y * ry + base.z * rz) * radius;
+    const by = cy - (base.x * ux + base.y * uy + base.z * uz) * radius;
+    if (bx < -20 || bx > cw + 20 || by < -20 || by > ch + 20) continue;
+    const isMine = base.countryIso3 === playerIso;
+    const sz = (isMine ? 3.8 : 2.8) * effDpr;
     ctx.beginPath();
-    ctx.moveTo(bx, by - sz);
-    ctx.lineTo(bx + sz, by);
-    ctx.lineTo(bx, by + sz);
-    ctx.lineTo(bx - sz, by);
-    ctx.closePath();
-    ctx.fillStyle = isMine ? '#fbbf24' : '#38bdf8';
+    ctx.arc(bx, by, sz, 0, Math.PI * 2);
+    ctx.fillStyle = isMine ? '#f59e0b' : state.countries[base.countryIso3]?.color || '#38bdf8';
     ctx.fill();
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = Math.max(0.8, 0.9 * effDpr);
+    ctx.lineWidth = Math.max(0.7, 0.85 * effDpr);
     ctx.stroke();
-
-    if (vz > 0.25 && (isMine || i < 8 || zoom >= 2.2)) {
-      ctx.font = `${isMine ? '700' : '600'} ${Math.round(8.2 * effDpr)}px Inter, system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = isMine ? '#fde68a' : '#0f172a';
-      ctx.fillText(base.countryIso3, bx, by + sz + 1.5 * effDpr);
-    }
   }
 
-  // 6g. Strategic Straits / Chokepoints markers
+  // 6g. Strategic Straits markers
   if (showStraits) {
-    for (let i = 0; i < STRATEGIC_STRAITS.length; i++) {
-      const s = STRATEGIC_STRAITS[i];
-      const latR = s.lat * DEG2RAD;
-      const [vx, vy, vz] = rotatePointToView(s.lon * DEG2RAD, Math.cos(latR), Math.sin(latR), centerLonRad, cosCenterLat, sinCenterLat);
+    for (let i = 0; i < cache.straitMarkers.length; i++) {
+      const s = cache.straitMarkers[i];
+      const vz = s.x * fx + s.y * fy + s.z * fz;
       if (vz < 0.12) continue;
-      const sx = cx + vx * radius;
-      const sy = cy - vy * radius;
+      const sx = cx + (s.x * rx + s.y * ry + s.z * rz) * radius;
+      const sy = cy - (s.x * ux + s.y * uy + s.z * uz) * radius;
       if (sx < -20 || sx > cw + 20 || sy < -20 || sy > ch + 20) continue;
       const stState = state.straitStates?.[s.id];
       const col =
@@ -1331,8 +1951,7 @@ export function drawOrthographicGlobe(
           : stState?.policy === 'restricted' || stState?.policy === 'toll'
           ? '#fbbf24'
           : '#22d3ee';
-      const r = 3.8 * effDpr;
-      ctx.save();
+      const r = 3.5 * effDpr;
       ctx.beginPath();
       ctx.moveTo(sx, sy - r * 1.2);
       ctx.lineTo(sx + r * 1.2, sy);
@@ -1344,8 +1963,8 @@ export function drawOrthographicGlobe(
       ctx.strokeStyle = '#020617';
       ctx.lineWidth = Math.max(0.9, 1.0 * effDpr);
       ctx.stroke();
-      if (zoom >= 2.2) {
-        ctx.font = `600 ${Math.round(8.2 * effDpr)}px Inter, system-ui, sans-serif`;
+      if (zoom >= 2.4 && !isDragging) {
+        ctx.font = `600 ${Math.round(8.2 * effDpr)}px "Plus Jakarta Sans", system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.lineWidth = 2.2 * effDpr;
@@ -1355,34 +1974,28 @@ export function drawOrthographicGlobe(
         ctx.fillStyle = col;
         ctx.fillText(lbl, sx, sy + r * 1.45);
       }
-      ctx.restore();
     }
   }
 
   // 6h. Province Capital Stars & Building Mini-Badges
   for (let i = 0; i < cache.provinces.length; i++) {
     const p = cache.provinces[i];
+    if (cache.groupedCores.has(p.core) && !state.provinces[p.id]?.isCapital) continue;
     const liveProv = state.provinces[p.id];
     if (!Boolean(liveProv?.isCapital ?? p.isCapital)) continue;
-    const [vx, vy, vz] = rotatePointToView(
-      p.centerLonRad,
-      Math.cos(p.centerLatRad),
-      Math.sin(p.centerLatRad),
-      centerLonRad,
-      cosCenterLat,
-      sinCenterLat
-    );
+    const vz = p.centerX * fx + p.centerY * fy + p.centerZ * fz;
     if (vz < 0.14) continue;
-    const sx = cx + vx * radius;
-    const sy = cy - vy * radius;
+    const sx = cx + (p.centerX * rx + p.centerY * ry + p.centerZ * rz) * radius;
+    const sy = cy - (p.centerX * ux + p.centerY * uy + p.centerZ * uz) * radius;
     if (sx < -20 || sx > cw + 20 || sy < -20 || sy > ch + 20) continue;
-    const r = (liveProv?.owner === playerIso ? 3.5 : 2.3) * effDpr;
+    const isMine = liveProv?.owner === playerIso;
+    const r = (isMine ? 3.8 : 2.5) * effDpr;
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fillStyle = liveProv?.owner === playerIso ? '#fbbf24' : '#f8fafc';
+    ctx.fillStyle = isMine ? '#fbbf24' : '#f8fafc';
     ctx.fill();
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = Math.max(0.7, 0.85 * effDpr);
+    ctx.lineWidth = Math.max(0.75, 0.9 * effDpr);
     ctx.stroke();
   }
 
@@ -1410,62 +2023,61 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 7. Army Movement Arrows / Naval Sea Routes directly on the 3D sphere
+  // 7. Army Movement Arrows / Naval Sea Routes
   const visibleArmies: ArmyUnit[] = [];
-  for (const a of Object.values(state.armies)) {
+  for (const id in state.armies) {
+    const a = state.armies[id];
     if (a.manpower <= 0) continue;
-    const isMine = a.ownerId === playerIso;
-    if (!isMine && !isUnitVisibleToPlayer(state, a, playerIso, foreignUnitVisibility)) continue;
-    visibleArmies.push(a);
+    if (a.ownerId === playerIso || isUnitVisibleToPlayer(state, a, playerIso, foreignUnitVisibility)) {
+      visibleArmies.push(a);
+    }
   }
 
   for (let i = 0; i < visibleArmies.length; i++) {
     const a = visibleArmies[i];
     const isMine = a.ownerId === playerIso;
-    const isSel = selArmySet.has(a.id);
+    const isSel = Boolean(selArmySet && selArmySet.has(a.id));
     if (!isMine && !isSel && !state.countries[playerIso]?.relations[a.ownerId]?.atWar && zoom < 2.1) continue;
 
     let fromPos: [number, number, number] | null = null;
     if (isNavalUnit(a.unitType)) {
       const wp = getNavalWorldPosition(a, state);
-      fromPos = projectWorldXY(wp.x, wp.y);
+      fromPos = projectXY(wp.x, wp.y);
     } else {
       const pEntry = cache.provinceById.get(a.provinceId);
       const liveP = state.provinces[a.provinceId];
       if (pEntry) {
-        const [vx, vy, vz] = rotatePointToView(pEntry.centerLonRad, Math.cos(pEntry.centerLatRad), Math.sin(pEntry.centerLatRad), centerLonRad, cosCenterLat, sinCenterLat);
-        fromPos = [cx + vx * radius, cy - vy * radius, vz];
+        const vz = pEntry.centerX * fx + pEntry.centerY * fy + pEntry.centerZ * fz;
+        fromPos = [
+          cx + (pEntry.centerX * rx + pEntry.centerY * ry + pEntry.centerZ * rz) * radius,
+          cy - (pEntry.centerX * ux + pEntry.centerY * uy + pEntry.centerZ * uz) * radius,
+          vz,
+        ];
       } else if (liveP) {
-        fromPos = projectWorldXY(liveP.cx, liveP.cy);
+        fromPos = projectXY(liveP.cx, liveP.cy);
       }
     }
     if (!fromPos || fromPos[2] < 0.05) continue;
 
     const targetWorldPts: Array<[number, number]> = [];
     if (isNavalUnit(a.unitType) && a.seaWaypoints && a.seaWaypoints.length > 0) {
-      for (const wp of a.seaWaypoints) {
-        targetWorldPts.push([wp.x, wp.y]);
-      }
+      for (const wp of a.seaWaypoints) targetWorldPts.push([wp.x, wp.y]);
     } else if (a.targetSeaX != null && a.targetSeaY != null) {
       targetWorldPts.push([a.targetSeaX, a.targetSeaY]);
     } else if (a.targetProvinceId != null) {
       const destP = state.provinces[a.targetProvinceId];
       if (destP) targetWorldPts.push([destP.cx, destP.cy]);
-      if (a.routeQueue && a.routeQueue.length > 0) {
+      if (a.routeQueue) {
         for (const rpid of a.routeQueue) {
           const rp = state.provinces[rpid];
           if (rp) targetWorldPts.push([rp.cx, rp.cy]);
         }
       }
     }
-
     if (targetWorldPts.length === 0) continue;
 
     const projChain: [number, number, number][] = [fromPos];
-    for (const [wx, wy] of targetWorldPts) {
-      projChain.push(projectWorldXY(wx, wy));
-    }
-    if (projChain.length < 2) continue;
+    for (const [wx, wy] of targetWorldPts) projChain.push(projectXY(wx, wy));
 
     ctx.save();
     ctx.beginPath();
@@ -1483,7 +2095,7 @@ export function drawOrthographicGlobe(
       }
     }
     ctx.setLineDash(isSel ? [6 * effDpr, 3 * effDpr] : [4 * effDpr, 4 * effDpr]);
-    ctx.strokeStyle = isSel ? '#fbbf24' : isMine ? '#38bdf8' : 'rgba(244, 63, 94, 0.78)';
+    ctx.strokeStyle = isSel ? '#fbbf24' : isMine ? '#38bdf8' : 'rgba(244, 63, 94, 0.8)';
     ctx.lineWidth = (isSel ? 2.4 : 1.7) * effDpr;
     ctx.stroke();
 
@@ -1504,56 +2116,49 @@ export function drawOrthographicGlobe(
     ctx.restore();
   }
 
-  // 8. Soft inner limb shading for realistic sphere depth
+  // 8. Soft Orbital Specular & Inner Limb Shading for luxury 3D sphere depth
   const limbGrad = ctx.createRadialGradient(
-    cx - radius * 0.25,
-    cy - radius * 0.22,
-    radius * 0.45,
+    cx - radius * 0.28,
+    cy - radius * 0.24,
+    radius * 0.36,
     cx,
     cy,
     radius
   );
-  limbGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
-  limbGrad.addColorStop(0.75, 'rgba(2, 6, 23, 0.05)');
-  limbGrad.addColorStop(1, 'rgba(2, 6, 23, 0.46)');
+  limbGrad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
+  limbGrad.addColorStop(0.7, 'rgba(2, 6, 23, 0.03)');
+  limbGrad.addColorStop(1, 'rgba(2, 6, 23, 0.44)');
   ctx.fillStyle = limbGrad;
   ctx.fillRect(0, 0, cw, ch);
 
   ctx.restore();
 
-  // 9. Crisp atmosphere rim ring (only when rim visible)
+  // 9. Crisp Atmosphere Rim Ring
   if (radius < Math.max(cw, ch) * 1.1) {
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
-    ctx.lineWidth = Math.max(1.2, 1.3 * effDpr);
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.46)';
+    ctx.lineWidth = Math.max(1.2, 1.4 * effDpr);
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // 10. Country & Province Labels (collision-avoided)
+  // 10. Country & Province / Region Labels (collision-avoided)
   const placedBoxes: Array<[number, number, number, number]> = [];
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const labelCandidates = cache.entries
-    .filter((c) => c.iso3 === playerIso || c.iso3 === selectedCountryId || c.areaScore > (zoom >= 1.5 ? 1100 : 3200))
-    .sort((a, b) => {
-      const aPri = a.iso3 === playerIso || a.iso3 === selectedCountryId ? 1e9 : a.areaScore;
-      const bPri = b.iso3 === playerIso || b.iso3 === selectedCountryId ? 1e9 : b.areaScore;
-      return bPri - aPri;
-    });
-
   if (zoom < 4.5) {
+    const labelCandidates = cache.entries
+      .filter((c) => c.iso3 === playerIso || c.iso3 === selectedCountryId || c.areaScore > (zoom >= 1.5 ? 1100 : 3200))
+      .sort((a, b) => {
+        const aPri = a.iso3 === playerIso || a.iso3 === selectedCountryId ? 1e9 : a.areaScore;
+        const bPri = b.iso3 === playerIso || b.iso3 === selectedCountryId ? 1e9 : b.areaScore;
+        return bPri - aPri;
+      });
+
     for (let i = 0; i < labelCandidates.length; i++) {
       const c = labelCandidates[i];
-      const [vx, vy, vz] = rotatePointToView(
-        c.centerLonRad,
-        Math.cos(c.centerLatRad),
-        Math.sin(c.centerLatRad),
-        centerLonRad,
-        cosCenterLat,
-        sinCenterLat
-      );
+      const vz = c.centerX * fx + c.centerY * fy + c.centerZ * fz;
       const isPriority = c.iso3 === playerIso || c.iso3 === selectedCountryId;
       if (vz < (isPriority ? 0.12 : 0.3)) continue;
 
@@ -1561,14 +2166,14 @@ export function drawOrthographicGlobe(
       if (!country) continue;
       const rawName = (lang === 'en' ? country.nameEN : country.nameTR) || c.iso3;
       const label = rawName.length > 18 ? rawName.slice(0, 16) + '…' : rawName;
-      const sx = cx + vx * radius;
-      const sy = cy - vy * radius;
+      const sx = cx + (c.centerX * rx + c.centerY * ry + c.centerZ * rz) * radius;
+      const sy = cy - (c.centerX * ux + c.centerY * uy + c.centerZ * uz) * radius;
       if (sx < -40 || sx > cw + 40 || sy < -30 || sy > ch + 30) continue;
 
       const fontPx = Math.round(
-        (isPriority ? 11.5 : c.areaScore > 20000 ? 11 : 9.5) * effDpr * (showProvLabels ? 0.92 : 1)
+        (isPriority ? 11.5 : c.areaScore > 20000 ? 11 : 9.4) * effDpr * (showProvLabels ? 0.92 : 1)
       );
-      ctx.font = `${isPriority ? '700' : '600'} ${fontPx}px Inter, system-ui, sans-serif`;
+      ctx.font = `${isPriority ? '700' : '600'} ${fontPx}px "Plus Jakarta Sans", system-ui, sans-serif`;
       const tw = ctx.measureText(label).width;
       const th = fontPx * 1.25;
       const x1 = sx - tw * 0.5 - 3;
@@ -1591,9 +2196,9 @@ export function drawOrthographicGlobe(
 
       const fade = Math.min(1, Math.max(0.4, (vz - 0.15) * 1.8));
       const zoomFade = zoom >= 2.4 ? Math.max(0.28, 1 - (zoom - 2.4) / 2.2) : 1;
-      ctx.globalAlpha = (showProvLabels && !isPriority ? fade * 0.5 : isPriority ? 1 : fade) * zoomFade;
+      ctx.globalAlpha = (showProvLabels && !isPriority ? fade * 0.52 : isPriority ? 1 : fade) * zoomFade;
       ctx.lineWidth = Math.max(2.4, 2.8 * effDpr);
-      ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
       ctx.strokeText(label, sx, sy);
       ctx.fillStyle = isPriority ? (c.iso3 === selectedCountryId ? '#fde68a' : '#bae6fd') : '#f1f5f9';
       ctx.fillText(label, sx, sy);
@@ -1618,7 +2223,7 @@ export function drawOrthographicGlobe(
       const lbl = pl.name.length > 20 ? pl.name.slice(0, 19) + '…' : pl.name;
       const isFocus = pl.isSelected || pl.isHovered;
       const activeFont = isFocus ? Math.round(pFont * 1.12) : pl.isCapital ? Math.round(pFont * 1.05) : pFont;
-      ctx.font = `${isFocus || pl.isCapital ? '700' : '600'} ${activeFont}px Inter, system-ui, sans-serif`;
+      ctx.font = `${isFocus || pl.isCapital ? '700' : '600'} ${activeFont}px "Plus Jakarta Sans", system-ui, sans-serif`;
       const tw = ctx.measureText(lbl).width;
       const hasSub = Boolean(pl.subInfo);
       const subW = hasSub ? pl.subInfo.length * subFont * 0.56 : 0;
@@ -1632,7 +2237,6 @@ export function drawOrthographicGlobe(
 
       if (!isFocus) {
         let hit = false;
-        // Avoid colliding with already-placed province labels
         for (let j = 0; j < provBoxes.length; j++) {
           const b = provBoxes[j];
           if (x1 < b[2] && x2 > b[0] && y1 < b[3] && y2 > b[1]) {
@@ -1640,7 +2244,6 @@ export function drawOrthographicGlobe(
             break;
           }
         }
-        // Only avoid country labels when zoomed out far
         if (!hit && zoom < 2.2) {
           for (let j = 0; j < placedBoxes.length; j++) {
             const b = placedBoxes[j];
@@ -1657,18 +2260,18 @@ export function drawOrthographicGlobe(
 
       if (isFocus) {
         ctx.save();
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 0.94;
         drawRoundedRectPath(ctx, x1 - 3 * effDpr, y1 - 1 * effDpr, x2 - x1 + 6 * effDpr, y2 - y1 + 2 * effDpr, 4 * effDpr);
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
         ctx.fill();
-        ctx.strokeStyle = pl.isSelected ? '#fbbf24' : 'rgba(255, 255, 255, 0.6)';
-        ctx.lineWidth = 1.0 * effDpr;
+        ctx.strokeStyle = pl.isSelected ? '#fbbf24' : 'rgba(255, 255, 255, 0.65)';
+        ctx.lineWidth = 1.05 * effDpr;
         ctx.stroke();
         ctx.restore();
       }
 
       ctx.globalAlpha = isFocus ? 1 : pl.isCapital ? 0.96 : 0.9;
-      ctx.font = `${isFocus || pl.isCapital ? '700' : '600'} ${activeFont}px Inter, system-ui, sans-serif`;
+      ctx.font = `${isFocus || pl.isCapital ? '700' : '600'} ${activeFont}px "Plus Jakarta Sans", system-ui, sans-serif`;
       ctx.lineWidth = Math.max(2.2, 2.5 * effDpr);
       ctx.strokeStyle = 'rgba(2, 6, 23, 0.94)';
       const titleText = pl.isCapital ? `★ ${lbl}` : lbl;
@@ -1677,19 +2280,19 @@ export function drawOrthographicGlobe(
       ctx.fillText(titleText, pl.x, ly);
 
       if (hasSub) {
-        ctx.font = `500 ${subFont}px Inter, system-ui, sans-serif`;
+        ctx.font = `500 ${subFont}px "JetBrains Mono", monospace`;
         ctx.lineWidth = Math.max(1.8, 2.0 * effDpr);
-        ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
         const sy = ly + activeFont * 0.68 + subFont * 0.35;
         ctx.strokeText(pl.subInfo, pl.x, sy);
-        ctx.fillStyle = pl.isSelected ? '#fcd34d' : '#94a3b8';
+        ctx.fillStyle = pl.isSelected ? '#fcd34d' : '#cbd5e1';
         ctx.fillText(pl.subInfo, pl.x, sy);
       }
     }
   }
   ctx.globalAlpha = 1;
 
-  // 11. Full NATO-style Army & Naval Fleet Counters on the 3D sphere (drawn on top, outside clip? Keep inside screen!)
+  // 11. NATO-style Army & Naval Fleet Counters on the 3D sphere
   interface StackItem {
     sx: number;
     sy: number;
@@ -1715,36 +2318,26 @@ export function drawOrthographicGlobe(
     let key = '';
 
     if (naval && a.isAtOpenSea && a.seaX !== undefined && a.seaY !== undefined) {
-      [sx, sy, vz] = projectWorldXY(a.seaX, a.seaY);
+      [sx, sy, vz] = projectXY(a.seaX, a.seaY);
       key = `sea_${a.ownerId}_${Math.round(a.seaX / 8)}_${Math.round(a.seaY / 8)}`;
     } else if (naval) {
       const wp = getNavalWorldPosition(a, state);
-      [sx, sy, vz] = projectWorldXY(wp.x, wp.y);
+      [sx, sy, vz] = projectXY(wp.x, wp.y);
       key = `port_${a.provinceId}_${a.ownerId}`;
     } else {
       const pEntry = cache.provinceById.get(a.provinceId);
       const liveP = state.provinces[a.provinceId];
       if (pEntry) {
-        const [vx, vy, rvz] = rotatePointToView(
-          pEntry.centerLonRad,
-          Math.cos(pEntry.centerLatRad),
-          Math.sin(pEntry.centerLatRad),
-          centerLonRad,
-          cosCenterLat,
-          sinCenterLat
-        );
-        sx = cx + vx * radius;
-        sy = cy - vy * radius;
-        vz = rvz;
+        vz = pEntry.centerX * fx + pEntry.centerY * fy + pEntry.centerZ * fz;
+        sx = cx + (pEntry.centerX * rx + pEntry.centerY * ry + pEntry.centerZ * rz) * radius;
+        sy = cy - (pEntry.centerX * ux + pEntry.centerY * uy + pEntry.centerZ * uz) * radius;
       } else if (liveP) {
-        [sx, sy, vz] = projectWorldXY(liveP.cx, liveP.cy);
+        [sx, sy, vz] = projectXY(liveP.cx, liveP.cy);
       }
       key = `land_${a.provinceId}_${a.ownerId}`;
     }
 
-    if (vz < 0.1) continue;
-    const distFromCenter = Math.hypot(sx - cx, sy - cy);
-    if (distFromCenter > radius * 1.02) continue;
+    if (vz < 0.1 || Math.hypot(sx - cx, sy - cy) > radius * 1.02) continue;
     if (sx < -40 || sx > cw + 40 || sy < -40 || sy > ch + 40) continue;
 
     const existing = stackMap.get(key);
@@ -1755,7 +2348,7 @@ export function drawOrthographicGlobe(
       existing.totalMp += a.manpower;
       existing.avgMorale =
         (existing.avgMorale * (existing.armies.length - 1) + (a.morale ?? 80)) / existing.armies.length;
-      if (selArmySet.has(a.id)) existing.hasSelected = true;
+      if (selArmySet && selArmySet.has(a.id)) existing.hasSelected = true;
     } else {
       stackMap.set(key, {
         sx,
@@ -1766,7 +2359,7 @@ export function drawOrthographicGlobe(
         totalMp: a.manpower,
         avgMorale: a.morale ?? 80,
         primaryType: a.unitType,
-        hasSelected: selArmySet.has(a.id),
+        hasSelected: Boolean(selArmySet && selArmySet.has(a.id)),
         isMine,
         isWarEnemy,
         isNaval: naval,
@@ -1775,22 +2368,22 @@ export function drawOrthographicGlobe(
   }
 
   for (const st of stackMap.values()) {
-    if (!showFullArmyCounters) {
-      if (!st.isMine && !st.isWarEnemy && !st.hasSelected) continue;
-      const br = (st.hasSelected ? 5.6 : 4.2) * effDpr;
+    const ownerColor = state.countries[st.ownerId]?.color || '#64748b';
+    if (!showFullArmyCounters && !st.hasSelected && !st.isWarEnemy) {
+      const dr = (st.isMine ? 4.4 : 3.4) * effDpr;
       ctx.beginPath();
-      ctx.arc(st.sx, st.sy, br, 0, Math.PI * 2);
-      ctx.fillStyle = st.isMine ? '#38bdf8' : st.isWarEnemy ? '#f43f5e' : '#94a3b8';
+      ctx.arc(st.sx, st.sy, dr, 0, Math.PI * 2);
+      ctx.fillStyle = st.isMine ? '#38bdf8' : ownerColor;
       ctx.fill();
-      ctx.strokeStyle = st.hasSelected ? '#fbbf24' : '#020617';
-      ctx.lineWidth = (st.hasSelected ? 1.8 : 1.0) * effDpr;
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 1.0 * effDpr;
       ctx.stroke();
       if (outArmyHits) {
         outArmyHits.push({
           cssX: st.sx / effDpr,
           cssY: st.sy / effDpr,
-          cssHW: (br + 5 * effDpr) / effDpr,
-          cssHH: (br + 5 * effDpr) / effDpr,
+          cssHW: 8,
+          cssHH: 8,
           provId: st.provId,
           armyIds: st.armies.map((u) => u.id),
           mineIds: st.armies.filter((u) => u.ownerId === playerIso).map((u) => u.id),
@@ -1799,77 +2392,84 @@ export function drawOrthographicGlobe(
       continue;
     }
 
-    const vis = getArmyIntelVisibility(state, playerIso, st.armies[0]);
-    const mpLabel = st.isMine ? fmtShortMp(st.totalMp) : formatMaskedManpower(st.totalMp, vis);
-    const glyph = unitGlyph(st.primaryType);
-    const text = `${glyph} ${mpLabel}`;
-    const fontPx = Math.round(9.2 * effDpr);
-    ctx.font = `700 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    const tw = ctx.measureText(text).width;
-    const badgeW = Math.max(36 * effDpr, tw + 12 * effDpr);
-    const badgeH = 16.5 * effDpr;
-    const x = st.sx - badgeW * 0.5;
-    const y = st.sy - badgeH * 0.5;
-    const ownerColor = state.countries[st.ownerId]?.color || (st.isMine ? '#0284c7' : '#475569');
+    const intelVis = st.isMine ? 'exact' : getArmyIntelVisibility(state, playerIso, st.armies[0]);
+    const mpLabel = st.isMine
+      ? fmtShortMp(st.totalMp)
+      : formatMaskedManpower(st.totalMp, intelVis);
+
+    const badgeW = Math.max(38, 36 + mpLabel.length * 4.5) * effDpr;
+    const badgeH = 18 * effDpr;
+    const bx = st.sx - badgeW * 0.5;
+    const by = st.sy - badgeH * 0.5;
 
     ctx.save();
     if (st.hasSelected) {
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.85)';
-      ctx.shadowBlur = 10 * effDpr;
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 12 * effDpr;
+    } else {
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.72)';
+      ctx.shadowBlur = 5 * effDpr;
+      ctx.shadowOffsetY = 1.5 * effDpr;
     }
-    drawRoundedRectPath(ctx, x, y, badgeW, badgeH, 4 * effDpr);
-    ctx.fillStyle = st.isMine
-      ? 'rgba(7, 26, 48, 0.94)'
-      : st.isWarEnemy
-      ? 'rgba(69, 10, 22, 0.94)'
-      : 'rgba(15, 23, 42, 0.9)';
+    drawRoundedRectPath(ctx, bx, by, badgeW, badgeH, 4.5 * effDpr);
+    ctx.fillStyle = st.isWarEnemy
+      ? 'rgba(136, 19, 55, 0.94)'
+      : st.isNaval
+      ? 'rgba(12, 42, 74, 0.94)'
+      : 'rgba(15, 23, 42, 0.94)';
     ctx.fill();
-    ctx.lineWidth = (st.hasSelected ? 2.0 : 1.3) * effDpr;
-    ctx.strokeStyle = st.hasSelected ? '#fbbf24' : st.isMine ? '#38bdf8' : st.isWarEnemy ? '#fb7185' : ownerColor;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = st.hasSelected ? '#fbbf24' : st.isWarEnemy ? '#fb7185' : st.isMine ? '#38bdf8' : '#475569';
+    ctx.lineWidth = (st.hasSelected ? 1.8 : 1.05) * effDpr;
     ctx.stroke();
-    ctx.restore();
 
-    // Left owner stripe
+    // Subtle glass top highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(bx + 4 * effDpr, by + 1 * effDpr, badgeW - 8 * effDpr, 2 * effDpr);
+
+    // Owner color stripe
     ctx.fillStyle = ownerColor;
-    ctx.fillRect(x + 1.5 * effDpr, y + 2 * effDpr, 3 * effDpr, badgeH - 5 * effDpr);
+    ctx.fillRect(bx + 1.5 * effDpr, by + 2.5 * effDpr, 3 * effDpr, badgeH - 5 * effDpr);
 
-    // Label
-    ctx.font = `700 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    ctx.textAlign = 'center';
+    // Unit glyph + manpower
+    ctx.font = `700 ${Math.round(9.4 * effDpr)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = st.hasSelected ? '#fde68a' : st.isMine ? '#e0f2fe' : st.isWarEnemy ? '#fecdd3' : '#e2e8f0';
-    ctx.fillText(text, st.sx + 1.5 * effDpr, st.sy - 0.5 * effDpr);
+    ctx.fillStyle = st.isNaval ? '#7dd3fc' : '#fde68a';
+    ctx.fillText(unitGlyph(st.primaryType), bx + 6.5 * effDpr, st.sy + 0.3 * effDpr);
 
-    // Micro morale bar along bottom
-    const mPct = Math.max(0.06, Math.min(1, st.avgMorale / 100));
-    const barW = badgeW - 6 * effDpr;
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
-    ctx.fillRect(x + 3 * effDpr, y + badgeH - 3.2 * effDpr, barW, 2.2 * effDpr);
-    ctx.fillStyle = mPct >= 0.6 ? '#22c55e' : mPct >= 0.35 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(x + 3 * effDpr, y + badgeH - 3.2 * effDpr, barW * mPct, 2.2 * effDpr);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(mpLabel, bx + badgeW - 4.5 * effDpr, st.sy + 0.3 * effDpr);
 
-    // Stack count pill
+    // Stack count tag
     if (st.armies.length > 1) {
-      const cntTxt = `×${st.armies.length}`;
-      ctx.font = `700 ${Math.round(7.8 * effDpr)}px ui-monospace, monospace`;
-      const cwBadge = 15 * effDpr;
-      const chBadge = 10.5 * effDpr;
-      drawRoundedRectPath(ctx, x + badgeW - cwBadge * 0.65, y - chBadge * 0.45, cwBadge, chBadge, 3 * effDpr);
-      ctx.fillStyle = st.hasSelected ? '#f59e0b' : '#0f172a';
+      const cntTxt = String(st.armies.length);
+      const cw2 = 11.5 * effDpr;
+      drawRoundedRectPath(ctx, bx + badgeW - cw2 * 0.65, by - 5.5 * effDpr, cw2, 10 * effDpr, 3 * effDpr);
+      ctx.fillStyle = st.hasSelected ? '#f59e0b' : '#0284c7';
       ctx.fill();
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 0.8 * effDpr;
-      ctx.stroke();
-      ctx.fillStyle = st.hasSelected ? '#020617' : '#fde68a';
-      ctx.fillText(cntTxt, x + badgeW - cwBadge * 0.65 + cwBadge * 0.5, y - chBadge * 0.45 + chBadge * 0.52);
+      ctx.font = `700 ${Math.round(7.5 * effDpr)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#020617';
+      ctx.fillText(cntTxt, bx + badgeW - cw2 * 0.15, by - 0.5 * effDpr);
     }
+
+    // Bottom morale bar
+    const mPct = Math.max(0.05, Math.min(1, st.avgMorale / 100));
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fillRect(bx + 2 * effDpr, by + badgeH - 2.6 * effDpr, badgeW - 4 * effDpr, 1.8 * effDpr);
+    ctx.fillStyle = mPct >= 0.6 ? '#22c55e' : mPct >= 0.35 ? '#f59e0b' : '#ef4444';
+    ctx.fillRect(bx + 2 * effDpr, by + badgeH - 2.6 * effDpr, (badgeW - 4 * effDpr) * mPct, 1.8 * effDpr);
+    ctx.restore();
 
     if (outArmyHits) {
       outArmyHits.push({
         cssX: st.sx / effDpr,
         cssY: st.sy / effDpr,
-        cssHW: badgeW * 0.5 / effDpr + 3,
-        cssHH: badgeH * 0.5 / effDpr + 3,
+        cssHW: (badgeW * 0.5) / effDpr + 3,
+        cssHH: (badgeH * 0.5) / effDpr + 3,
         provId: st.provId,
         armyIds: st.armies.map((u) => u.id),
         mineIds: st.armies.filter((u) => u.ownerId === playerIso).map((u) => u.id),
@@ -1877,64 +2477,58 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 12. Active Battle Pulsing Indicators on the 3D sphere
-  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+  // 12. Active Battle Pulsing Indicators
   const battles: ActiveBattle[] = Object.values(state.battles || {});
-  for (let i = 0; i < battles.length; i++) {
-    const bt = battles[i];
-    const pEntry = cache.provinceById.get(bt.provinceId);
-    const liveP = state.provinces[bt.provinceId];
-    let sx = 0;
-    let sy = 0;
-    let vz = -1;
-    if (pEntry) {
-      const [vx, vy, rvz] = rotatePointToView(
-        pEntry.centerLonRad,
-        Math.cos(pEntry.centerLatRad),
-        Math.sin(pEntry.centerLatRad),
-        centerLonRad,
-        cosCenterLat,
-        sinCenterLat
-      );
-      sx = cx + vx * radius;
-      sy = cy - vy * radius;
-      vz = rvz;
-    } else if (liveP) {
-      [sx, sy, vz] = projectWorldXY(liveP.cx, liveP.cy);
-    }
-    if (vz < 0.1 || Math.hypot(sx - cx, sy - cy) > radius * 1.02) continue;
+  if (battles.length > 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+    for (let i = 0; i < battles.length; i++) {
+      const bt = battles[i];
+      const pEntry = cache.provinceById.get(bt.provinceId);
+      const liveP = state.provinces[bt.provinceId];
+      let sx = 0;
+      let sy = 0;
+      let vz = -1;
+      if (pEntry) {
+        vz = pEntry.centerX * fx + pEntry.centerY * fy + pEntry.centerZ * fz;
+        sx = cx + (pEntry.centerX * rx + pEntry.centerY * ry + pEntry.centerZ * rz) * radius;
+        sy = cy - (pEntry.centerX * ux + pEntry.centerY * uy + pEntry.centerZ * uz) * radius;
+      } else if (liveP) {
+        [sx, sy, vz] = projectXY(liveP.cx, liveP.cy);
+      }
+      if (vz < 0.1 || Math.hypot(sx - cx, sy - cy) > radius * 1.02) continue;
 
-    const ringR = (9 + pulse * 6) * effDpr;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(244, 63, 94, ${(0.45 + 0.45 * (1 - pulse)).toFixed(2)})`;
-    ctx.lineWidth = 2.0 * effDpr;
-    ctx.stroke();
+      const ringR = (9 + pulse * 6) * effDpr;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(244, 63, 94, ${(0.45 + 0.45 * (1 - pulse)).toFixed(2)})`;
+      ctx.lineWidth = 2.0 * effDpr;
+      ctx.stroke();
 
-    const coreR = 7.5 * effDpr;
-    ctx.beginPath();
-    ctx.arc(sx, sy, coreR, 0, Math.PI * 2);
-    ctx.fillStyle = '#be123c';
-    ctx.fill();
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 1.2 * effDpr;
-    ctx.stroke();
-    ctx.font = `700 ${Math.round(9 * effDpr)}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fef08a';
-    ctx.fillText('⚔', sx, sy + 0.5 * effDpr);
-    ctx.restore();
+      const coreR = 7.5 * effDpr;
+      ctx.beginPath();
+      ctx.arc(sx, sy, coreR, 0, Math.PI * 2);
+      ctx.fillStyle = '#be123c';
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.2 * effDpr;
+      ctx.stroke();
+      ctx.font = `700 ${Math.round(9 * effDpr)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText('⚔', sx, sy + 0.5 * effDpr);
+      ctx.restore();
 
-    if (outBattleHits) {
-      outBattleHits.push({
-        cssX: sx / effDpr,
-        cssY: sy / effDpr,
-        cssR: (ringR + 4 * effDpr) / effDpr,
-        battleId: bt.id,
-        provId: bt.provinceId,
-      });
+      if (outBattleHits) {
+        outBattleHits.push({
+          cssX: sx / effDpr,
+          cssY: sy / effDpr,
+          cssR: (ringR + 4 * effDpr) / effDpr,
+          battleId: bt.id,
+          provId: bt.provinceId,
+        });
+      }
     }
   }
 }
@@ -1948,29 +2542,32 @@ export function inverseOrthoToLonLat(
   centerLatDeg: number,
   radius: number
 ): { lonDeg: number; latDeg: number } | null {
-  const dx = (sx - cx) / radius;
-  const dy = (cy - sy) / radius;
-  const rho2 = dx * dx + dy * dy;
-  if (rho2 > 1.0) return null;
+  const x = (sx - cx) / radius;
+  const y = (cy - sy) / radius;
+  const rhoSq = x * x + y * y;
+  if (rhoSq > 1.0) return null;
 
-  const rho = Math.sqrt(rho2);
-  if (rho < 1e-6) {
-    return { lonDeg: centerLonDeg, latDeg: centerLatDeg };
-  }
-
+  const rho = Math.sqrt(rhoSq);
   const c = Math.asin(Math.min(1, rho));
-  const sinC = Math.sin(c);
   const cosC = Math.cos(c);
-  const lat0 = Math.max(-85, Math.min(85, centerLatDeg)) * DEG2RAD;
+  const sinC = Math.sin(c);
+
   const lon0 = centerLonDeg * DEG2RAD;
+  const lat0 = Math.max(-85, Math.min(85, centerLatDeg)) * DEG2RAD;
   const sinLat0 = Math.sin(lat0);
   const cosLat0 = Math.cos(lat0);
 
-  const lat = Math.asin(Math.max(-1, Math.min(1, cosC * sinLat0 + (dy * sinC * cosLat0) / rho)));
-  const lon = lon0 + Math.atan2(dx * sinC, rho * cosLat0 * cosC - dy * sinLat0 * sinC);
+  let latRad = lat0;
+  let lonRad = lon0;
+  if (rho > 1e-6) {
+    latRad = Math.asin(Math.max(-1, Math.min(1, cosC * sinLat0 + (y * sinC * cosLat0) / rho)));
+    lonRad = lon0 + Math.atan2(x * sinC, rho * cosLat0 * cosC - y * sinLat0 * sinC);
+  }
 
-  const wrappedLon = ((((lon * RAD2DEG + 180) % 360) + 360) % 360) - 180;
-  return { lonDeg: wrappedLon, latDeg: lat * RAD2DEG };
+  let lonDeg = lonRad * RAD2DEG;
+  if (lonDeg > 180) lonDeg -= 360;
+  if (lonDeg < -180) lonDeg += 360;
+  return { lonDeg, latDeg: latRad * RAD2DEG };
 }
 
 function pointInRingXY(wx: number, wy: number, ring: number[][]): boolean {
@@ -1980,7 +2577,7 @@ function pointInRingXY(wx: number, wy: number, ring: number[][]): boolean {
     const yi = ring[i][1];
     const xj = ring[j][0];
     const yj = ring[j][1];
-    const intersect = yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-9) + xi;
+    const intersect = yi > wy !== yj > wy && wx < ((xj - xi) * (wy - yi)) / (yj - yi + 1e-12) + xi;
     if (intersect) inside = !inside;
   }
   return inside;
@@ -2001,11 +2598,13 @@ export function pickCountryOnGlobe(
   const { x: wx, y: wy } = lonLatToWorld(ll.lonDeg, ll.latDeg);
 
   for (let i = cache.entries.length - 1; i >= 0; i--) {
-    const e = cache.entries[i];
-    const [bx1, by1, bx2, by2] = e.bbox;
+    const c = cache.entries[i];
+    const [bx1, by1, bx2, by2] = c.bbox;
     if (wx < bx1 || wx > bx2 || wy < by1 || wy > by2) continue;
-    for (let r = 0; r < e.rawRings.length; r++) {
-      if (pointInRingXY(wx, wy, e.rawRings[r])) return e.iso3;
+    for (let r = 0; r < c.rawRings.length; r++) {
+      if (pointInRingXY(wx, wy, c.rawRings[r])) {
+        return c.iso3;
+      }
     }
   }
   return null;
@@ -2019,18 +2618,34 @@ export function pickProvinceOnGlobe(
   centerLonDeg: number,
   centerLatDeg: number,
   radius: number,
-  cache: GlobeCache
+  cache: GlobeCache,
+  extraProvinces?: Record<number, Province>
 ): { provinceId: number; iso3: string } | null {
   const ll = inverseOrthoToLonLat(sx, sy, cx, cy, centerLonDeg, centerLatDeg, radius);
   if (!ll) return null;
   const { x: wx, y: wy } = lonLatToWorld(ll.lonDeg, ll.latDeg);
+
+  // Check dynamically injected special-state provinces (TRNC, Taiwan, Kosovo, etc.) first
+  if (extraProvinces) {
+    for (const k in extraProvinces) {
+      const pid = Number(k);
+      if (pid < 4000) continue;
+      const p = extraProvinces[pid];
+      if (!p || !Array.isArray(p.poly) || p.poly.length < 3) continue;
+      if (Math.abs(wx - p.cx) > 25 || Math.abs(wy - p.cy) > 25) continue;
+      if (pointInRingXY(wx, wy, p.poly)) {
+        return { provinceId: p.id, iso3: p.owner };
+      }
+    }
+  }
 
   for (let i = cache.provinces.length - 1; i >= 0; i--) {
     const p = cache.provinces[i];
     const [bx1, by1, bx2, by2] = p.bbox;
     if (wx < bx1 || wx > bx2 || wy < by1 || wy > by2) continue;
     if (pointInRingXY(wx, wy, p.rawRing)) {
-      return { provinceId: p.id, iso3: p.core };
+      const liveOwner = extraProvinces?.[p.id]?.owner || p.core;
+      return { provinceId: p.id, iso3: liveOwner };
     }
   }
   const iso = pickCountryOnGlobe(sx, sy, cx, cy, centerLonDeg, centerLatDeg, radius, cache);

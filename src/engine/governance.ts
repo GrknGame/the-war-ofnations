@@ -428,12 +428,12 @@ export function initializeCabinetMinisters(state: GameState, country: Country): 
       ? Math.max(country.cabinet.marshalSkill || 35, ch.stats.military)
       : role === 'intel'
       ? Math.max(country.cabinet.securityChiefSkill || 35, ch.stats.intrigue)
-      : 34 + ((country.rank + idx * 5) % 22);
+      : 34 + (((Number.isFinite(country.rank) ? country.rank : country.globalRank || 100) + idx * 5) % 22);
     out[role] = {
       role,
       charId: ch.id,
       name: ch.name,
-      skill: Math.min(95, baseSkill),
+      skill: Math.min(95, Number.isFinite(baseSkill) ? baseSkill : 38),
       loyalty: Math.max(48, Math.min(86, ch.opinionOfLeader || 68)),
       ambition: Math.max(30, Math.min(88, realEntry ? realEntry.ambition : ch.ambition || 48 + idx * 6)),
       influence: role === 'economy' ? 48 : role === 'defense' ? 46 : 34,
@@ -473,7 +473,7 @@ export function initializeStateSecrets(state: GameState, country: Country): Stat
       descTR: `${leader.name} iktidar öncesi dönemde vergi cenneti bankalarında gizli bir fon yönetimi kurmakla itham edilebilecek belgelere sahip.`,
       severity: 'explosive',
       exposed: false,
-      exposureRisk: 22 + (country.rank % 15),
+      exposureRisk: 22 + ((Number.isFinite(country.rank) ? country.rank : country.globalRank || 100) % 15),
       discoveredDay: 0,
       coveredUpUntilDay: 0,
     });
@@ -1128,7 +1128,8 @@ export function processStateSecretsDaily(state: GameState, country: Country): Ne
       ? Object.values(country.ministers).filter((m) => m.loyalty < 40).length * 0.12
       : 0;
     const netDrift = Math.max(-0.08, 0.22 - intelProtection * 0.005 + disloyalMinBonus);
-    sec.exposureRisk = Math.max(5, Math.min(100, sec.exposureRisk + netDrift));
+    const curRisk = Number.isFinite(sec.exposureRisk) ? sec.exposureRisk : 22;
+    sec.exposureRisk = Math.max(5, Math.min(100, curRisk + netDrift));
 
     if (sec.exposureRisk >= 90 && Math.random() < 0.08) {
       sec.exposed = true;

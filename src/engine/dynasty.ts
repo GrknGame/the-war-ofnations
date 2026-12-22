@@ -337,7 +337,7 @@ export function handleCharacterDeath(
     country.government === 'absolute_monarchy' ||
     country.government === 'military_dict';
 
-  const livingChildren = char.childrenIds
+  const livingChildren = (char.childrenIds || [])
     .map((id) => state.characters[id])
     .filter((c) => c && c.isAlive && !c.isSecret);
 

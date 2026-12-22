@@ -742,6 +742,12 @@ export function canEnterProvince(state: GameState, countryId: string, prov: Prov
   if (!prov.occupiedBy && prov.owner === countryId) return true;
   if (countryId.startsWith('REB_') || prov.owner.startsWith('REB_') || controller.startsWith('REB_')) return true;
 
+  // Stateless sect/org cells can move covertly between centers & provinces inside their host country
+  const org = state.statelessOrg;
+  if (org?.active && countryId === org.orgId) {
+    if (prov.owner === org.hostCountryId || org.baseProvinceIds?.includes(prov.id)) return true;
+  }
+
   const ownerC = state.countries[countryId];
   if (!ownerC) return false;
   const checkAccess = (targetId: string) => {
@@ -776,6 +782,16 @@ export function isCoastalWatersProvince(p: Province): boolean {
 
 export function isHostileController(state: GameState, countryId: string, targetId: string): boolean {
   if (!targetId || countryId === targetId) return false;
+  // Popular uprising spawned by stateless org fights the host army, not the org itself unless at war
+  const org = state.statelessOrg;
+  if (org?.active && org.rebelFactionId) {
+    const isOrgVsUprising =
+      (countryId === org.orgId && targetId === org.rebelFactionId) ||
+      (targetId === org.orgId && countryId === org.rebelFactionId);
+    if (isOrgVsUprising) {
+      return Boolean(state.countries[countryId]?.relations[targetId]?.atWar);
+    }
+  }
   if (countryId.startsWith('REB_') || targetId.startsWith('REB_')) return true;
   return Boolean(state.countries[countryId]?.relations[targetId]?.atWar);
 }
@@ -790,8 +806,21 @@ export function recruitUnit(
   const p = state.provinces[provinceId];
   const spec = UNIT_COSTS[unitType];
   if (!spec) return { ok: false, msg: 'Geçersiz birlik türü.' };
-  if (!c || !p || getProvinceController(p) !== countryId) {
-    return { ok: false, msg: 'Sadece kontrol ettiğiniz toprakta birlik kurabilirsiniz.' };
+  const isOrgActive = Boolean(c.isStatelessOrg && state.statelessOrg?.active);
+  const isOrgCenter = Boolean(isOrgActive && state.statelessOrg?.baseProvinceIds?.includes(provinceId));
+  if (!c || !p || (getProvinceController(p) !== countryId && !isOrgCenter)) {
+    return {
+      ok: false,
+      msg: isOrgActive
+        ? 'Sadece Tarikat/Örgüt Merkezi kurduğunuz veya kontrol ettiğiniz illerde asker basabilirsiniz.'
+        : 'Sadece kontrol ettiğiniz toprakta birlik kurabilirsiniz.',
+    };
+  }
+  if (isOrgActive && unitType !== 'militia' && unitType !== 'infantry' && unitType !== 'mg_infantry') {
+    return {
+      ok: false,
+      msg: 'Tarikat/Örgüt olarak tank, topçu, hava veya deniz birimi üretilemez! Sadece milis, piyade ve ağır makineli timi kurulabilir. Ağır silahlar için önce devletini kur.',
+    };
   }
   if (c.isOppositionMode || c.isExileMode) return { ok: false, msg: 'İktidar yetkisi gerekiyor.' };
   if (c.demilitarizedUntilDay && c.demilitarizedUntilDay > state.day) {
@@ -1919,7 +1948,18 @@ export function airStrikeProvince(
 function hasSupplyConnection(state: GameState, army: ArmyUnit): boolean {
   const startProv = state.provinces[army.provinceId];
   if (!startProv) return false;
-  if (startProv.owner === army.ownerId) return true;
+  if (startProv.owner === army.ownerId || startProv.occupiedBy === army.ownerId) return true;
+
+  // Stateless sect/org cells draw local underground supply from their centers and host territory
+  const org = state.statelessOrg;
+  if (org?.active && army.ownerId === org.orgId) {
+    if (org.baseProvinceIds?.includes(army.provinceId)) return true;
+    if (startProv.owner === org.hostCountryId && !org.inWarWithHostId) return true;
+    if (org.rebelFactionId && startProv.owner === org.rebelFactionId) return true;
+    if (org.baseProvinceIds && org.baseProvinceIds.length > 0 && startProv.owner === org.hostCountryId) {
+      return true;
+    }
+  }
 
   const visited = new Set<number>([army.provinceId]);
   const queue: number[] = [army.provinceId];
@@ -4166,6 +4206,16 @@ export function applyPeaceTreaty(
 
     if (lId.startsWith('REB_') || (lId.startsWith('CIV_') && remainingOwnedCount === 0)) {
       delete state.countries[lId];
+      for (const a of Object.values(state.armies)) {
+        if (a.ownerId === lId) delete state.armies[a.id];
+      }
+    } else if (lC.isStatelessOrg && state.statelessOrg?.active && remainingOwnedCount === 0) {
+      // Return stateless org underground instead of forcing exile
+      state.statelessOrg.activeWarId = null;
+      state.statelessOrg.inWarWithHostId = null;
+      state.statelessOrg.canFoundNation = false;
+      state.statelessOrg.militants = Math.max(4000, Math.round(state.statelessOrg.militants * 0.7));
+      state.statelessOrg.morale = Math.max(35, state.statelessOrg.morale - 15);
       for (const a of Object.values(state.armies)) {
         if (a.ownerId === lId) delete state.armies[a.id];
       }

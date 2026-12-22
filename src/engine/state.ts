@@ -40,6 +40,7 @@ import { initializeInternationalTrade } from './internationalTrade';
 import { initializeAIPersonalitiesAndMemory } from './worldSystems';
 import { initializeArmedGroups } from './armedGroups';
 import { injectSpecialStatesIntoState } from '../data/specialStatesCatalog';
+import { initStatelessOrgCountryAndState } from './statelessOrg';
 import {
   generateRandomPartyLeaderName,
   generateRandomPartyName,
@@ -155,6 +156,10 @@ export interface GameSetupOptions {
   leaderPortraitPreset?: string;
   customAncestry?: CustomAncestryOptions;
   startAsOpposition?: boolean;
+  startAsSectLeader?: boolean;
+  orgKind?: 'sect' | 'org';
+  orgName?: string;
+  orgColor?: string;
   preferredMapMode?: 'flat' | 'globe';
   isMultiplayer?: boolean;
   roomCode?: string;
@@ -998,6 +1003,26 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   ensurePortAnchorsOnState(state);
   populateRealisticStartingBuildings(state);
 
+  if (opts.startAsSectLeader) {
+    initStatelessOrgCountryAndState(state, {
+      hostCountryId: opts.countryId,
+      groupKind: opts.orgKind || 'sect',
+      orgName: opts.orgName || opts.customPartyName || 'Yeni Şafak Hareketi',
+      orgColor: opts.orgColor || (opts.orgKind === 'org' ? '#e11d48' : '#a855f7'),
+      leaderName: opts.leaderName || 'Önder',
+      leaderAge: opts.leaderAge || 39,
+      gender: opts.gender || 'male',
+      peopleId: opts.peopleId,
+      civilizationId: opts.civilizationId || state.countries[opts.countryId]?.civilizationId || 'west',
+      religionId: opts.religionId,
+      government: opts.government,
+      traits: opts.traits,
+      dna: opts.dna,
+      customLeaderImageUrl: opts.customLeaderImageUrl,
+      leaderPortraitPreset: opts.leaderPortraitPreset,
+    });
+  }
+
   for (const country of Object.values(state.countries)) {
     const initBudget = computeMonthlyBudget(state, country);
     country.economy.monthlyIncome = initBudget.income;
@@ -1005,8 +1030,9 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   }
 
   // Initial Chronicle Snapshot
-  const playerC = state.countries[opts.countryId];
-  const playerProvs = Object.values(state.provinces).filter((p) => p.owner === opts.countryId);
+  const activePlayerId = state.playerCountryId;
+  const playerC = state.countries[activePlayerId];
+  const playerProvs = Object.values(state.provinces).filter((p) => p.owner === activePlayerId);
   state.historyLog.push({
     day: 0,
     dateStr: formatGameDate(state),
@@ -1490,7 +1516,7 @@ function get2026PowerTierRank(iso3: string, population: number, provCount: numbe
 }
 
 export function recomputeGlobalRanks(state: GameState) {
-  const list = Object.values(state.countries).filter((c) => !c.isExileMode && !c.id.startsWith('REB_'));
+  const list = Object.values(state.countries).filter((c) => !c.isExileMode && !c.isStatelessOrg && !c.id.startsWith('REB_'));
   const provCounts: Record<string, number> = {};
   for (const p of Object.values(state.provinces)) {
     provCounts[p.owner] = (provCounts[p.owner] || 0) + 1;

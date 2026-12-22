@@ -137,6 +137,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [customLeaderImageUrl, setCustomLeaderImageUrl] = useState<string | undefined>(undefined);
   const [selectedArchetypeId, setSelectedArchetypeId] = useState<string>('statesman');
   const [startAsOpposition, setStartAsOpposition] = useState(false);
+  const [startAsSectLeader, setStartAsSectLeader] = useState(false);
+  const [orgKind, setOrgKind] = useState<'sect' | 'org'>('sect');
+  const [orgName, setOrgName] = useState('');
+  const [orgColor, setOrgColor] = useState('#a855f7');
 
   // Custom ancestry builder (available only when creating a custom leader)
   const [ancestryEnabled, setAncestryEnabled] = useState(false);
@@ -398,16 +402,20 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               scenarioId,
               countryId,
               preferredMapMode,
-              useHistoricalLeader: startAsOpposition ? false : useHistoricalLeader,
-              startAsOpposition,
-              customCountryName: customCountryName.trim() || undefined,
-              partyMode: !startAsOpposition && useHistoricalLeader ? undefined : partyMode,
+              useHistoricalLeader: startAsOpposition || startAsSectLeader ? false : useHistoricalLeader,
+              startAsOpposition: startAsSectLeader ? false : startAsOpposition,
+              startAsSectLeader,
+              orgKind: startAsSectLeader ? orgKind : undefined,
+              orgName: startAsSectLeader ? orgName.trim() || undefined : undefined,
+              orgColor: startAsSectLeader ? orgColor : undefined,
+              customCountryName: startAsSectLeader ? undefined : customCountryName.trim() || undefined,
+              partyMode: !startAsOpposition && !startAsSectLeader && useHistoricalLeader ? undefined : partyMode,
               selectedExistingPartyId:
-                (startAsOpposition || !useHistoricalLeader) && partyMode === 'existing'
+                (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'existing'
                   ? activeExistingPartyId
                   : undefined,
               customPartyName:
-                (startAsOpposition || !useHistoricalLeader) && partyMode === 'new'
+                (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'new'
                   ? customPartyName.trim() || undefined
                   : undefined,
               leaderName,
@@ -420,13 +428,20 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               traits,
               dna: { ...dna, gender },
               customLeaderImageUrl:
-                !useHistoricalLeader && portraitMode === 'real' ? customLeaderImageUrl : undefined,
+                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && portraitMode === 'real'
+                  ? customLeaderImageUrl
+                  : undefined,
               leaderPortraitPreset:
-                !useHistoricalLeader && portraitMode === 'real' && !customLeaderImageUrl
-                  ? selectedPortraitPreset
+                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && !customLeaderImageUrl
+                  ? portraitMode === 'real'
+                    ? selectedPortraitPreset
+                    : (() => {
+                        const arch = PORTRAIT_ARCHETYPES.find((a) => a.id === selectedArchetypeId);
+                        return arch ? (gender === 'female' ? arch.femalePreset : arch.malePreset) : undefined;
+                      })()
                   : undefined,
               customAncestry:
-                !useHistoricalLeader && ancestryEnabled
+                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && ancestryEnabled
                   ? {
                       enabled: true,
                       fatherName: fatherName.trim() || undefined,
@@ -662,19 +677,23 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 <span className="text-slate-300 font-semibold">
                   {isEn ? 'Starting Role' : 'Başlangıç Rolü'}
                 </span>
-                <div className="flex gap-1 bg-slate-900 rounded-lg p-0.5">
+                <div className="flex flex-wrap gap-1 bg-slate-900 rounded-lg p-0.5">
                   <button
                     type="button"
-                    onClick={() => setStartAsOpposition(false)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
-                      !startAsOpposition ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    onClick={() => {
+                      setStartAsOpposition(false);
+                      setStartAsSectLeader(false);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+                      !startAsOpposition && !startAsSectLeader ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    {isEn ? 'Ruling Leader' : 'İktidar (Lider)'}
+                    {isEn ? 'Ruling Leader' : 'İktidar'}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
+                      setStartAsSectLeader(false);
                       setStartAsOpposition(true);
                       setUseHistoricalLeader(false);
                       if (scenarioParties[1]) {
@@ -683,15 +702,31 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         setLeaderName(scenarioParties[1].leaderName || '');
                       }
                     }}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
-                      startAsOpposition ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+                      startAsOpposition && !startAsSectLeader ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    {isEn ? 'Opposition' : 'Muhalefet (Seçim)'}
+                    {isEn ? 'Opposition' : 'Muhalefet'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartAsOpposition(false);
+                      setStartAsSectLeader(true);
+                      setUseHistoricalLeader(false);
+                      if (!orgName.trim()) {
+                        setOrgName(orgKind === 'sect' ? 'Yeni Şafak Tarikatı' : 'Özgürlük Cephesi');
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
+                      startAsSectLeader ? 'bg-purple-500 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {isEn ? 'Sect / Org' : 'Tarikat / Örgüt'}
                   </button>
                 </div>
               </div>
-              {startAsOpposition && (
+              {startAsOpposition && !startAsSectLeader && (
                 <div className="space-y-1.5 text-[10px] text-sky-200/95">
                   <div>
                     {isEn
@@ -720,9 +755,69 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   </div>
                 </div>
               )}
+              {startAsSectLeader && (
+                <div className="space-y-2 text-[10px] text-purple-200/95 pt-1 border-t border-purple-500/25">
+                  <div>
+                    {isEn
+                      ? 'Start landless! Build underground cells in the selected country, recruit militants, invade a province, win, and found your own nation with custom name, religion & government.'
+                      : 'Topraksız başla! Seçtiğin ülkede gizli hücre kur, militan topla, bir vilayeti ele geçirip savaşı kazan ve kendi istediğin isim, din ve yönetim şekliyle devletini kur!'}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgKind('sect');
+                        setOrgColor('#a855f7');
+                      }}
+                      className={`flex-1 py-1 rounded border text-[10px] font-semibold transition ${
+                        orgKind === 'sect'
+                          ? 'bg-purple-500/30 border-purple-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {isEn ? 'Sect / Religious Order' : 'Tarikat (Dini / İdeolojik)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrgKind('org');
+                        setOrgColor('#e11d48');
+                      }}
+                      className={`flex-1 py-1 rounded border text-[10px] font-semibold transition ${
+                        orgKind === 'org'
+                          ? 'bg-rose-500/30 border-rose-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {isEn ? 'Armed Organization' : 'Örgüt (Silahlı / Siyasi)'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder={isEn ? 'Sect / Organization name...' : 'Tarikat / Örgüt adı...'}
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-[11px]"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 text-[10px] mr-1">{isEn ? 'Color:' : 'Renk:'}</span>
+                    {['#a855f7', '#e11d48', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444'].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setOrgColor(c)}
+                        className={`w-5 h-5 rounded-full border-2 transition ${
+                          orgColor === c ? 'border-white scale-110' : 'border-slate-700'
+                        }`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {useHistoricalLeader ? (
+            {useHistoricalLeader && !startAsSectLeader && !startAsOpposition ? (
               <div className="space-y-3">
                 <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-center gap-3.5">
                   <PortraitAvatar dna={realLeaderDna} age={realLeaderAge} size={78} className="rounded-xl" />
@@ -772,7 +867,16 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     dna={{ ...dna, gender }}
                     age={leaderAge}
                     customImageUrl={portraitMode === 'real' ? customLeaderImageUrl : undefined}
-                    presetId={portraitMode === 'real' && !customLeaderImageUrl ? selectedPortraitPreset : undefined}
+                    presetId={
+                      !customLeaderImageUrl
+                        ? portraitMode === 'real'
+                          ? selectedPortraitPreset
+                          : (() => {
+                              const arch = PORTRAIT_ARCHETYPES.find((a) => a.id === selectedArchetypeId);
+                              return arch ? (gender === 'female' ? arch.femalePreset : arch.malePreset) : undefined;
+                            })()
+                        : undefined
+                    }
                     size={80}
                     className="rounded-xl border-amber-400/45"
                   />
@@ -935,6 +1039,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                               <PortraitAvatar
                                 dna={{ ...dna, gender }}
                                 age={sampleAge}
+                                portraitStyle="illustration"
                                 size={44}
                                 className={`rounded-lg ${
                                   Math.abs(leaderAge - sampleAge) <= 12 ? 'border-amber-400/75 ring-1 ring-amber-400/40' : 'border-white/15 opacity-80'
