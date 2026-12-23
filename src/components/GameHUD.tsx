@@ -172,6 +172,7 @@ import {
   isNavalUnit,
   STOCK_LABELS_TR,
   getUnitEquipmentCost,
+  getUnitRecruitCost,
   getUnitRecruitmentDays,
   mergeArmiesInProvince,
   mergeSelectedArmies,
@@ -207,8 +208,10 @@ import {
   getPlayerControlledPartyId,
   isMunicipalBuilding,
   MAX_NEW_STRATEGIC_DAMS_PER_COUNTRY,
+  MUNICIPAL_ONLY_CATEGORIES,
   quickAssignGeneralToArmy,
   setMunicipalBudgetPct,
+  setProvinceMunicipalPriority,
   startStrategicDamProject,
   STRATEGIC_DAM_COST_USD,
   transferProvinceMunicipalityBudget,
@@ -330,8 +333,14 @@ import { LabelCoord } from '../network/mapLabelsApi';
 import { ArmyInspectorPanel } from './ArmyInspectorPanel';
 import { FoundNationModal, StatelessOrgEconomyView, StatelessOrgPanel } from './StatelessOrgPanel';
 import {
-  ORG_CENTER_COST,
+  ORG_EQUIPMENT_CATALOG,
+  ORG_LIGHT_UNIT_SPECS,
+  ORG_UNIT_GEAR_REQ,
   STATELESS_ORG_ALLOWED_UNITS,
+  computeOrgCombatManpower,
+  getCenterPricingForProvince,
+  getProvinceRivalFriction,
+  orgBuyEquipment,
   orgEstablishCenter,
   orgLaunchUprising,
   orgRecruitUnitAtCenter,
@@ -403,6 +412,7 @@ const STRAIT_LABELS_TR: Record<string, string> = {
 };
 
 export type HudTab =
+  | 'org_hq'
   | 'economy'
   | 'politics'
   | 'military'
@@ -685,17 +695,25 @@ const GameHUDInner: React.FC<Props> = ({
   const [childName, setChildName] = useState('Şehzade Alp');
   const [childGender, setChildGender] = useState<'male' | 'female'>('male');
   const [childEdu, setChildEdu] = useState<'military' | 'economics' | 'religious' | 'spoiled'>('military');
+  const [marriageOrgId, setMarriageOrgId] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [dipSearch, setDipSearch] = useState('');
   const [recruitBranch, setRecruitBranch] = useState<'land' | 'air' | 'navy'>('land');
 
-  // Hide state-only tabs while operating as a landless sect/organization
+  // Open Tarikat / Örgüt Bilgisi tab automatically once when entering org mode
+  const orgAutoOpenedRef = React.useRef(false);
   useEffect(() => {
-    if (!state.statelessOrg?.active) return;
+    if (!state.statelessOrg?.active) {
+      orgAutoOpenedRef.current = false;
+      return;
+    }
+    if (!orgAutoOpenedRef.current) {
+      orgAutoOpenedRef.current = true;
+      onSetTab('org_hq');
+    }
     const forbidden = new Set<HudTab>(['politics', 'diplomacy', 'agreements', 'construction', 'municipalities', 'disasters']);
     if (activeTab && forbidden.has(activeTab)) {
-      onSetTab(null);
-      setOrgPanelOpen(true);
+      onSetTab('org_hq');
     }
     if (showTradeCenter) {
       setShowTradeCenter(false);
@@ -1239,43 +1257,46 @@ const GameHUDInner: React.FC<Props> = ({
         {/* Left Command Rail + Active Drawer */}
         <div className="pointer-events-auto flex items-start gap-2 h-full min-h-0">
           <nav className="bg-slate-950/95 border border-slate-800 rounded-lg p-1.5 flex flex-col gap-1 max-h-full overflow-y-auto shrink-0">
-            {state.statelessOrg?.active && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setOrgPanelOpen((v) => !v)}
-                  title={lang === 'en' ? 'Sect / Organization HQ' : 'Tarikat / Örgüt Karargâhı'}
-                  className={`relative p-2 rounded flex items-center justify-center transition shrink-0 ${
-                    orgPanelOpen
-                      ? 'bg-purple-500 text-white'
-                      : 'bg-purple-950/60 text-purple-200 hover:bg-purple-900/80 border border-purple-500/40'
-                  }`}
-                >
-                  <Shield className="w-4 h-4" />
-                  {state.statelessOrg.canFoundNation && (
-                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-slate-950 animate-pulse" />
-                  )}
-                </button>
-                <div className="border-t border-slate-800 my-0.5 shrink-0" />
-              </>
-            )}
             {(() => {
+              const isStatelessOrgMode = Boolean(state.statelessOrg?.active);
               const incomingAgreementsCount = (state.agreementProposals || []).filter(
                 (p) => p.toCountryId === playerC.id
               ).length;
               const activeCouncilCount = (state.worldCouncil?.resolutions || []).filter(
                 (r) => r.status === 'voting'
               ).length;
+              let orgAlertCount = 0;
+              if (isStatelessOrgMode && state.statelessOrg) {
+                for (const pid of state.statelessOrg.baseProvinceIds || []) {
+                  if (getProvinceRivalFriction(state, pid).hostileGroups.length > 0) orgAlertCount++;
+                }
+                if ((state.statelessOrg.heat ?? 0) >= 65) orgAlertCount++;
+              }
               const items: Array<{
                 id: NonNullable<HudTab>;
                 icon: React.ComponentType<{ className?: string }>;
                 label: string;
                 badgeCount?: number;
+                accent?: 'purple';
               }> = [
+                ...(isStatelessOrgMode
+                  ? [
+                      {
+                        id: 'org_hq' as const,
+                        icon: Shield,
+                        label:
+                          lang === 'en'
+                            ? 'Sect / Org Info & Ops'
+                            : 'Tarikat / Örgüt Bilgisi',
+                        badgeCount: orgAlertCount,
+                        accent: 'purple' as const,
+                      },
+                    ]
+                  : []),
                 {
                   id: 'economy',
                   icon: Coins,
-                  label: state.statelessOrg?.active
+                  label: isStatelessOrgMode
                     ? lang === 'en'
                       ? 'Funding & Donations'
                       : 'Finans & Bağış'
@@ -1332,7 +1353,6 @@ const GameHUDInner: React.FC<Props> = ({
                     (state.activeDisasters || []).filter((d) => d.severity >= 60).length,
                 },
               ];
-              const isStatelessOrgMode = Boolean(state.statelessOrg?.active);
               const hiddenInOrgMode = new Set<NonNullable<HudTab>>([
                 'politics',
                 'diplomacy',
@@ -1347,25 +1367,39 @@ const GameHUDInner: React.FC<Props> = ({
               return visibleItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
+                const isPurple = item.accent === 'purple';
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      measureClick(`Panel:${item.label}`, 'onSetTab', () => onSetTab(active ? null : item.id))
-                    }
-                    title={item.label}
-                    className={`relative p-2 rounded flex items-center justify-center transition shrink-0 ${
-                      active ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {item.badgeCount && item.badgeCount > 0 ? (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded bg-rose-600 text-white font-mono-num text-[9px] font-bold flex items-center justify-center leading-none">
-                        {item.badgeCount}
-                      </span>
-                    ) : null}
-                  </button>
+                  <React.Fragment key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        measureClick(`Panel:${item.label}`, 'onSetTab', () => onSetTab(active ? null : item.id))
+                      }
+                      title={item.label}
+                      className={`relative p-2 rounded flex items-center justify-center transition shrink-0 ${
+                        active
+                          ? isPurple
+                            ? 'bg-purple-500 text-white'
+                            : 'bg-amber-500 text-slate-950'
+                          : isPurple
+                          ? 'bg-purple-950/60 text-purple-200 hover:bg-purple-900/80 border border-purple-500/40'
+                          : 'text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {item.id === 'org_hq' && state.statelessOrg?.canFoundNation ? (
+                        <span className="absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border border-slate-950 animate-pulse" />
+                      ) : null}
+                      {item.badgeCount && item.badgeCount > 0 ? (
+                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded bg-rose-600 text-white font-mono-num text-[9px] font-bold flex items-center justify-center leading-none">
+                          {item.badgeCount}
+                        </span>
+                      ) : null}
+                    </button>
+                    {item.id === 'org_hq' && (
+                      <div className="border-t border-slate-800 my-0.5 shrink-0" />
+                    )}
+                  </React.Fragment>
                 );
               });
             })()}
@@ -1407,13 +1441,13 @@ const GameHUDInner: React.FC<Props> = ({
             </button>
           </nav>
 
-          {/* Stateless Sect / Organization HQ Drawer */}
-          {state.statelessOrg?.active && orgPanelOpen && !activeTab && (
+          {/* Stateless Sect / Organization Info & Ops Drawer */}
+          {state.statelessOrg?.active && activeTab === 'org_hq' && (
             <StatelessOrgPanel
               state={state}
               lang={lang}
               onUpdateState={onUpdateState}
-              onClose={() => setOrgPanelOpen(false)}
+              onClose={() => onSetTab(null)}
               onFocusProvince={onFocusProvince}
               onOpenFoundModal={() => setFoundNationOpen(true)}
             />
@@ -5041,11 +5075,9 @@ const GameHUDInner: React.FC<Props> = ({
                         ? selectedProv
                         : playerAirbases[0] || capitalProv;
 
-                    const branchUnits = (Object.keys(UNIT_COSTS) as UnitType[]).filter((u) => {
-                      if (UNIT_COSTS[u].category !== recruitBranch) return false;
-                      if (isOrgMode) return STATELESS_ORG_ALLOWED_UNITS.includes(u);
-                      return true;
-                    });
+                    const branchUnits = isOrgMode
+                      ? [...STATELESS_ORG_ALLOWED_UNITS]
+                      : (Object.keys(UNIT_COSTS) as UnitType[]).filter((u) => UNIT_COSTS[u].category === recruitBranch);
 
                     const freeAirTransports = myArmies.filter((a) => isAirTransportUnit(a.unitType));
                     const selectedLandArmy = selectedArmyIds
@@ -5078,16 +5110,63 @@ const GameHUDInner: React.FC<Props> = ({
                           )}
                         </div>
 
-                        {isOrgMode && (
-                          <div className="flex items-center gap-1.5 text-[10px] text-purple-200 bg-purple-950/40 border border-purple-500/30 rounded px-2 py-1.5">
-                            <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                            <span>
-                              {lang === 'en'
-                                ? 'Sect/Org mode: Only light infantry can be recruited at your centers. Heavy armor, air & navy unlock after founding your nation.'
-                                : 'Tarikat/Örgüt modunda sadece merkezlerinde hafif piyade basılabilir. Tank, topçu, hava ve deniz birimleri devlet kurunca açılır.'}
-                            </span>
-                          </div>
-                        )}
+                        {isOrgMode && state.statelessOrg && (() => {
+                          const pool = computeOrgCombatManpower(state);
+                          const stck = state.statelessOrg.equipmentStock || { rifles: 0, machineGuns: 0, ammoCrates: 0, vests: 0, medkits: 0 };
+                          return (
+                            <div className="space-y-2 p-2 rounded-lg bg-purple-950/35 border border-purple-500/30 text-[10px]">
+                              <div className="flex items-center justify-between gap-2 text-purple-200">
+                                <span className="flex items-center gap-1 font-semibold">
+                                  <Lock className="w-3 h-3 text-amber-300" />
+                                  {lang === 'en' ? 'Combat-Eligible Pool:' : 'Savaşabilir Üye Limiti:'}
+                                </span>
+                                <span className="font-mono-num">
+                                  <b className="text-emerald-300">{pool.available.toLocaleString('tr-TR')}</b>
+                                  <span className="text-slate-400"> / {pool.eligibleTotal.toLocaleString('tr-TR')}</span>
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-5 gap-1 pt-1 border-t border-purple-500/20">
+                                {ORG_EQUIPMENT_CATALOG.map((eq) => (
+                                  <button
+                                    key={eq.key}
+                                    type="button"
+                                    title={`${lang === 'en' ? eq.nameEN : eq.nameTR} (+${eq.bundleQty} = $${eq.cost})`}
+                                    onClick={() => {
+                                      const draft: GameState = {
+                                        ...state,
+                                        countries: { ...state.countries },
+                                        statelessOrg: {
+                                          ...state.statelessOrg!,
+                                          baseProvinceIds: [...(state.statelessOrg!.baseProvinceIds || [])],
+                                          equipmentStock: { ...stck },
+                                          actionLog: [...state.statelessOrg!.actionLog],
+                                        },
+                                      };
+                                      if (draft.countries[state.statelessOrg!.orgId]) {
+                                        draft.countries[state.statelessOrg!.orgId] = {
+                                          ...draft.countries[state.statelessOrg!.orgId],
+                                          economy: { ...draft.countries[state.statelessOrg!.orgId].economy },
+                                        };
+                                      }
+                                      const res = orgBuyEquipment(draft, eq.key, 1);
+                                      notify(lang === 'en' ? res.msgEN : res.msgTR);
+                                      if (res.ok) onUpdateState(draft);
+                                    }}
+                                    className="py-1 px-1 rounded bg-slate-950/80 hover:bg-amber-500/20 border border-slate-800 hover:border-amber-400/50 text-center transition"
+                                  >
+                                    <div className="text-[8px] text-slate-400 truncate">
+                                      {eq.key === 'rifles' ? 'Tüfek' : eq.key === 'machineGuns' ? 'Mak.' : eq.key === 'ammoCrates' ? 'Müh.' : eq.key === 'vests' ? 'Yelek' : 'Sıhh.'}
+                                    </div>
+                                    <div className="font-mono-num text-[10px] font-bold text-emerald-300">
+                                      {stck[eq.key] || 0}
+                                    </div>
+                                    <div className="font-mono-num text-[8px] text-amber-300">+${eq.cost}</div>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Branch Tabs */}
                         {!isOrgMode && (
@@ -5176,26 +5255,76 @@ const GameHUDInner: React.FC<Props> = ({
                           {branchUnits.map((uType) => {
                             const spec = UNIT_COSTS[uType];
                             const targetPid =
-                              recruitBranch === 'navy'
+                              !isOrgMode && recruitBranch === 'navy'
                                 ? coastalTargetPid
-                                : recruitBranch === 'air'
+                                : !isOrgMode && recruitBranch === 'air'
                                   ? airTargetProv?.id
                                   : landTargetPid;
+                            const targetProvObj = targetPid !== undefined ? state.provinces[targetPid] : undefined;
+
+                            // Org-mode exact light infantry specs, cost, manpower & gear checks
+                            const orgLt = isOrgMode ? (uType as 'militia' | 'infantry' | 'mg_infantry') : null;
+                            const orgSpec = orgLt ? ORG_LIGHT_UNIT_SPECS[orgLt] : null;
+                            const orgReq = orgLt ? ORG_UNIT_GEAR_REQ[orgLt] : null;
+                            const orgPool = isOrgMode ? computeOrgCombatManpower(state) : null;
+                            const orgStock = isOrgMode ? (state.statelessOrg?.equipmentStock || { rifles: 0, machineGuns: 0, ammoCrates: 0, vests: 0, medkits: 0 }) : null;
+                            const orgHasGear = orgReq && orgStock
+                              ? ORG_EQUIPMENT_CATALOG.every((eq) => (orgStock[eq.key] || 0) >= orgReq[eq.key])
+                              : true;
+                            const orgCanRecruit = isOrgMode && orgSpec && orgPool && state.statelessOrg
+                              ? state.statelessOrg.funding >= orgSpec.cost && orgPool.available >= orgSpec.mp && orgHasGear && targetPid !== undefined
+                              : true;
+
+                            const displayCost = isOrgMode && orgSpec
+                              ? orgSpec.cost
+                              : getUnitRecruitCost(targetProvObj, uType);
+                            const displayManpower = isOrgMode && orgSpec ? orgSpec.mp : spec.manpower;
+                            const displayName = isOrgMode && orgSpec
+                              ? (lang === 'en' ? orgSpec.nameEN : orgSpec.nameTR)
+                              : spec.nameTR;
+
                             const needsDedicatedAirbase =
+                              !isOrgMode &&
                               (uType === 'bomber' || uType === 'air_transport_heavy') &&
                               !(targetPid !== undefined && (state.provinces[targetPid]?.buildings.airbase || 0) > 0);
-                            const isSelectedNavy = recruitBranch === 'navy' && selectedNavalUnitType === uType;
+                            const isSelectedNavy = !isOrgMode && recruitBranch === 'navy' && selectedNavalUnitType === uType;
                             const navalCheckThis =
-                              recruitBranch === 'navy'
+                              !isOrgMode && recruitBranch === 'navy'
                                 ? canSpawnNavalInProvince(state, playerC.id, coastalTargetProv || undefined, uType)
                                 : { ok: true };
                             return (
                               <button
                                 key={uType}
                                 type="button"
-                                disabled={recruitBranch !== 'navy' && (targetPid === undefined || needsDedicatedAirbase)}
+                                disabled={
+                                  isOrgMode
+                                    ? !orgCanRecruit
+                                    : recruitBranch !== 'navy' && (targetPid === undefined || needsDedicatedAirbase)
+                                }
                                 onClick={() => {
-                                  if (recruitBranch === 'navy') {
+                                  if (isOrgMode && targetPid !== undefined && state.statelessOrg) {
+                                    const orgRef = state.statelessOrg;
+                                    const draft: GameState = {
+                                      ...state,
+                                      countries: { ...state.countries },
+                                      armies: { ...state.armies },
+                                      statelessOrg: {
+                                        ...orgRef,
+                                        baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                        equipmentStock: orgRef.equipmentStock ? { ...orgRef.equipmentStock } : undefined,
+                                        actionLog: [...orgRef.actionLog],
+                                      },
+                                    };
+                                    if (draft.countries[orgRef.orgId]) {
+                                      draft.countries[orgRef.orgId] = {
+                                        ...draft.countries[orgRef.orgId],
+                                        economy: { ...draft.countries[orgRef.orgId].economy },
+                                      };
+                                    }
+                                    const res = orgRecruitUnitAtCenter(draft, targetPid, uType);
+                                    notify(lang === 'en' ? res.msgEN : res.msgTR);
+                                    if (res.ok) onUpdateState(draft);
+                                  } else if (recruitBranch === 'navy') {
                                     setSelectedNavalUnitType(uType);
                                   } else if (targetPid !== undefined) {
                                     mutate((d) => recruitUnit(d, playerC.id, targetPid, uType).msg);
@@ -5209,21 +5338,21 @@ const GameHUDInner: React.FC<Props> = ({
                               >
                                 <div className="min-w-0">
                                   <div className="text-slate-100 font-semibold flex items-center gap-1.5">
-                                    {recruitBranch === 'navy' ? (
+                                    {!isOrgMode && recruitBranch === 'navy' ? (
                                       <Anchor className="w-3 h-3 text-cyan-400 shrink-0" />
-                                    ) : recruitBranch === 'air' ? (
+                                    ) : !isOrgMode && recruitBranch === 'air' ? (
                                       <Plane className="w-3 h-3 text-sky-400 shrink-0" />
                                     ) : (
                                       <Shield className="w-3 h-3 text-amber-400 shrink-0" />
                                     )}
-                                    <span className="truncate">{spec.nameTR}</span>
+                                    <span className="truncate">{displayName}</span>
                                   </div>
                                   <div className="text-[10px] text-slate-400 truncate mt-0.5">
                                     {spec.descTR}
                                   </div>
                                   <div className="text-[10px] text-slate-300 font-mono-num mt-0.5 flex flex-wrap items-center gap-1.5">
-                                    <span>{(spec.manpower / 1000).toFixed(1)}K Asker · Güç {spec.power}x</span>
-                                    {spec.usesFuel ? (
+                                    <span>{(displayManpower / 1000).toFixed(1)}K {lang === 'en' ? 'Troops' : 'Asker'} · {lang === 'en' ? 'Pwr' : 'Güç'} {spec.power}x</span>
+                                    {!isOrgMode && (spec.usesFuel ? (
                                       <span className="px-1 py-0.2 rounded bg-sky-950/80 border border-sky-700/50 text-sky-300 text-[9px]">
                                         Yakıtlı ({spec.fuelIntensity}x)
                                       </span>
@@ -5231,38 +5360,70 @@ const GameHUDInner: React.FC<Props> = ({
                                       <span className="px-1 py-0.2 rounded bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 text-[9px]">
                                         Yakıt Gerekmez
                                       </span>
-                                    )}
-                                    {spec.navalTransportCapacity ? `· +${(spec.navalTransportCapacity / 1000).toFixed(0)}K Deniz` : ''}
-                                    {spec.airTransportCapacity ? `· +${(spec.airTransportCapacity / 1000).toFixed(0)}K Hava` : ''}
+                                    ))}
+                                    {!isOrgMode && spec.navalTransportCapacity ? `· +${(spec.navalTransportCapacity / 1000).toFixed(0)}K Deniz` : ''}
+                                    {!isOrgMode && spec.airTransportCapacity ? `· +${(spec.airTransportCapacity / 1000).toFixed(0)}K Hava` : ''}
                                   </div>
-                                  {/* Equipment stock requirements & training duration (1-10 days) */}
-                                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono-num">
-                                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
-                                      ⏱ {getUnitRecruitmentDays(uType)}{lang === 'en' ? 'd' : 'g'}
-                                    </span>
-                                    {Object.entries(getUnitEquipmentCost(uType)).map(([k, qty]) => {
-                                      const stock = (playerC.economy.industrialChains as any)?.[k] ?? 0;
-                                      const enough = stock >= (qty || 0);
-                                      return (
-                                        <span
-                                          key={k}
-                                          className={`px-1 py-0.5 rounded border ${
-                                            enough
-                                              ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
-                                              : 'bg-rose-950/70 border-rose-600/60 text-rose-300 font-bold'
-                                          }`}
-                                        >
-                                          {STOCK_LABELS_TR[k as keyof typeof STOCK_LABELS_TR] || k}: {qty}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
+                                  {/* Equipment stock requirements */}
+                                  {isOrgMode && orgReq && orgStock ? (
+                                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono-num">
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300">
+                                        {lang === 'en' ? 'Instant' : 'Anında'}
+                                      </span>
+                                      {ORG_EQUIPMENT_CATALOG.filter((eq) => orgReq[eq.key] > 0).map((eq) => {
+                                        const need = orgReq[eq.key];
+                                        const have = orgStock[eq.key] || 0;
+                                        const enough = have >= need;
+                                        const shortLabel = eq.key === 'rifles' ? 'Tüfek' : eq.key === 'machineGuns' ? 'Mak.' : eq.key === 'ammoCrates' ? 'Müh.' : eq.key === 'vests' ? 'Yelek' : 'Sıhh.';
+                                        return (
+                                          <span
+                                            key={eq.key}
+                                            className={`px-1 py-0.5 rounded border ${
+                                              enough
+                                                ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                                                : 'bg-rose-950/70 border-rose-600/60 text-rose-300 font-bold'
+                                            }`}
+                                          >
+                                            {shortLabel}: {need}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono-num">
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                                        ⏱ {getUnitRecruitmentDays(uType)}{lang === 'en' ? 'd' : 'g'}
+                                      </span>
+                                      {Object.entries(getUnitEquipmentCost(uType)).map(([k, qty]) => {
+                                        const stock = (playerC.economy.industrialChains as any)?.[k] ?? 0;
+                                        const enough = stock >= (qty || 0);
+                                        return (
+                                          <span
+                                            key={k}
+                                            className={`px-1 py-0.5 rounded border ${
+                                              enough
+                                                ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                                                : 'bg-rose-950/70 border-rose-600/60 text-rose-300 font-bold'
+                                            }`}
+                                          >
+                                            {STOCK_LABELS_TR[k as keyof typeof STOCK_LABELS_TR] || k}: {qty}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="text-right shrink-0">
                                   <div className="text-[11px] text-amber-400 font-mono-num font-bold">
-                                    {formatCurrencyAmount(spec.cost, playerC, { lang })}
+                                    {isOrgMode ? `$${displayCost.toLocaleString('tr-TR')}` : formatCurrencyAmount(displayCost, playerC, { lang })}
                                   </div>
-                                  {recruitBranch === 'navy' && !navalCheckThis.ok && (
+                                  {isOrgMode && orgPool && orgSpec && orgPool.available < orgSpec.mp && (
+                                    <div className="text-[9px] text-rose-400">{lang === 'en' ? 'Low Pool' : 'Üye Yetersiz'}</div>
+                                  )}
+                                  {isOrgMode && !orgHasGear && (
+                                    <div className="text-[9px] text-rose-400">{lang === 'en' ? 'Missing Gear' : 'Eksik Teçhizat'}</div>
+                                  )}
+                                  {!isOrgMode && recruitBranch === 'navy' && !navalCheckThis.ok && (
                                     <div className="text-[9px] text-rose-400">Liman / Deniz Gerekli</div>
                                   )}
                                   {needsDedicatedAirbase && (
@@ -7156,7 +7317,8 @@ const GameHUDInner: React.FC<Props> = ({
                   large: t(lang, 'constSizeLarge'),
                   mega: t(lang, 'constSizeMega'),
                 };
-                const filteredBuildings = BUILDINGS.filter((b) => {
+                const stateBuildings = BUILDINGS.filter((b) => !MUNICIPAL_ONLY_CATEGORIES.has(b.category));
+                const filteredBuildings = stateBuildings.filter((b) => {
                   if (constCategoryFilter !== 'all' && b.category !== constCategoryFilter) return false;
                   if (
                     qText &&
@@ -7411,12 +7573,26 @@ const GameHUDInner: React.FC<Props> = ({
                             className="w-full bg-slate-950 border border-slate-700/80 focus:border-amber-400/60 rounded-xl pl-8 pr-3 py-2 text-[11px] text-slate-100 outline-none"
                           />
                         </div>
+                        <div className="px-2.5 py-2 rounded-lg bg-sky-950/30 border border-sky-500/25 text-[10px] text-sky-200/90 flex items-center justify-between gap-2">
+                          <span>
+                            {lang === 'en'
+                              ? 'Infrastructure, Science, Energy, Food & Social projects are built automatically by Municipalities.'
+                              : 'Altyapı, Bilim, Maden/Enerji, Gıda/Tarım ve Halk/Sosyal yapıları belediyeler tarafından otomatik inşa edilir.'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onSetTab('municipalities')}
+                            className="text-amber-300 font-semibold hover:underline whitespace-nowrap shrink-0"
+                          >
+                            {lang === 'en' ? 'Municipalities →' : 'Belediyeler →'}
+                          </button>
+                        </div>
                         <div className="flex gap-1.5 overflow-x-auto pb-1">
-                          {BUILDING_CATEGORIES.map((cat) => {
+                          {BUILDING_CATEGORIES.filter((cat) => !MUNICIPAL_ONLY_CATEGORIES.has(cat.id)).map((cat) => {
                             const count =
                               cat.id === 'all'
-                                ? BUILDINGS.length
-                                : BUILDINGS.filter((b) => b.category === cat.id).length;
+                                ? stateBuildings.length
+                                : stateBuildings.filter((b) => b.category === cat.id).length;
                             const label = BUILDING_CATEGORY_LABELS[lang]?.[cat.id] || cat.labelTR;
                             const active = constCategoryFilter === cat.id;
                             return (
@@ -7459,10 +7635,16 @@ const GameHUDInner: React.FC<Props> = ({
                                     ok: false,
                                     reason: lang === 'en' ? 'Select one of your provinces' : 'Kendi ilinizi seçin',
                                   };
-                            const nextCost = getBuildingUpgradeCost(b, curLvl, playerC.economy.inflation);
+                            const pendingSameTypeCount =
+                              isOwned && selectedProv
+                                ? (state.constructionQueue || []).filter(
+                                    (q) => q.provinceId === selectedProv.id && q.buildingType === bId
+                                  ).length
+                                : 0;
+                            const nextCost = getBuildingUpgradeCost(b, curLvl + pendingSameTypeCount, playerC.economy.inflation);
                             const estDays =
                               isOwned && selectedProv
-                                ? getProvinceConstructionDurationDays(b, curLvl + 1, selectedProv)
+                                ? getProvinceConstructionDurationDays(b, curLvl + pendingSameTypeCount + 1, selectedProv)
                                 : b.baseDays;
                             const disabled = !isOwned || isMaxed || !compat.ok;
                             return (
@@ -8355,9 +8537,58 @@ const GameHUDInner: React.FC<Props> = ({
                         {!leader?.spouseId ? (
                           <div className="p-3.5 rounded-xl bg-slate-900/90 border border-white/10 space-y-2 text-[10px]">
                             <div className="font-bold text-amber-300 text-xs">{lang === 'en' ? 'Marriage Options' : 'Evlilik Seçenekleri'}</div>
-                            <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'faction').msg)} className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-left font-medium text-slate-100">
-                              {lang === 'en' ? 'Marry Faction Leader Family (+35 Loyalty)' : 'Örgüt Lideri Ailesiyle Evlen (+35 Sadakat)'}
-                            </button>
+                            {(() => {
+                              const orgList = Object.values(state.armedGroups || {}).filter(
+                                (g) => g && g.status !== 'dissolved'
+                              );
+                              const chosenOrgId =
+                                marriageOrgId && orgList.some((g) => g.id === marriageOrgId)
+                                  ? marriageOrgId
+                                  : orgList[0]?.id || '';
+                              const showOrgPicker = Boolean(state.statelessOrg?.active) && orgList.length > 0;
+                              return (
+                                <div className="space-y-1.5">
+                                  {showOrgPicker && (
+                                    <select
+                                      value={chosenOrgId}
+                                      onChange={(e) => setMarriageOrgId(e.target.value)}
+                                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 text-[10px] outline-none focus:border-amber-400"
+                                    >
+                                      {orgList.map((g) => {
+                                        const relScore = state.statelessOrg?.orgRelations?.[g.id]?.score ?? 0;
+                                        return (
+                                          <option key={g.id} value={g.id}>
+                                            {g.shortName} · {g.leader?.name || (lang === 'en' ? 'Leader' : 'Lider')} ({relScore >= 0 ? `+${relScore}` : relScore})
+                                          </option>
+                                        );
+                                      })}
+                                    </select>
+                                  )}
+                                  <button
+                                    onClick={() =>
+                                      mutate((d) =>
+                                        arrangeMarriage(
+                                          d,
+                                          playerC.id,
+                                          'faction',
+                                          undefined,
+                                          showOrgPicker ? chosenOrgId : undefined
+                                        ).msg
+                                      )
+                                    }
+                                    className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-left font-medium text-slate-100"
+                                  >
+                                    {showOrgPicker
+                                      ? lang === 'en'
+                                        ? 'Marry Selected Org Leader Family (+35 Relation)'
+                                        : 'Seçili Örgüt Lideri Ailesiyle Evlen (+35 İlişki)'
+                                      : lang === 'en'
+                                      ? 'Marry Faction Leader Family (+35 Loyalty)'
+                                      : 'Örgüt Lideri Ailesiyle Evlen (+35 Sadakat)'}
+                                  </button>
+                                </div>
+                              );
+                            })()}
                             <button onClick={() => mutate((d) => arrangeMarriage(d, playerC.id, 'oligarch').msg)} className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-left font-medium text-slate-100">
                               {lang === 'en' ? 'Marry Media & Finance Oligarch (+25,000)' : 'Medya & Finans Oligarkıyla Evlen (+25.000 Servet)'}
                             </button>
@@ -8703,6 +8934,11 @@ const GameHUDInner: React.FC<Props> = ({
                           </div>
                         </>
                       )}
+                      <div className="pt-2 border-t border-slate-800/80 text-[10px] text-slate-300 leading-relaxed">
+                        {lang === 'en'
+                          ? 'Municipalities automatically construct Infrastructure & Transport, Science & Tech, Mining & Energy, Food & Agriculture, and Social facilities based on city needs and allocated budget.'
+                          : 'Belediyeler ayırdığınız bütçe ile o ildeki ihtiyaca göre Altyapı & Ulaşım, Bilim & Teknoloji, Maden & Enerji, Gıda & Tarım ve Halk & Sosyal projelerini doğrudan inşa eder.'}
+                      </div>
                     </div>
 
                     {selectedProv && selectedProv.owner === playerC.id && (
@@ -8775,7 +9011,31 @@ const GameHUDInner: React.FC<Props> = ({
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
                                 {lang === 'en' ? 'Fund:' : 'Kasa:'} <b className="text-emerald-300">{formatCurrencyAmount(p.municipalBudget || 0, playerC, { lang, compact: true })}</b> · {lang === 'en' ? 'Auto:' : 'Oto:'} {p.municipalBuiltCount || 0}
+                                {p.lastMunicipalBuild ? <span className="text-sky-300/90 ml-1">· {p.lastMunicipalBuild}</span> : null}
                               </div>
+                              {!playerC.isOppositionMode && (
+                                <select
+                                  value={p.municipalPriority || 'balanced'}
+                                  onChange={(e) =>
+                                    mutate((d) =>
+                                      setProvinceMunicipalPriority(
+                                        d,
+                                        playerC.id,
+                                        p.id,
+                                        e.target.value as 'balanced' | 'social' | 'food' | 'mining_energy' | 'infrastructure' | 'science'
+                                      ).msg
+                                    )
+                                  }
+                                  className="mt-1 bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-[9px] text-slate-300 outline-none focus:border-sky-400"
+                                >
+                                  <option value="balanced">{lang === 'en' ? 'Auto (City Need)' : 'Öncelik: İhtiyaca Göre'}</option>
+                                  <option value="infrastructure">{lang === 'en' ? 'Infrastructure & Transit' : 'Altyapı & Ulaşım'}</option>
+                                  <option value="science">{lang === 'en' ? 'Science & Tech' : 'Bilim & Teknoloji'}</option>
+                                  <option value="mining_energy">{lang === 'en' ? 'Mining & Energy' : 'Maden & Enerji'}</option>
+                                  <option value="food">{lang === 'en' ? 'Food & Agriculture' : 'Gıda & Tarım'}</option>
+                                  <option value="social">{lang === 'en' ? 'Public & Social' : 'Halk & Sosyal'}</option>
+                                </select>
+                              )}
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               <button
@@ -9558,75 +9818,104 @@ const GameHUDInner: React.FC<Props> = ({
                           </button>
                         </div>
                         {!hasCenterHere ? (
-                          <button
-                            type="button"
-                            disabled={orgRef.funding < ORG_CENTER_COST}
-                            onClick={() => {
-                              const draft: GameState = {
-                                ...state,
-                                countries: { ...state.countries },
-                                statelessOrg: {
-                                  ...orgRef,
-                                  baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
-                                  actionLog: [...orgRef.actionLog],
-                                },
-                              };
-                              if (draft.countries[orgRef.orgId]) {
-                                draft.countries[orgRef.orgId] = {
-                                  ...draft.countries[orgRef.orgId],
-                                  economy: { ...draft.countries[orgRef.orgId].economy },
-                                };
-                              }
-                              const res = orgEstablishCenter(draft, selectedProv.id);
-                              notify(lang === 'en' ? res.msgEN : res.msgTR);
-                              if (res.ok) onUpdateState(draft);
-                            }}
-                            className="w-full py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-purple-950/70 border border-purple-500/40 disabled:opacity-40 text-purple-200 font-semibold text-[10px] transition"
-                          >
-                            {orgRef.groupKind === 'sect'
-                              ? lang === 'en'
-                                ? `Establish Sect Center ($${ORG_CENTER_COST})`
-                                : `Tarikat Merkezi Kur ($${ORG_CENTER_COST.toLocaleString('tr-TR')})`
-                              : lang === 'en'
-                              ? `Establish Org Center ($${ORG_CENTER_COST})`
-                              : `Örgüt Merkezi Kur ($${ORG_CENTER_COST.toLocaleString('tr-TR')})`}
-                          </button>
+                          (() => {
+                            const provPricing = getCenterPricingForProvince(selectedProv);
+                            return (
+                              <div className="space-y-1">
+                                <div className="text-[9px] text-slate-400 flex items-center justify-between">
+                                  <span>{lang === 'en' ? provPricing.tierLabelEN : provPricing.tierLabelTR}</span>
+                                  <span className="font-mono-num">
+                                    {lang === 'en'
+                                      ? `Rent: $${provPricing.monthlyRent.toLocaleString()}/mo`
+                                      : `Kira: $${provPricing.monthlyRent.toLocaleString('tr-TR')}/ay`}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1">
+                                  {(['rent', 'own'] as const).map((mode) => {
+                                    const cCost = mode === 'own' ? provPricing.ownCost : provPricing.rentCost;
+                                    return (
+                                      <button
+                                        key={mode}
+                                        type="button"
+                                        disabled={orgRef.funding < cCost}
+                                        onClick={() => {
+                                          const draft: GameState = {
+                                            ...state,
+                                            countries: { ...state.countries },
+                                            statelessOrg: {
+                                              ...orgRef,
+                                              baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                              baseDetails: orgRef.baseDetails
+                                                ? Object.fromEntries(Object.entries(orgRef.baseDetails).map(([k, v]) => [k, { ...v }]))
+                                                : undefined,
+                                              actionLog: [...orgRef.actionLog],
+                                            },
+                                          };
+                                          if (draft.countries[orgRef.orgId]) {
+                                            draft.countries[orgRef.orgId] = {
+                                              ...draft.countries[orgRef.orgId],
+                                              economy: { ...draft.countries[orgRef.orgId].economy },
+                                            };
+                                          }
+                                          const res = orgEstablishCenter(draft, selectedProv.id, mode);
+                                          notify(lang === 'en' ? res.msgEN : res.msgTR);
+                                          if (res.ok) onUpdateState(draft);
+                                        }}
+                                        className="py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-purple-950/70 border border-purple-500/35 disabled:opacity-40 text-purple-200 font-semibold text-[9px] transition"
+                                      >
+                                        {mode === 'rent'
+                                          ? lang === 'en' ? `Rent Center ($${cCost.toLocaleString()})` : `Kiralık Merkez ($${cCost.toLocaleString('tr-TR')})`
+                                          : lang === 'en' ? `Buy Center ($${cCost.toLocaleString()})` : `Satılık Merkez ($${cCost.toLocaleString('tr-TR')})`}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })()
                         ) : (
                           <div className="p-1.5 rounded-lg bg-purple-950/40 border border-purple-500/35 space-y-1">
                             <div className="text-[9px] text-purple-200 font-semibold">
                               ✓ {lang === 'en' ? 'Center active — recruit light infantry:' : 'Merkez kurulu — hafif piyade bas:'}
                             </div>
                             <div className="grid grid-cols-3 gap-1">
-                              {(['militia', 'infantry', 'mg_infantry'] as const).map((ut) => (
-                                <button
-                                  key={ut}
-                                  type="button"
-                                  onClick={() => {
-                                    const draft: GameState = {
-                                      ...state,
-                                      countries: { ...state.countries },
-                                      armies: { ...state.armies },
-                                      statelessOrg: {
-                                        ...orgRef,
-                                        baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
-                                        actionLog: [...orgRef.actionLog],
-                                      },
-                                    };
-                                    if (draft.countries[orgRef.orgId]) {
-                                      draft.countries[orgRef.orgId] = {
-                                        ...draft.countries[orgRef.orgId],
-                                        economy: { ...draft.countries[orgRef.orgId].economy },
+                              {(['militia', 'infantry', 'mg_infantry'] as const).map((ut) => {
+                                const sp = ORG_LIGHT_UNIT_SPECS[ut];
+                                return (
+                                  <button
+                                    key={ut}
+                                    type="button"
+                                    onClick={() => {
+                                      const draft: GameState = {
+                                        ...state,
+                                        countries: { ...state.countries },
+                                        armies: { ...state.armies },
+                                        statelessOrg: {
+                                          ...orgRef,
+                                          baseProvinceIds: [...(orgRef.baseProvinceIds || [])],
+                                          equipmentStock: orgRef.equipmentStock ? { ...orgRef.equipmentStock } : undefined,
+                                          actionLog: [...orgRef.actionLog],
+                                        },
                                       };
-                                    }
-                                    const res = orgRecruitUnitAtCenter(draft, selectedProv.id, ut);
-                                    notify(lang === 'en' ? res.msgEN : res.msgTR);
-                                    if (res.ok) onUpdateState(draft);
-                                  }}
-                                  className="py-1 rounded bg-slate-900 hover:bg-rose-950/80 border border-slate-700 text-[9px] font-semibold text-slate-200 transition"
-                                >
-                                  {ut === 'militia' ? (lang === 'en' ? 'Militia' : 'Milis') : ut === 'infantry' ? (lang === 'en' ? 'Infantry' : 'Piyade') : lang === 'en' ? 'MG' : 'Makineli'}
-                                </button>
-                              ))}
+                                      if (draft.countries[orgRef.orgId]) {
+                                        draft.countries[orgRef.orgId] = {
+                                          ...draft.countries[orgRef.orgId],
+                                          economy: { ...draft.countries[orgRef.orgId].economy },
+                                        };
+                                      }
+                                      const res = orgRecruitUnitAtCenter(draft, selectedProv.id, ut);
+                                      notify(lang === 'en' ? res.msgEN : res.msgTR);
+                                      if (res.ok) onUpdateState(draft);
+                                    }}
+                                    className="py-1 rounded bg-slate-900 hover:bg-rose-950/80 border border-slate-700 text-[9px] font-semibold text-slate-200 transition text-center"
+                                  >
+                                    <div>
+                                      {ut === 'militia' ? (lang === 'en' ? 'Militia' : 'Milis') : ut === 'infantry' ? (lang === 'en' ? 'Infantry' : 'Piyade') : lang === 'en' ? 'MG' : 'Makineli'}
+                                    </div>
+                                    <div className="text-[8px] text-amber-300 font-mono-num">${sp.cost.toLocaleString('tr-TR')}</div>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}

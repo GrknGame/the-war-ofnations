@@ -93,6 +93,10 @@ export function addMoney(state: GameState, countryId: string, baseUsdDelta: numb
   if (!c) return 0;
   const delta = Math.round(baseUsdDelta);
   c.economy.treasury = Math.round(c.economy.treasury + delta);
+  if (state.statelessOrg?.active && state.statelessOrg.orgId === countryId) {
+    state.statelessOrg.funding = Math.max(0, c.economy.treasury);
+    c.economy.treasury = state.statelessOrg.funding;
+  }
   return c.economy.treasury;
 }
 
@@ -104,6 +108,10 @@ export function spendMoney(state: GameState, countryId: string, baseUsdCost: num
     return { ok: false, remaining: c.economy.treasury };
   }
   c.economy.treasury = Math.round(c.economy.treasury - cost);
+  if (state.statelessOrg?.active && state.statelessOrg.orgId === countryId) {
+    state.statelessOrg.funding = Math.max(0, c.economy.treasury);
+    c.economy.treasury = state.statelessOrg.funding;
+  }
   return { ok: true, remaining: c.economy.treasury };
 }
 

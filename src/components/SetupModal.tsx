@@ -41,6 +41,14 @@ import {
 } from '../data/politicalParties';
 import { getRealLeaderFamily } from '../data/realLeaderFamilies';
 import { getSpecialStatesForScenario } from '../data/specialStatesCatalog';
+import {
+  ORG_DOCTRINES,
+  ORG_EDICTS_CATALOG,
+  ORG_TRAITS_CATALOG,
+  OrgDoctrineId,
+  OrgEdictGroup,
+  getEdictProsCons,
+} from '../engine/statelessOrg';
 import menuBackdrop from '../assets/images/menu_warroom_globe_1797688399169.jpg';
 
 interface Props {
@@ -58,6 +66,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [search, setSearch] = useState('');
   const [regionFilter, setRegionFilter] = useState('all');
   const [preferredMapMode, setPreferredMapMode] = useState<'flat' | 'globe'>('flat');
+  const [setupStep, setSetupStep] = useState<1 | 2 | 3 | 4>(1);
 
   const specialStateEntries = useMemo(() => {
     const list = getSpecialStatesForScenario(scenarioId);
@@ -141,6 +150,11 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
   const [orgKind, setOrgKind] = useState<'sect' | 'org'>('sect');
   const [orgName, setOrgName] = useState('');
   const [orgColor, setOrgColor] = useState('#a855f7');
+  const [orgBio, setOrgBio] = useState('');
+  const [orgDoctrine, setOrgDoctrine] = useState<OrgDoctrineId>('orthodox');
+  const [orgTraits, setOrgTraits] = useState<string[]>(['cell_secrecy']);
+  const [orgStarterEdicts, setOrgStarterEdicts] = useState<Record<string, boolean>>({});
+  const [orgSetupEdictGroup, setOrgSetupEdictGroup] = useState<OrgEdictGroup>('men');
 
   // Custom ancestry builder (available only when creating a custom leader)
   const [ancestryEnabled, setAncestryEnabled] = useState(false);
@@ -376,22 +390,30 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
       />
 
       {/* Modern Sticky Top Bar */}
-      <header className="relative z-20 sticky top-0 px-6 lg:px-8 py-4 border-b border-white/10 bg-[#060b14]/75 backdrop-blur-xl flex items-center justify-between gap-4">
+      <header className="relative z-20 sticky top-0 px-6 lg:px-10 py-3.5 border-b border-white/10 bg-[#050a14]/82 backdrop-blur-2xl flex items-center justify-between gap-4 shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
         <button
           type="button"
           onClick={onCancel}
-          className="px-3.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/12 text-xs font-medium text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+          className="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-xs font-medium text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           {t.back}
         </button>
 
         <div className="min-w-0 text-center">
-          <div className="text-[11px] uppercase tracking-[0.18em] text-amber-400/90 font-semibold">
-            {t.newGame} · {scenarioId}
+          <div className="text-[10px] uppercase tracking-[0.22em] text-amber-400 font-semibold flex items-center justify-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400/90" />
+            <span>{t.newGame} · {scenarioId}</span>
+            {startAsSectLeader && (
+              <span className="text-purple-300">
+                · {orgKind === 'sect' ? (isEn ? 'Sect' : 'Tarikat') : (isEn ? 'Organization' : 'Örgüt')}
+              </span>
+            )}
           </div>
-          <h2 className="font-display text-lg sm:text-xl font-bold text-white tracking-wide truncate">
-            {selectedCountryDisplay}
+          <h2 className="font-display text-lg sm:text-xl font-bold text-white tracking-wide truncate mt-0.5">
+            {startAsSectLeader
+              ? (orgName.trim() || (orgKind === 'sect' ? (isEn ? 'New Sect' : 'Yeni Tarikat') : (isEn ? 'New Organization' : 'Yeni Örgüt')))
+              : selectedCountryDisplay}
           </h2>
         </div>
 
@@ -408,6 +430,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               orgKind: startAsSectLeader ? orgKind : undefined,
               orgName: startAsSectLeader ? orgName.trim() || undefined : undefined,
               orgColor: startAsSectLeader ? orgColor : undefined,
+              orgBio: startAsSectLeader ? orgBio.trim() || undefined : undefined,
+              orgDoctrine: startAsSectLeader ? orgDoctrine : undefined,
+              orgTraits: startAsSectLeader ? orgTraits : undefined,
+              orgStarterEdicts: startAsSectLeader ? orgStarterEdicts : undefined,
               customCountryName: startAsSectLeader ? undefined : customCountryName.trim() || undefined,
               partyMode: !startAsOpposition && !startAsSectLeader && useHistoricalLeader ? undefined : partyMode,
               selectedExistingPartyId:
@@ -468,10 +494,58 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         </button>
       </header>
 
-      {/* Main 3-Column Glass Workspace */}
-      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto p-5 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto items-start">
-        {/* Column 1: Scenario & Country Selection */}
-        <div className="lg:col-span-4 space-y-5">
+      {/* Clean Horizontal Step Navigation */}
+      <nav className="relative z-20 px-6 lg:px-10 py-2.5 border-b border-white/8 bg-[#070d18]/78 backdrop-blur-xl">
+        <div className="max-w-[1160px] mx-auto grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {([
+            [1, isEn ? 'Era & Starting Region' : 'Dönem & Ülke'],
+            [2, isEn ? 'Role & Identity' : 'Rol & Kimlik'],
+            [
+              3,
+              startAsSectLeader
+                ? isEn ? 'Leader & Org Profile' : 'Lider & Örgüt'
+                : isEn ? 'Leader & Appearance' : 'Lider & Görünüm',
+            ],
+            [4, isEn ? 'People, Faith & Regime' : 'Halk, Din & Yönetim'],
+          ] as const).map(([stepNum, label]) => {
+            const active = setupStep === stepNum;
+            const passed = setupStep > stepNum;
+            return (
+              <button
+                key={stepNum}
+                type="button"
+                onClick={() => setSetupStep(stepNum)}
+                className={`py-2 px-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
+                  active
+                    ? 'bg-amber-500/12 border-amber-400/50 text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.08)]'
+                    : passed
+                    ? 'bg-emerald-500/[0.06] border-emerald-400/25 text-emerald-200 hover:border-emerald-400/45'
+                    : 'bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200 hover:border-white/15'
+                }`}
+              >
+                <span
+                  className={`w-6 h-6 rounded-lg text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                    active
+                      ? 'bg-amber-500 text-slate-950'
+                      : passed
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-white/[0.06] text-slate-400'
+                  }`}
+                >
+                  {passed ? <Check className="w-3.5 h-3.5" /> : stepNum}
+                </span>
+                <span className="text-[11px] font-semibold truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Main Spacious Workspace */}
+      <main className="relative z-10 flex-1 max-w-[1160px] w-full mx-auto p-5 lg:p-7 overflow-y-auto">
+        <div className={`grid gap-6 items-start ${setupStep === 1 ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1 max-w-[920px] mx-auto'}`}>
+        {/* Step 1: Scenario & Country Selection */}
+        <div className={`${setupStep === 1 ? 'lg:col-span-5' : 'hidden'} space-y-5`}>
           <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
@@ -539,7 +613,9 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             </div>
           </div>
+        </div>
 
+        <div className={`${setupStep === 1 ? 'lg:col-span-7' : 'hidden'} space-y-5`}>
           <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
@@ -638,12 +714,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </div>
         </div>
 
-        {/* Column 2: Leader, Real Portrait Gallery/Upload, Party & Ancestry */}
-        <div className="lg:col-span-4 space-y-5">
-          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between gap-2">
+        {/* Step 2 & 3: Role, Identity, Leader & Traits */}
+        <div className={`${setupStep === 2 || setupStep === 3 ? 'block' : 'hidden'} space-y-5`}>
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-6 shadow-xl space-y-5">
+            <div className={`${setupStep === 3 ? 'flex' : 'hidden'} items-center justify-between gap-2`}>
               <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
-                {isEn ? 'Leader & Identity' : 'Lider & Devlet Kimliği'}
+                {isEn ? 'Leader & Appearance' : 'Lider & Görünüm'}
               </span>
               <div className="flex rounded-lg bg-slate-950/80 border border-white/12 p-0.5 text-[11px] shrink-0">
                 <button
@@ -671,10 +747,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             </div>
 
-            {/* Play Role Toggle: Ruling Government vs Opposition Campaign */}
-            <div className="p-2 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-300 font-semibold">
+            {/* Play Role Toggle: Ruling Government vs Opposition vs Sect/Org */}
+            <div className={`${setupStep === 2 ? 'block' : 'hidden'} space-y-3`}>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-amber-300 font-semibold uppercase tracking-[0.14em]">
                   {isEn ? 'Starting Role' : 'Başlangıç Rolü'}
                 </span>
                 <div className="flex flex-wrap gap-1 bg-slate-900 rounded-lg p-0.5">
@@ -756,68 +832,315 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 </div>
               )}
               {startAsSectLeader && (
-                <div className="space-y-2 text-[10px] text-purple-200/95 pt-1 border-t border-purple-500/25">
-                  <div>
+                <div className="space-y-3 text-xs text-purple-100 pt-3 border-t border-purple-500/25">
+                  <div className="text-[11px] text-slate-300 leading-relaxed">
                     {isEn
-                      ? 'Start landless! Build underground cells in the selected country, recruit militants, invade a province, win, and found your own nation with custom name, religion & government.'
-                      : 'Topraksız başla! Seçtiğin ülkede gizli hücre kur, militan topla, bir vilayeti ele geçirip savaşı kazan ve kendi istediğin isim, din ve yönetim şekliyle devletini kur!'}
+                      ? 'Start landless! Open rented or purchased centers inside the chosen country, grow public recognition & power, set member rules, spark a popular uprising, and proclaim your own nation.'
+                      : 'Topraksız başla! Seçtiğin ülkede kiralık veya satılık merkezler aç, halk tanınırlığını ve gücünü büyüt, kurallar koy, halk ayaklanması başlat ve kendi devletini ilan et.'}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgKind('sect');
-                        setOrgColor('#a855f7');
-                      }}
-                      className={`flex-1 py-1 rounded border text-[10px] font-semibold transition ${
-                        orgKind === 'sect'
-                          ? 'bg-purple-500/30 border-purple-400 text-white'
-                          : 'bg-slate-900 border-slate-700 text-slate-400'
-                      }`}
-                    >
-                      {isEn ? 'Sect / Religious Order' : 'Tarikat (Dini / İdeolojik)'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgKind('org');
-                        setOrgColor('#e11d48');
-                      }}
-                      className={`flex-1 py-1 rounded border text-[10px] font-semibold transition ${
-                        orgKind === 'org'
-                          ? 'bg-rose-500/30 border-rose-400 text-white'
-                          : 'bg-slate-900 border-slate-700 text-slate-400'
-                      }`}
-                    >
-                      {isEn ? 'Armed Organization' : 'Örgüt (Silahlı / Siyasi)'}
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    placeholder={isEn ? 'Sect / Organization name...' : 'Tarikat / Örgüt adı...'}
-                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-[11px]"
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-400 text-[10px] mr-1">{isEn ? 'Color:' : 'Renk:'}</span>
-                    {['#a855f7', '#e11d48', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444'].map((c) => (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                      {isEn ? 'Movement Orientation' : 'Hareket Türü (Dini / Askeri)'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        key={c}
                         type="button"
-                        onClick={() => setOrgColor(c)}
-                        className={`w-5 h-5 rounded-full border-2 transition ${
-                          orgColor === c ? 'border-white scale-110' : 'border-slate-700'
+                        onClick={() => {
+                          setOrgKind('sect');
+                          setOrgColor('#a855f7');
+                        }}
+                        className={`py-2 px-3 rounded-xl border text-left transition ${
+                          orgKind === 'sect'
+                            ? 'bg-purple-500/25 border-purple-400 text-white'
+                            : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
                         }`}
-                        style={{ backgroundColor: c }}
+                      >
+                        <div className="text-xs font-semibold">{isEn ? 'Religious (Sect)' : 'Dini (Tarikat)'}</div>
+                        <div className="text-[10px] text-emerald-400 mt-0.5 leading-snug">
+                          + {isEn ? 'High outreach, donations & morale' : 'Güçlü tebliğ, bağış ve moral'}
+                        </div>
+                        <div className="text-[10px] text-rose-400 leading-snug">
+                          − {isEn ? 'Lower fighter pool (18% base)' : 'Düşük savaşabilir üye (%18 baz)'}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrgKind('org');
+                          setOrgColor('#e11d48');
+                        }}
+                        className={`py-2 px-3 rounded-xl border text-left transition ${
+                          orgKind === 'org'
+                            ? 'bg-rose-500/25 border-rose-400 text-white'
+                            : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">{isEn ? 'Military (Armed Org)' : 'Askeri (Silahlı Örgüt)'}</div>
+                        <div className="text-[10px] text-emerald-400 mt-0.5 leading-snug">
+                          + {isEn ? 'Larger fighter pool (28% base) & command' : 'Geniş savaşabilir üye (%28 baz)'}
+                        </div>
+                        <div className="text-[10px] text-rose-400 leading-snug">
+                          − {isEn ? 'Higher security attention & lower appeal' : 'Daha yüksek güvenlik dikkati'}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {orgKind === 'sect' && (
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] uppercase tracking-wider font-semibold text-amber-300">
+                        {isEn ? 'Sect Faith / Religion' : 'Tarikatın Dini / İnancı'}
+                      </label>
+                      <select
+                        value={religionId}
+                        onChange={(e) => setReligionId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-xs"
+                      >
+                        {RELIGIONS.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {isEn ? r.nameEN : r.nameTR}
+                          </option>
+                        ))}
+                      </select>
+                      {activeRel && (
+                        <div className="text-[10px] flex flex-wrap gap-x-3 gap-y-0.5 pt-0.5">
+                          <span className="text-emerald-400">+ {isEn ? activeRel.prosEN : activeRel.prosTR}</span>
+                          <span className="text-rose-400">− {isEn ? activeRel.consEN : activeRel.consTR}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-semibold text-slate-400 mb-1">
+                        {isEn ? 'Movement Name' : 'Tarikat / Örgüt Adı'}
+                      </label>
+                      <input
+                        type="text"
+                        value={orgName}
+                        onChange={(e) => setOrgName(e.target.value)}
+                        placeholder={isEn ? 'Sect / Organization name...' : 'Tarikat / Örgüt adı...'}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-xs"
                       />
-                    ))}
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-semibold text-slate-400 mb-1.5">
+                        {isEn ? 'Banner Color' : 'Harita & Bayrak Rengi'}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {['#a855f7', '#e11d48', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444'].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setOrgColor(c)}
+                            className={`w-6 h-6 rounded-full border-2 transition ${
+                              orgColor === c ? 'border-white scale-110' : 'border-slate-700'
+                            }`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Doctrine & Mission Bio */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-semibold text-amber-300 mb-1">
+                        {isEn ? 'Movement Doctrine' : 'Hareket Doktrini & Çizgisi'}
+                      </label>
+                      <select
+                        value={orgDoctrine}
+                        onChange={(e) => setOrgDoctrine(e.target.value as OrgDoctrineId)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-xs"
+                      >
+                        {ORG_DOCTRINES.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {isEn ? d.nameEN : d.nameTR}
+                          </option>
+                        ))}
+                      </select>
+                      {(() => {
+                        const docObj = ORG_DOCTRINES.find((d) => d.id === orgDoctrine);
+                        if (!docObj) return null;
+                        return (
+                          <div className="mt-1.5 space-y-0.5 text-[10px] leading-snug">
+                            <div className="text-emerald-400">
+                              + {(isEn ? docObj.prosEN : docObj.prosTR).join(' · ')}
+                            </div>
+                            <div className="text-rose-400">
+                              − {(isEn ? docObj.consEN : docObj.consTR).join(' · ')}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider font-semibold text-slate-400 mb-1">
+                        {isEn ? 'Manifesto / Description' : 'Tanıtım & Amaç (Manifesto)'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        value={orgBio}
+                        onChange={(e) => setOrgBio(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? 'Write the movement identity, goals, or message...'
+                            : 'Hareketin kimliğini, amacını ve mesajını yaz...'
+                        }
+                        className="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-white text-xs resize-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Organization Traits (Pros / Cons, up to 3) */}
+                  <div className="space-y-2 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-amber-300">
+                        {isEn ? 'Movement Traits (Up to 3)' : 'Tarikat / Örgüt Özellikleri (En fazla 3)'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono-num">
+                        {orgTraits.length}/3 {isEn ? 'selected' : 'seçili'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {ORG_TRAITS_CATALOG.map((tr) => {
+                        const selected = orgTraits.includes(tr.id);
+                        const disabled = !selected && orgTraits.length >= 3;
+                        return (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              setOrgTraits((prev) =>
+                                prev.includes(tr.id)
+                                  ? prev.filter((id) => id !== tr.id)
+                                  : prev.length < 3
+                                  ? [...prev, tr.id]
+                                  : prev
+                              )
+                            }
+                            className={`p-2 rounded-lg border text-left transition flex items-start justify-between gap-2 disabled:opacity-40 ${
+                              selected
+                                ? 'bg-amber-500/15 border-amber-400/70 text-white'
+                                : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-[11px] font-semibold leading-snug">
+                                {isEn ? tr.nameEN : tr.nameTR}
+                              </div>
+                              <div className="text-[9.5px] text-emerald-400 leading-snug">
+                                + {(isEn ? tr.prosEN : tr.prosTR).join(' · ')}
+                              </div>
+                              <div className="text-[9.5px] text-rose-400 leading-snug">
+                                − {(isEn ? tr.consEN : tr.consTR).join(' · ')}
+                              </div>
+                            </div>
+                            <span
+                              className={`w-4 h-4 rounded border shrink-0 flex items-center justify-center mt-0.5 ${
+                                selected
+                                  ? 'bg-amber-400 border-amber-400 text-slate-950'
+                                  : 'border-slate-600 text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Pre-game Member Rules */}
+                  <div className="space-y-2 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-amber-300">
+                        {isEn ? 'Starting Member Rules & Bans' : 'Başlangıç Kuralları & Yasaklar'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono-num">
+                        {Object.values(orgStarterEdicts).filter(Boolean).length} {isEn ? 'selected' : 'seçili'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                      {([
+                        ['men', isEn ? 'Men' : 'Erkekler'],
+                        ['women', isEn ? 'Women' : 'Kadınlar'],
+                        ['youth', isEn ? 'Youth' : 'Çocuk / Genç'],
+                      ] as const).map(([g, label]) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setOrgSetupEdictGroup(g)}
+                          className={`py-1 rounded text-[10px] font-semibold transition ${
+                            orgSetupEdictGroup === g
+                              ? 'bg-purple-500 text-white'
+                              : 'text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {ORG_EDICTS_CATALOG.filter((e) => e.group === orgSetupEdictGroup).map((edict) => {
+                        const checked = Boolean(orgStarterEdicts[edict.id]);
+                        const pc = getEdictProsCons(edict);
+                        const pros = isEn ? pc.prosEN : pc.prosTR;
+                        const cons = isEn ? pc.consEN : pc.consTR;
+                        return (
+                          <button
+                            key={edict.id}
+                            type="button"
+                            onClick={() =>
+                              setOrgStarterEdicts((prev) => ({
+                                ...prev,
+                                [edict.id]: !prev[edict.id],
+                              }))
+                            }
+                            className={`p-2 rounded-lg border text-left transition flex items-start justify-between gap-2 ${
+                              checked
+                                ? 'bg-purple-500/20 border-purple-400/70 text-white'
+                                : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-[11px] font-semibold leading-snug">
+                                {isEn ? edict.titleEN : edict.titleTR}
+                              </div>
+                              {pros.length > 0 && (
+                                <div className="text-[9.5px] text-emerald-400 leading-snug">
+                                  + {pros.join(' · ')}
+                                </div>
+                              )}
+                              {cons.length > 0 && (
+                                <div className="text-[9.5px] text-rose-400 leading-snug">
+                                  − {cons.join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                            <span
+                              className={`w-4 h-4 rounded border shrink-0 flex items-center justify-center mt-0.5 ${
+                                checked
+                                  ? 'bg-purple-400 border-purple-400 text-slate-950'
+                                  : 'border-slate-600 text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {useHistoricalLeader && !startAsSectLeader && !startAsOpposition ? (
+            {setupStep === 3 && (useHistoricalLeader && !startAsSectLeader && !startAsOpposition ? (
               <div className="space-y-3">
                 <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 flex items-center gap-3.5">
                   <PortraitAvatar dna={realLeaderDna} age={realLeaderAge} size={78} className="rounded-xl" />
@@ -1113,64 +1436,126 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   )}
                 </div>
 
-                {/* Party Selection Mode: Existing vs New Party */}
-                <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-300">
-                      {isEn ? 'Political Party' : 'Siyasi Parti Tercihi'}
-                    </span>
-                    <div className="flex rounded-lg bg-slate-900 border border-white/12 p-0.5 text-[11px]">
+                {/* Party Selection Mode OR Sect/Org Identity Summary */}
+                {startAsSectLeader ? (
+                  <div className="p-3.5 rounded-xl bg-slate-950/65 border border-purple-400/25 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-purple-300">
+                        {orgKind === 'sect'
+                          ? isEn ? 'Sect Identity Summary' : 'Tarikat Kimlik Özeti'
+                          : isEn ? 'Organization Identity Summary' : 'Örgüt Kimlik Özeti'}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => setPartyMode('existing')}
-                        className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
-                          partyMode === 'existing' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
-                        }`}
+                        onClick={() => setSetupStep(2)}
+                        className="text-[10px] text-amber-300 hover:underline whitespace-nowrap"
                       >
-                        {isEn ? 'Existing' : 'Var Olan'}
+                        {isEn ? 'Edit in Step 2' : '2. Adımda Düzenle'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setPartyMode('new')}
-                        className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
-                          partyMode === 'new' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
-                        }`}
-                      >
-                        {isEn ? 'New Party' : 'Yeni Parti'}
-                      </button>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/30"
+                        style={{ backgroundColor: orgColor }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {orgName.trim() || (orgKind === 'sect' ? (isEn ? 'Unnamed Sect' : 'İsimsiz Tarikat') : (isEn ? 'Unnamed Organization' : 'İsimsiz Örgüt'))}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {orgKind === 'sect'
+                            ? isEn ? 'Religious Sect' : 'Dini Tarikat'
+                            : isEn ? 'Armed Organization' : 'Askeri Örgüt'}{' '}
+                          ·{' '}
+                          {(() => {
+                            const docObj = ORG_DOCTRINES.find((d) => d.id === orgDoctrine);
+                            return docObj ? (isEn ? docObj.nameEN : docObj.nameTR) : '';
+                          })()}{' '}
+                          · {isEn ? `Host: ${selectedCountryDisplay}` : `Başlangıç: ${selectedCountryDisplay}`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/8 text-[10px]">
+                      <div>
+                        <span className="text-slate-400">{isEn ? 'Traits' : 'Özellikler'}: </span>
+                        <span className="text-slate-200 font-medium">
+                          {orgTraits.length > 0
+                            ? orgTraits
+                                .map((tid) => {
+                                  const td = ORG_TRAITS_CATALOG.find((t) => t.id === tid);
+                                  return td ? (isEn ? td.nameEN : td.nameTR) : tid;
+                                })
+                                .join(', ')
+                            : isEn ? 'None selected' : 'Seçilmedi'}
+                        </span>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <span className="text-slate-400">{isEn ? 'Starter Rules' : 'Başlangıç Kuralları'}: </span>
+                        <span className="text-amber-300 font-semibold">
+                          {Object.values(orgStarterEdicts).filter(Boolean).length}
+                        </span>
+                      </div>
                     </div>
                   </div>
-
-                  {partyMode === 'existing' ? (
-                    <select
-                      value={activeExistingPartyId}
-                      onChange={(e) => setSelectedExistingPartyId(e.target.value)}
-                      className="w-full bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
-                    >
-                      {scenarioParties.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({isEn ? 'Leader' : 'Lider'}: {p.leaderName})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="flex gap-1.5">
-                      <input
-                        value={customPartyName}
-                        onChange={(e) => setCustomPartyName(e.target.value)}
-                        placeholder={isEn ? 'New party name (blank = random)' : 'Yeni Parti Adı (Boşsa rastgele)'}
-                        className="flex-1 min-w-0 bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setCustomPartyName(generateRandomPartyName({ kind: 'custom', government }))}
-                        className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-amber-300 shrink-0"
-                      >
-                        <Dices className="w-3.5 h-3.5" />
-                      </button>
+                ) : (
+                  <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-300">
+                        {isEn ? 'Political Party' : 'Siyasi Parti Tercihi'}
+                      </span>
+                      <div className="flex rounded-lg bg-slate-900 border border-white/12 p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setPartyMode('existing')}
+                          className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
+                            partyMode === 'existing' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
+                          }`}
+                        >
+                          {isEn ? 'Existing' : 'Var Olan'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPartyMode('new')}
+                          className={`px-2 py-0.5 rounded-md whitespace-nowrap transition ${
+                            partyMode === 'new' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-300'
+                          }`}
+                        >
+                          {isEn ? 'New Party' : 'Yeni Parti'}
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    {partyMode === 'existing' ? (
+                      <select
+                        value={activeExistingPartyId}
+                        onChange={(e) => setSelectedExistingPartyId(e.target.value)}
+                        className="w-full bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
+                      >
+                        {scenarioParties.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({isEn ? 'Leader' : 'Lider'}: {p.leaderName})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="flex gap-1.5">
+                        <input
+                          value={customPartyName}
+                          onChange={(e) => setCustomPartyName(e.target.value)}
+                          placeholder={isEn ? 'New party name (blank = random)' : 'Yeni Parti Adı (Boşsa rastgele)'}
+                          className="flex-1 min-w-0 bg-slate-900 border border-white/12 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCustomPartyName(generateRandomPartyName({ kind: 'custom', government }))}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-amber-300 shrink-0"
+                        >
+                          <Dices className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Custom Ancestry Builder */}
                 <div className="p-3 rounded-xl bg-slate-950/65 border border-white/10 space-y-2">
@@ -1371,21 +1756,23 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                   )}
                 </div>
               </div>
-            )}
+            ))}
 
-            <div>
-              <label className="text-[11px] text-slate-400 block mb-1">{t.countryName}</label>
-              <input
-                value={customCountryName}
-                onChange={(e) => setCustomCountryName(e.target.value)}
-                placeholder={selectedScenarioMeta?.nameTR || selectedMeta?.nameTR}
-                className="w-full bg-slate-950/75 border border-white/12 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-              />
-            </div>
+            {setupStep === 2 && !startAsSectLeader && (
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">{t.countryName}</label>
+                <input
+                  value={customCountryName}
+                  onChange={(e) => setCustomCountryName(e.target.value)}
+                  placeholder={selectedScenarioMeta?.nameTR || selectedMeta?.nameTR}
+                  className="w-full bg-slate-950/75 border border-white/12 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            )}
           </div>
 
-          {/* 2 Leader Traits */}
-          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-2.5">
+          {/* 2 Leader Traits (shown in Step 3) */}
+          <div className={`${setupStep === 3 ? 'block' : 'hidden'} bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-2.5`}>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
                 {t.traits}
@@ -1415,9 +1802,9 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </div>
         </div>
 
-        {/* Column 3: People / Ethnicity, Religion & Government */}
-        <div className="lg:col-span-4 space-y-5">
-          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-4">
+        {/* Step 4: People / Ethnicity, Religion & Government */}
+        <div className={`${setupStep === 4 ? 'block' : 'hidden'} space-y-5`}>
+          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-6 shadow-xl space-y-5">
             {/* People */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1554,7 +1941,53 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
             </div>
           </div>
         </div>
+        </div>
       </main>
+
+      {/* Calm Persistent Bottom Summary & Stepper Footer */}
+      <footer className="relative z-20 sticky bottom-0 px-6 lg:px-8 py-3 border-t border-white/10 bg-[#060b14]/92 backdrop-blur-xl">
+        <div className="max-w-[1160px] mx-auto flex items-center justify-between gap-4">
+          <div className="text-[11px] text-slate-400 truncate">
+            <span className="text-white font-semibold">{selectedCountryDisplay}</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span>{scenarioId}</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span className={startAsSectLeader ? 'text-purple-300 font-medium' : startAsOpposition ? 'text-sky-300 font-medium' : 'text-amber-300 font-medium'}>
+              {startAsSectLeader
+                ? orgKind === 'sect'
+                  ? isEn ? `Sect (${activeRel?.nameEN || ''})` : `Dini Tarikat (${activeRel?.nameTR || ''})`
+                  : isEn ? 'Armed Org' : 'Askeri Örgüt'
+                : startAsOpposition
+                ? isEn ? 'Opposition' : 'Muhalefet'
+                : isEn ? 'Ruling Leader' : 'İktidar Lideri'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {setupStep > 1 && (
+              <button
+                type="button"
+                onClick={() => setSetupStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))}
+                className="px-4 py-2 rounded-lg bg-white/6 hover:bg-white/12 border border-white/12 text-xs font-semibold text-slate-200 transition"
+              >
+                {isEn ? 'Previous' : 'Önceki'}
+              </button>
+            )}
+            {setupStep < 4 ? (
+              <button
+                type="button"
+                onClick={() => setSetupStep((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev))}
+                className="px-4 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-xs font-semibold text-amber-200 transition"
+              >
+                {isEn ? 'Next Step' : 'İleri'}
+              </button>
+            ) : (
+              <span className="text-[11px] text-emerald-300 font-medium px-2">
+                {isEn ? 'Ready — click Start Game above!' : 'Hazır — yukarıdan Oyunu Başlat!'}
+              </span>
+            )}
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };

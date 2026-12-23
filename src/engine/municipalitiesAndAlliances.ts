@@ -219,36 +219,43 @@ export function getPartyAllianceSummaries(
 // =========================================================================
 // 2. MUNICIPAL GOVERNANCE (BELEDİYELER) & AUTO CIVIC CONSTRUCTION
 // =========================================================================
-export const MUNICIPAL_BUILDING_IDS = new Set<BuildingType>([
-  'happiness_center',
-  'religious_site',
-  'hospital',
-  'housing_complex',
-  'police_station',
-  'courthouse',
-  'park_plaza',
-  'rural_clinic',
-  'farm',
-  'grain_silo',
-  'irrigation_canal',
-  'fishery',
-  'bakery_coop',
-  'highland_dairy',
-  'solar_microgrid',
-  'quarry_mine',
-  'artisan_workshop',
-  'timber_mill',
-  'highway',
-  'logistics_warehouse',
-  'telecom_tower',
-  'market_bazaar',
-  'tech_academy',
-  'weather_observatory',
-  'border_watch',
+export const MUNICIPAL_ONLY_CATEGORIES = new Set<string>([
+  'social',
+  'food',
+  'mining_energy',
+  'infrastructure',
+  'science',
 ]);
 
+export const MUNICIPAL_BUILDING_IDS = new Set<BuildingType>(
+  BUILDINGS.filter((b) => MUNICIPAL_ONLY_CATEGORIES.has(b.category)).map((b) => b.id as BuildingType)
+);
+
 export function isMunicipalBuilding(bId: BuildingType): boolean {
+  const bDef = BUILDINGS.find((b) => b.id === bId);
+  if (bDef && MUNICIPAL_ONLY_CATEGORIES.has(bDef.category)) return true;
   return MUNICIPAL_BUILDING_IDS.has(bId);
+}
+
+export function setProvinceMunicipalPriority(
+  state: GameState,
+  countryId: string,
+  provinceId: number,
+  priority: 'balanced' | 'social' | 'food' | 'mining_energy' | 'infrastructure' | 'science'
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  const p = state.provinces[provinceId];
+  if (!c || !p || p.owner !== countryId) return { ok: false, msg: 'Geçersiz il seçimi.' };
+  p.municipalPriority = priority;
+  const labels: Record<string, string> = {
+    balanced: 'Dengeli (İhtiyaca Göre)',
+    social: 'Halk & Sosyal',
+    food: 'Gıda & Tarım',
+    mining_energy: 'Maden & Enerji',
+    infrastructure: 'Altyapı & Ulaşım',
+    science: 'Bilim & Teknoloji',
+  };
+  return { ok: true, msg: `${p.name} belediye önceliği "${labels[priority]}" olarak güncellendi.` };
 }
 
 export function getPlayerControlledPartyId(country: Country): string | null {
@@ -387,26 +394,26 @@ export function processMunicipalitiesMonthly(
   }
 
   let builtThisMonth = 0;
-  const maxBuildsPerMonth = country.isPlayer ? 2 : 1;
-  const scenarioYear = 1914 + Math.floor(state.day / 365);
+  const maxBuildsPerMonth = country.isPlayer ? 3 : 1;
+  const scenarioYear = (Number(state.scenarioId) || 2026) + Math.floor(state.day / 365);
 
   // Sort richest/highest-budget municipalities first so they build naturally
   const ranked = [...provs].sort((a, b) => (b.municipalBudget || 0) - (a.municipalBudget || 0));
 
   for (const prov of ranked) {
     const share = (prov.population / totalPop) * grantDeducted;
-    const localSelf = 20 + Math.min(90, Math.round((prov.population / 350000) * 18));
+    const localSelf = 35 + Math.min(140, Math.round((prov.population / 300000) * 22));
     prov.municipalBudget = Math.min(
-      12000,
+      25000,
       Math.round((prov.municipalBudget || 0) + share + localSelf)
     );
 
     if (builtThisMonth >= maxBuildsPerMonth) continue;
     if ((prov.municipalBudget || 0) < 1650) continue;
 
-    // Pick a fitting municipal civic building not maxed yet
+    // Pick a fitting municipal building based on real city needs & player priority
     const candidates = BUILDINGS.filter((b) => {
-      if (!MUNICIPAL_BUILDING_IDS.has(b.id as BuildingType)) return false;
+      if (!MUNICIPAL_ONLY_CATEGORIES.has(b.category)) return false;
       const curLvl = prov.buildings[b.id as BuildingType] || 0;
       if (curLvl >= (b.maxLevel || 3)) return false;
       if ((b.costTreasury || 2000) > (prov.municipalBudget || 0)) return false;
@@ -414,16 +421,42 @@ export function processMunicipalitiesMonthly(
     });
 
     if (candidates.length === 0) continue;
-    // Prefer lowest-level civic upgrades
-    candidates.sort(
-      (a, b) => (prov.buildings[a.id as BuildingType] || 0) - (prov.buildings[b.id as BuildingType] || 0)
-    );
-    const pick = candidates[Math.floor(Math.random() * Math.min(4, candidates.length))];
+
+    const prio = prov.municipalPriority || 'balanced';
+    const scoreBuilding = (b: (typeof BUILDINGS)[number]): number => {
+      const curLvl = prov.buildings[b.id as BuildingType] || 0;
+      let score = 40 - curLvl * 18;
+      if (prio !== 'balanced' && b.category === prio) score += 38;
+
+      // Dynamic city-need heuristics
+      const loyalty = prov.loyalty ?? 70;
+      const unrest = prov.unrest ?? 0;
+      const infraCount =
+        (prov.buildings.highway || 0) + (prov.buildings.railway || 0) + (prov.buildings.logistics_hub || 0);
+      const foodCount =
+        (prov.buildings.farm || 0) + (prov.buildings.grain_silo || 0) + (prov.buildings.bakery_coop || 0);
+      const energyCount =
+        (prov.buildings.solar_microgrid || 0) + (prov.buildings.quarry_mine || 0) + (prov.buildings.nuclear_plant || 0);
+      const sciCount =
+        (prov.buildings.tech_academy || 0) + (prov.buildings.science_center || 0) + (prov.buildings.university || 0);
+
+      if (b.category === 'social' && (loyalty < 65 || unrest > 15)) score += 26;
+      if (b.category === 'food' && foodCount < 2) score += 22;
+      if (b.category === 'infrastructure' && infraCount < 2) score += 24;
+      if (b.category === 'mining_energy' && energyCount < 1) score += 20;
+      if (b.category === 'science' && sciCount < 1 && (prov.population || 0) > 250000) score += 20;
+      if (b.sizeClass === 'small') score += 6;
+      return score;
+    };
+
+    candidates.sort((a, b) => scoreBuilding(b) - scoreBuilding(a));
+    const pick = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
     const bId = pick.id as BuildingType;
 
     prov.municipalBudget = Math.max(0, (prov.municipalBudget || 0) - pick.costTreasury);
     prov.buildings[bId] = (prov.buildings[bId] || 0) + 1;
     prov.municipalBuiltCount = (prov.municipalBuiltCount || 0) + 1;
+    prov.lastMunicipalBuild = `${pick.nameTR} (Sv.${prov.buildings[bId]})`;
     if (pick.loyaltyBonus) {
       prov.loyalty = Math.min(100, prov.loyalty + Math.min(3, pick.loyaltyBonus * 0.5));
     }
@@ -442,7 +475,7 @@ export function processMunicipalitiesMonthly(
     }
   }
 
-  return news.slice(0, 1);
+  return news.slice(0, 2);
 }
 
 // =========================================================================

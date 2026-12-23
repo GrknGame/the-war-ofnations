@@ -1344,6 +1344,8 @@ export interface Province {
   mayorPartyName?: string;
   municipalBudget?: number;
   municipalBuiltCount?: number;
+  municipalPriority?: 'balanced' | 'social' | 'food' | 'mining_energy' | 'infrastructure' | 'science';
+  lastMunicipalBuild?: string;
 }
 
 export interface ArmyUnit {
@@ -1977,6 +1979,98 @@ export interface StatelessOrgState {
   duesRate?: 'low' | 'normal' | 'high';
   lastDuesDay?: number;
   lastCharityDay?: number;
+  recognition?: number; // 0-100 public awareness / legitimacy in host society
+  orgPower?: number; // 0-100 organizational strength & reach
+  religionId?: string;
+  bio?: string;
+  doctrine?: 'orthodox' | 'reformist' | 'militant' | 'secretive' | 'humanitarian';
+  orgTraits?: string[];
+  heat?: number; // 0-100 security attention / wanted risk
+  baseDetails?: Record<number, { ownership: 'rent' | 'own'; rentMonthly: number; establishedDay: number }>;
+  equipmentStock?: {
+    rifles: number;
+    machineGuns: number;
+    ammoCrates: number;
+    vests: number;
+    medkits: number;
+  };
+  edicts?: Record<string, boolean>;
+  lastOutreachDay?: Record<string, number>;
+  orgRelations?: Record<
+    string,
+    {
+      score: number;
+      status: 'neutral' | 'pact' | 'ally' | 'rival';
+      lastMeetDay: number;
+      supportReceived: number;
+    }
+  >;
+  smugglingRoutes?: Array<{
+    id: string;
+    nameTR: string;
+    nameEN: string;
+    level: number;
+    monthlyIncome: number;
+    heatPerMonth: number;
+    partnerGroupId?: string | null;
+  }>;
+  supplySites?: Array<{
+    id: string;
+    provinceId: number;
+    kind: 'warehouse' | 'lab_hub' | 'farm_front' | 'distribution_cell';
+    level: number;
+    monthlyIncome: number;
+    heatPerMonth: number;
+    partnerGroupId?: string | null;
+  }>;
+  brokers?: Array<{
+    id: string;
+    nameTR: string;
+    nameEN: string;
+    roleTR: string;
+    roleEN: string;
+    feeMonthly: number;
+    yieldBonusPct: number;
+    heatDelta: number;
+    hired: boolean;
+  }>;
+  backchannelCooldownDay?: Record<string, number>;
+  rivalryEventsLog?: Array<{
+    day: number;
+    provinceId?: number;
+    groupId?: string;
+    kind: 'ambush' | 'propaganda' | 'truce_offer' | 'shipment_hit' | 'turf_clash';
+    titleTR: string;
+    titleEN: string;
+    detailTR: string;
+    detailEN: string;
+  }>;
+  lastCovertDay?: Record<string, number>;
+  lastLedger?: {
+    day: number;
+    income: {
+      dues: number;
+      donations: number;
+      external: number;
+      smuggling?: number;
+      supplySites?: number;
+    };
+    expense: {
+      rent: number;
+      upkeep: number;
+      aid: number;
+      gear: number;
+      brokers?: number;
+    };
+    net: number;
+  };
+  ledgerHistory?: Array<{
+    day: number;
+    income: number;
+    expense: number;
+    net: number;
+    rent: number;
+  }>;
   canFoundNation: boolean;
   foundedCountryId: string | null;
   lastActionDay?: number;

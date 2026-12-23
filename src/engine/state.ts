@@ -160,6 +160,10 @@ export interface GameSetupOptions {
   orgKind?: 'sect' | 'org';
   orgName?: string;
   orgColor?: string;
+  orgBio?: string;
+  orgDoctrine?: 'orthodox' | 'reformist' | 'militant' | 'secretive' | 'humanitarian';
+  orgTraits?: string[];
+  orgStarterEdicts?: Record<string, boolean>;
   preferredMapMode?: 'flat' | 'globe';
   isMultiplayer?: boolean;
   roomCode?: string;
@@ -1020,6 +1024,10 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
       dna: opts.dna,
       customLeaderImageUrl: opts.customLeaderImageUrl,
       leaderPortraitPreset: opts.leaderPortraitPreset,
+      bio: opts.orgBio,
+      doctrine: opts.orgDoctrine,
+      orgTraits: opts.orgTraits,
+      starterEdicts: opts.orgStarterEdicts,
     });
   }
 

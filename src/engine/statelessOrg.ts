@@ -1,35 +1,1264 @@
 import {
-  ArmyUnit,
-  Character,
   Country,
+  Character,
   GameState,
   GovernmentType,
   PortraitDNA,
   Province,
   StatelessOrgState,
   UnitType,
-  War,
 } from '../types/game';
 import { getScenarioRealLeaderName } from '../data/politicalParties';
 import { HISTORICAL_CHARACTERS, RELIGIONS } from '../data/factionsAndLore';
 import { generateRandomDNA } from '../visuals/portrait';
 import { recomputeGlobalRanks } from './state';
 import { computeMonthlyBudget } from './economy';
+import { initializeArmedGroups } from './armedGroups';
 
 export const STATELESS_ORG_ID = 'ORG_PLR';
 
 export const STATELESS_ORG_ALLOWED_UNITS: UnitType[] = ['militia', 'infantry', 'mg_infantry'];
 
-export const ORG_CENTER_COST = 2800;
+// Center ownership & rent base pricing (scaled by province size via getCenterPricingForProvince)
+export const ORG_CENTER_RENT_COST = 1250;
+export const ORG_CENTER_OWN_COST = 4400;
+export const ORG_CENTER_BUYOUT_COST = 3300;
+export const ORG_CENTER_MONTHLY_RENT = 450;
+export const ORG_CENTER_COST = ORG_CENTER_RENT_COST; // legacy alias
+
+export interface OrgCenterPricing {
+  rentCost: number;
+  ownCost: number;
+  buyoutCost: number;
+  monthlyRent: number;
+  tierLabelTR: string;
+  tierLabelEN: string;
+}
+
+export function getCenterPricingForProvince(prov?: Province | null): OrgCenterPricing {
+  if (!prov) {
+    return {
+      rentCost: ORG_CENTER_RENT_COST,
+      ownCost: ORG_CENTER_OWN_COST,
+      buyoutCost: ORG_CENTER_BUYOUT_COST,
+      monthlyRent: ORG_CENTER_MONTHLY_RENT,
+      tierLabelTR: 'Orta İl',
+      tierLabelEN: 'Medium',
+    };
+  }
+  const pop = prov.population || 0;
+  if (prov.isCapital || pop >= 6_000_000) {
+    return {
+      rentCost: 2850,
+      ownCost: 9800,
+      buyoutCost: 7300,
+      monthlyRent: 1100,
+      tierLabelTR: 'Metropol / Başkent',
+      tierLabelEN: 'Metro / Capital',
+    };
+  }
+  if (pop >= 2_000_000) {
+    return {
+      rentCost: 1950,
+      ownCost: 6900,
+      buyoutCost: 5150,
+      monthlyRent: 740,
+      tierLabelTR: 'Büyük İl',
+      tierLabelEN: 'Large',
+    };
+  }
+  if (pop >= 500_000) {
+    return {
+      rentCost: 1250,
+      ownCost: 4400,
+      buyoutCost: 3300,
+      monthlyRent: 450,
+      tierLabelTR: 'Orta İl',
+      tierLabelEN: 'Medium',
+    };
+  }
+  return {
+    rentCost: 850,
+    ownCost: 2900,
+    buyoutCost: 2150,
+    monthlyRent: 280,
+    tierLabelTR: 'Küçük İl',
+    tierLabelEN: 'Small',
+  };
+}
+
+// Realistic uprising gate thresholds
+export const ORG_UPRISING_MIN_RECOGNITION = 40;
+export const ORG_UPRISING_MIN_POWER = 35;
+
+export type OrgEquipmentKey = 'rifles' | 'machineGuns' | 'ammoCrates' | 'vests' | 'medkits';
+
+export interface OrgEquipmentSpec {
+  key: OrgEquipmentKey;
+  nameTR: string;
+  nameEN: string;
+  bundleQty: number;
+  cost: number;
+  descTR: string;
+  descEN: string;
+}
+
+export const ORG_EQUIPMENT_CATALOG: OrgEquipmentSpec[] = [
+  {
+    key: 'rifles',
+    nameTR: 'Piyade Tüfeği',
+    nameEN: 'Service Rifles',
+    bundleQty: 50,
+    cost: 900,
+    descTR: 'Milis ve piyade timleri için temel ateş gücü.',
+    descEN: 'Core firepower for militia and infantry squads.',
+  },
+  {
+    key: 'machineGuns',
+    nameTR: 'Ağır Makineli Tüfek',
+    nameEN: 'Machine Guns',
+    bundleQty: 10,
+    cost: 1250,
+    descTR: 'Makineli timi kurmak ve savunma hattını tutmak için.',
+    descEN: 'Required for MG teams and holding defensive lines.',
+  },
+  {
+    key: 'ammoCrates',
+    nameTR: 'Mühimmat Sandığı',
+    nameEN: 'Ammo Crates',
+    bundleQty: 25,
+    cost: 650,
+    descTR: 'Her yeni birlik konuşlandırmasında tüketilir.',
+    descEN: 'Consumed whenever a new infantry unit is raised.',
+  },
+  {
+    key: 'vests',
+    nameTR: 'Hücum Yeleği & Teçhizat',
+    nameEN: 'Tactical Vests & Gear',
+    bundleQty: 50,
+    cost: 800,
+    descTR: 'Piyade koruması, saha dayanıklılığı ve moral.',
+    descEN: 'Infantry protection, endurance, and morale.',
+  },
+  {
+    key: 'medkits',
+    nameTR: 'Sıhhiye Çantası',
+    nameEN: 'Field Medkits',
+    bundleQty: 20,
+    cost: 500,
+    descTR: 'Çatışma sonrası yaralı müdahalesi ve birlik sağlığı.',
+    descEN: 'Combat trauma care and squad recovery.',
+  },
+];
+
+export const ORG_UNIT_GEAR_REQ: Record<
+  'militia' | 'infantry' | 'mg_infantry',
+  Record<OrgEquipmentKey, number>
+> = {
+  militia: { rifles: 25, machineGuns: 0, ammoCrates: 5, vests: 10, medkits: 2 },
+  infantry: { rifles: 40, machineGuns: 0, ammoCrates: 10, vests: 30, medkits: 5 },
+  mg_infantry: { rifles: 25, machineGuns: 6, ammoCrates: 15, vests: 25, medkits: 5 },
+};
 
 export const ORG_LIGHT_UNIT_SPECS: Record<
   'militia' | 'infantry' | 'mg_infantry',
   { nameTR: string; nameEN: string; cost: number; militants: number; mp: number; moraleBonus: number }
 > = {
-  militia: { nameTR: 'Milis Birliği', nameEN: 'Militia Squad', cost: 1100, militants: 2000, mp: 2800, moraleBonus: 0 },
-  infantry: { nameTR: 'Hücre Piyadesi', nameEN: 'Cell Infantry', cost: 1800, militants: 2800, mp: 3500, moraleBonus: 4 },
-  mg_infantry: { nameTR: 'Makineli Timi', nameEN: 'MG Team', cost: 2400, militants: 3200, mp: 3200, moraleBonus: 6 },
+  militia: { nameTR: 'Milis Birliği', nameEN: 'Militia Squad', cost: 750, militants: 2000, mp: 2800, moraleBonus: 0 },
+  infantry: { nameTR: 'Hücre Piyadesi', nameEN: 'Cell Infantry', cost: 1200, militants: 2800, mp: 3500, moraleBonus: 4 },
+  mg_infantry: { nameTR: 'Makineli Timi', nameEN: 'MG Team', cost: 1650, militants: 3200, mp: 3200, moraleBonus: 6 },
 };
+
+export type OrgEdictGroup = 'men' | 'women' | 'youth';
+
+export interface OrgEdictDef {
+  id: string;
+  group: OrgEdictGroup;
+  titleTR: string;
+  titleEN: string;
+  effectTR: string;
+  effectEN: string;
+  combatRatioDelta: number; // e.g. +0.08 means +8% of followers can fight
+  followerGrowthMultDelta: number; // e.g. +0.15 means +15% growth
+  duesMultDelta: number; // e.g. +0.20 means +20% dues income
+  moraleDelta: number; // one-time + target shift
+  covertDelta: number; // one-time + passive drift
+  recognitionDelta: number; // one-time shift
+  monthlyAidCost: number; // recurring monthly cost in USD
+}
+
+export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
+  // ERKEKLER
+  {
+    id: 'men_mandatory_training',
+    group: 'men',
+    titleTR: 'Zorunlu Savunma & Disiplin Eğitimi',
+    titleEN: 'Mandatory Defense & Drill',
+    effectTR: 'Savaşabilir Üye +%10 · Moral +4 · Aidat -%5',
+    effectEN: 'Eligible Fighters +10% · Morale +4 · Dues -5%',
+    combatRatioDelta: 0.10,
+    followerGrowthMultDelta: 0.0,
+    duesMultDelta: -0.05,
+    moraleDelta: 4,
+    covertDelta: 1,
+    recognitionDelta: 0,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_work_contribution',
+    group: 'men',
+    titleTR: 'Düzenli Çalışma & Aidat Yükümlülüğü',
+    titleEN: 'Regular Work & Dues Mandate',
+    effectTR: 'Aidat Geliri +%24 · Moral -3',
+    effectEN: 'Dues Income +24% · Morale -3',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: -0.04,
+    duesMultDelta: 0.24,
+    moraleDelta: -3,
+    covertDelta: 0,
+    recognitionDelta: 0,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_dress_discipline',
+    group: 'men',
+    titleTR: 'Görünüm & Kıyafet Disiplini',
+    titleEN: 'Dress & Conduct Code',
+    effectTR: 'Tanınırlık +4 · Gizlilik +5 · Moral -2',
+    effectEN: 'Recognition +4 · Secrecy +5 · Morale -2',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.04,
+    duesMultDelta: 0,
+    moraleDelta: -2,
+    covertDelta: 5,
+    recognitionDelta: 4,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_night_curfew',
+    group: 'men',
+    titleTR: 'Gece Hareket & Hücre Gizliliği Yasağı',
+    titleEN: 'Night Curfew & Cell Silence',
+    effectTR: 'Gizlilik +8 · Üye Büyümesi -%8',
+    effectEN: 'Secrecy +8 · Member Growth -8%',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: -0.08,
+    duesMultDelta: 0,
+    moraleDelta: -1,
+    covertDelta: 8,
+    recognitionDelta: 0,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_guild_craft',
+    group: 'men',
+    titleTR: 'Esnaf & Meslek Dayanışma Ağı',
+    titleEN: 'Trade Guild & Craft Mandate',
+    effectTR: 'Aidat +%16 · Tanınırlık +4 · Savaşabilir -%3',
+    effectEN: 'Dues +16% · Recognition +4 · Eligible -3%',
+    combatRatioDelta: -0.03,
+    followerGrowthMultDelta: 0.06,
+    duesMultDelta: 0.16,
+    moraleDelta: 2,
+    covertDelta: 0,
+    recognitionDelta: 4,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_strict_oath',
+    group: 'men',
+    titleTR: 'Sarsılmaz Sadakat & Ayrılış Yasağı',
+    titleEN: 'Iron Oath & Defection Ban',
+    effectTR: 'Gizlilik +7 · Moral -4 · Büyüme -%6',
+    effectEN: 'Secrecy +7 · Morale -4 · Growth -6%',
+    combatRatioDelta: 0.04,
+    followerGrowthMultDelta: -0.06,
+    duesMultDelta: 0.06,
+    moraleDelta: -4,
+    covertDelta: 7,
+    recognitionDelta: -3,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_vice_ban',
+    group: 'men',
+    titleTR: 'Kumar, Alkol & Gösteriş Yasağı',
+    titleEN: 'Vice & Luxury Ban',
+    effectTR: 'Tanınırlık +6 · Aidat +%10 · Moral -2',
+    effectEN: 'Recognition +6 · Dues +10% · Morale -2',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.05,
+    duesMultDelta: 0.10,
+    moraleDelta: -2,
+    covertDelta: 2,
+    recognitionDelta: 6,
+    monthlyAidCost: 0,
+  },
+
+  // KADINLAR
+  {
+    id: 'women_logistics_role',
+    group: 'women',
+    titleTR: 'Lojistik, Sağlık & İaşe Görevlendirmesi',
+    titleEN: 'Logistics, Medical & Supply Role',
+    effectTR: 'Moral +5 · Tanınırlık +4 · Savaşabilir +%4',
+    effectEN: 'Morale +5 · Recognition +4 · Eligible +4%',
+    combatRatioDelta: 0.04,
+    followerGrowthMultDelta: 0.08,
+    duesMultDelta: 0,
+    moraleDelta: 5,
+    covertDelta: 2,
+    recognitionDelta: 4,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_active_combat',
+    group: 'women',
+    titleTR: 'Kadın Savunma Birliklerine İzin',
+    titleEN: 'Authorize Female Combat Units',
+    effectTR: 'Savaşabilir Üye +%14 · Tanınırlık -2 · Gizlilik -3',
+    effectEN: 'Eligible Fighters +14% · Recognition -2 · Secrecy -3',
+    combatRatioDelta: 0.14,
+    followerGrowthMultDelta: 0.04,
+    duesMultDelta: 0,
+    moraleDelta: 2,
+    covertDelta: -3,
+    recognitionDelta: -2,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_strict_seclusion',
+    group: 'women',
+    titleTR: 'Katı Mahremiyet & Dış Temas Kısıtı',
+    titleEN: 'Strict Seclusion & Contact Limit',
+    effectTR: 'Gizlilik +8 · Savaşabilir -%6 · Büyüme -%12',
+    effectEN: 'Secrecy +8 · Eligible -6% · Growth -12%',
+    combatRatioDelta: -0.06,
+    followerGrowthMultDelta: -0.12,
+    duesMultDelta: 0,
+    moraleDelta: -2,
+    covertDelta: 8,
+    recognitionDelta: -2,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_family_support',
+    group: 'women',
+    titleTR: 'Aile & Dayanışma Yardım Ağı',
+    titleEN: 'Family & Solidarity Support Net',
+    effectTR: 'Üye Büyümesi +%18 · Tanınırlık +6 · Gider $220/ay',
+    effectEN: 'Growth +18% · Recognition +6 · Cost $220/mo',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.18,
+    duesMultDelta: 0,
+    moraleDelta: 4,
+    covertDelta: 0,
+    recognitionDelta: 6,
+    monthlyAidCost: 220,
+  },
+  {
+    id: 'women_education_council',
+    group: 'women',
+    titleTR: 'Kadın İlim & Toplum Meclisi',
+    titleEN: 'Women Scholars & Civic Council',
+    effectTR: 'Tanınırlık +7 · Büyüme +%12 · Gizlilik -2',
+    effectEN: 'Recognition +7 · Growth +12% · Secrecy -2',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.12,
+    duesMultDelta: 0.05,
+    moraleDelta: 5,
+    covertDelta: -2,
+    recognitionDelta: 7,
+    monthlyAidCost: 140,
+  },
+  {
+    id: 'women_artisan_coops',
+    group: 'women',
+    titleTR: 'Üretim, Dokuma & Ev Ekonomisi Kooperatifi',
+    titleEN: 'Women Artisan & Craft Co-op',
+    effectTR: 'Aidat +%18 · Moral +3 · Savaşabilir -%2',
+    effectEN: 'Dues +18% · Morale +3 · Eligible -2%',
+    combatRatioDelta: -0.02,
+    followerGrowthMultDelta: 0.06,
+    duesMultDelta: 0.18,
+    moraleDelta: 3,
+    covertDelta: 0,
+    recognitionDelta: 3,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_intel_couriers',
+    group: 'women',
+    titleTR: 'Gizli Haberleşme & Gözetleme Hücreleri',
+    titleEN: 'Covert Courier & Watch Cells',
+    effectTR: 'Gizlilik +9 · Moral -1 · Tanınırlık -2',
+    effectEN: 'Secrecy +9 · Morale -1 · Recognition -2',
+    combatRatioDelta: 0.02,
+    followerGrowthMultDelta: -0.04,
+    duesMultDelta: 0,
+    moraleDelta: -1,
+    covertDelta: 9,
+    recognitionDelta: -2,
+    monthlyAidCost: 0,
+  },
+
+  // ÇOCUKLAR & GENÇLER
+  {
+    id: 'youth_education',
+    group: 'youth',
+    titleTR: 'Eğitim, Okuma & Maneviyat/Bilim Okulları',
+    titleEN: 'Education & Study Circles',
+    effectTR: 'Tanınırlık +8 · Büyüme +%16 · Gider $250/ay',
+    effectEN: 'Recognition +8 · Growth +16% · Cost $250/mo',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.16,
+    duesMultDelta: 0,
+    moraleDelta: 5,
+    covertDelta: 0,
+    recognitionDelta: 8,
+    monthlyAidCost: 250,
+  },
+  {
+    id: 'youth_strict_protection',
+    group: 'youth',
+    titleTR: 'Çocuklara Çatışma Yasağı (Koruma İlkesi)',
+    titleEN: 'Youth Combat Ban (Protection)',
+    effectTR: 'Tanınırlık +9 · Moral +4 · Savaşabilir -%4',
+    effectEN: 'Recognition +9 · Morale +4 · Eligible -4%',
+    combatRatioDelta: -0.04,
+    followerGrowthMultDelta: 0.10,
+    duesMultDelta: 0,
+    moraleDelta: 4,
+    covertDelta: 0,
+    recognitionDelta: 9,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'youth_scouts',
+    group: 'youth',
+    titleTR: 'Gençlik İzci & Haberleşme Teşkilatı',
+    titleEN: 'Youth Scouts & Courier Network',
+    effectTR: 'Gizlilik +6 · Savaşabilir +%5 · Büyüme +%8',
+    effectEN: 'Secrecy +6 · Eligible +5% · Growth +8%',
+    combatRatioDelta: 0.05,
+    followerGrowthMultDelta: 0.08,
+    duesMultDelta: 0,
+    moraleDelta: 1,
+    covertDelta: 6,
+    recognitionDelta: 1,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'youth_media_ban',
+    group: 'youth',
+    titleTR: 'Dış Medya, Sokak & Teknoloji Yasağı',
+    titleEN: 'External Media & Street Restriction',
+    effectTR: 'Gizlilik +8 · Moral -4 · Büyüme -%6',
+    effectEN: 'Secrecy +8 · Morale -4 · Growth -6%',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: -0.06,
+    duesMultDelta: 0,
+    moraleDelta: -4,
+    covertDelta: 8,
+    recognitionDelta: -1,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'youth_vocational_apprentice',
+    group: 'youth',
+    titleTR: 'Çıraklık, Zanaat & Teknik Eğitim',
+    titleEN: 'Apprenticeship & Technical Guilds',
+    effectTR: 'Aidat +%14 · Büyüme +%10 · Gider $150/ay',
+    effectEN: 'Dues +14% · Growth +10% · Cost $150/mo',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.10,
+    duesMultDelta: 0.14,
+    moraleDelta: 3,
+    covertDelta: 0,
+    recognitionDelta: 5,
+    monthlyAidCost: 150,
+  },
+  {
+    id: 'youth_orphan_shelter',
+    group: 'youth',
+    titleTR: 'Yetimhane & Ücretsiz Aşevi Programı',
+    titleEN: 'Orphan Shelter & Youth Kitchens',
+    effectTR: 'Tanınırlık +10 · Büyüme +%14 · Gider $280/ay',
+    effectEN: 'Recognition +10 · Growth +14% · Cost $280/mo',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: 0.14,
+    duesMultDelta: -0.04,
+    moraleDelta: 6,
+    covertDelta: 0,
+    recognitionDelta: 10,
+    monthlyAidCost: 280,
+  },
+  {
+    id: 'youth_cadre_indoctrination',
+    group: 'youth',
+    titleTR: 'Kadro Yetiştirme & Erken Disiplin Kampı',
+    titleEN: 'Youth Cadre & Discipline Camps',
+    effectTR: 'Savaşabilir +%8 · Tanınırlık -6 · Moral -3',
+    effectEN: 'Eligible +8% · Recognition -6 · Morale -3',
+    combatRatioDelta: 0.08,
+    followerGrowthMultDelta: -0.06,
+    duesMultDelta: 0,
+    moraleDelta: -3,
+    covertDelta: 3,
+    recognitionDelta: -6,
+    monthlyAidCost: 120,
+  },
+];
+
+export type OrgOutreachKind = 'pamphlets' | 'aid_kitchen' | 'neighborhood_talks' | 'guild_solidarity';
+
+export interface OrgOutreachDef {
+  kind: OrgOutreachKind;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  cost: number;
+  cooldownDays: number;
+  recognitionGain: number;
+  powerGain: number;
+  baseFollowers: number;
+  covertDelta: number;
+  moraleDelta: number;
+}
+
+export const ORG_OUTREACH_ACTIONS: OrgOutreachDef[] = [
+  {
+    kind: 'pamphlets',
+    nameTR: 'Bildiri & Dijital Propaganda',
+    nameEN: 'Pamphlets & Digital Outreach',
+    descTR: 'Şehirde farkındalık ve genç sempatizan tabanı oluşturur.',
+    descEN: 'Builds public awareness and attracts young sympathizers.',
+    cost: 650,
+    cooldownDays: 7,
+    recognitionGain: 6,
+    powerGain: 3,
+    baseFollowers: 2200,
+    covertDelta: -2,
+    moraleDelta: 1,
+  },
+  {
+    kind: 'aid_kitchen',
+    nameTR: 'Aşevi & Yoksullara Yardım',
+    nameEN: 'Soup Kitchen & Charity Relief',
+    descTR: 'Halkın güvenini hızla kazanır; tanınırlık ve sempati artar.',
+    descEN: 'Rapidly wins public trust, boosting recognition and morale.',
+    cost: 1100,
+    cooldownDays: 10,
+    recognitionGain: 10,
+    powerGain: 5,
+    baseFollowers: 4200,
+    covertDelta: 0,
+    moraleDelta: 4,
+  },
+  {
+    kind: 'neighborhood_talks',
+    nameTR: 'Mahalle Sohbetleri & Hücre Toplantısı',
+    nameEN: 'Neighborhood Circles & Talks',
+    descTR: 'Gizliliği bozmadan örgüt disiplinini ve gücünü büyütür.',
+    descEN: 'Strengthens internal discipline and reach without exposure.',
+    cost: 800,
+    cooldownDays: 8,
+    recognitionGain: 5,
+    powerGain: 8,
+    baseFollowers: 2900,
+    covertDelta: 3,
+    moraleDelta: 3,
+  },
+  {
+    kind: 'guild_solidarity',
+    nameTR: 'Esnaf & Sendika Dayanışması',
+    nameEN: 'Merchant & Guild Solidarity',
+    descTR: 'Yerel işletmelerle bağ kurarak kalıcı güç ve maddi destek sağlar.',
+    descEN: 'Partners with local guilds for lasting influence and funding.',
+    cost: 1450,
+    cooldownDays: 12,
+    recognitionGain: 8,
+    powerGain: 10,
+    baseFollowers: 5000,
+    covertDelta: 1,
+    moraleDelta: 2,
+  },
+];
+
+export type OrgDoctrineId = 'orthodox' | 'reformist' | 'militant' | 'secretive' | 'humanitarian';
+
+export interface OrgDoctrineDef {
+  id: OrgDoctrineId;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  prosTR: string[];
+  prosEN: string[];
+  consTR: string[];
+  consEN: string[];
+  recognitionBonus: number;
+  powerBonus: number;
+  duesMult: number;
+  combatRatioBonus: number;
+  heatMult: number;
+}
+
+export const ORG_DOCTRINES: OrgDoctrineDef[] = [
+  {
+    id: 'orthodox',
+    nameTR: 'Gelenekçi / Muhafazakâr',
+    nameEN: 'Orthodox / Traditional',
+    descTR: 'Bağlılık ve aidat disiplini yüksek (+%15 Aidat, +%5 Başlangıç Moral).',
+    descEN: 'High loyalty and dues discipline (+15% Dues, +5 Starting Morale).',
+    prosTR: ['+%15 Üye aidat disiplini', '+5 Başlangıç morali', '+2 Halk tanınırlığı'],
+    prosEN: ['+15% Member dues discipline', '+5 Starting morale', '+2 Public recognition'],
+    consTR: ['Savaşabilir üye oranı standart kalır', 'Dikkat düşüş avantajı yok'],
+    consEN: ['Standard eligible fighter ratio', 'No heat reduction bonus'],
+    recognitionBonus: 2,
+    powerBonus: 0,
+    duesMult: 1.15,
+    combatRatioBonus: 0,
+    heatMult: 1.0,
+  },
+  {
+    id: 'reformist',
+    nameTR: 'Reformcu / Halkçı',
+    nameEN: 'Reformist / Populist',
+    descTR: 'Geniş kitle desteği sağlar (+8 Başlangıç Tanınırlık, -%10 Dikkat).',
+    descEN: 'Broad public appeal (+8 Starting Recognition, -10% Heat).',
+    prosTR: ['+8 Başlangıç tanınırlığı', '-%10 Güvenlik dikkati artışı'],
+    prosEN: ['+8 Starting recognition', '-10% Security heat gain'],
+    consTR: ['Örgüt gücü ve aidat bonusu yok', 'Sert yeraltı eylemlerinde kırılgan'],
+    consEN: ['No power or dues bonus', 'Softer underground deterrence'],
+    recognitionBonus: 8,
+    powerBonus: 0,
+    duesMult: 1.0,
+    combatRatioBonus: 0,
+    heatMult: 0.9,
+  },
+  {
+    id: 'militant',
+    nameTR: 'Militan / Sert Çizgi',
+    nameEN: 'Militant / Hardline',
+    descTR: 'Silahlı kadrosu geniştir (+%8 Savaşabilir Üye, +5 Örgüt Gücü, +%15 Dikkat).',
+    descEN: 'Larger combat cadre (+8% Eligible Fighters, +5 Power, +15% Heat).',
+    prosTR: ['+%8 Savaşabilir üye oranı', '+5 Başlangıç örgüt gücü'],
+    prosEN: ['+8% Eligible fighter ratio', '+5 Starting org power'],
+    consTR: ['+%15 Güvenlik dikkati artışı', '-2 Tanınırlık, -%5 Aidat'],
+    consEN: ['+15% Security heat gain', '-2 Recognition, -5% Dues'],
+    recognitionBonus: -2,
+    powerBonus: 5,
+    duesMult: 0.95,
+    combatRatioBonus: 0.08,
+    heatMult: 1.15,
+  },
+  {
+    id: 'secretive',
+    nameTR: 'Yeraltı / Gizli Hücre',
+    nameEN: 'Secretive / Clandestine',
+    descTR: 'Devlet takibinden korunur (-%30 Dikkat artışı, +8 Gizlilik).',
+    descEN: 'Evades state surveillance (-30% Heat gain, +8 Secrecy).',
+    prosTR: ['-%30 Güvenlik dikkati artışı', '+8 Başlangıç gizlilik', '+3 Örgüt gücü'],
+    prosEN: ['-30% Security heat gain', '+8 Starting secrecy', '+3 Org power'],
+    consTR: ['-2 Halk tanınırlığı', 'Kitlelere ulaşmak daha yavaş'],
+    consEN: ['-2 Public recognition', 'Slower mass outreach'],
+    recognitionBonus: -2,
+    powerBonus: 3,
+    duesMult: 1.05,
+    combatRatioBonus: 0.02,
+    heatMult: 0.7,
+  },
+  {
+    id: 'humanitarian',
+    nameTR: 'Yardım & Dayanışma Odaklı',
+    nameEN: 'Humanitarian & Relief',
+    descTR: 'Bağış ve toplum kabulü yüksektir (+6 Tanınırlık, +%10 Aidat, -%20 Dikkat).',
+    descEN: 'Strong charity appeal (+6 Recognition, +10% Dues, -20% Heat).',
+    prosTR: ['+6 Halk tanınırlığı', '+%10 Aidat/bağış verimi', '-%20 Dikkat artışı'],
+    prosEN: ['+6 Public recognition', '+10% Dues/charity yield', '-20% Heat gain'],
+    consTR: ['-%2 Savaşabilir üye oranı', 'Militan baskı gücü sınırlı'],
+    consEN: ['-2% Eligible fighter ratio', 'Limited coercive force'],
+    recognitionBonus: 6,
+    powerBonus: 0,
+    duesMult: 1.1,
+    combatRatioBonus: -0.02,
+    heatMult: 0.8,
+  },
+];
+
+export interface OrgTraitDef {
+  id: string;
+  nameTR: string;
+  nameEN: string;
+  prosTR: string[];
+  prosEN: string[];
+  consTR: string[];
+  consEN: string[];
+  recognitionBonus: number;
+  powerBonus: number;
+  covertBonus: number;
+  moraleBonus: number;
+  duesMultDelta: number;
+  combatRatioDelta: number;
+  heatMultDelta: number;
+  illicitYieldMultDelta: number;
+  followerGrowthMultDelta: number;
+}
+
+export const ORG_TRAITS_CATALOG: OrgTraitDef[] = [
+  {
+    id: 'cell_secrecy',
+    nameTR: 'Bölümlenmiş Hücre Ağı',
+    nameEN: 'Compartmentalized Cells',
+    prosTR: ['+10 Gizlilik', '-%18 Güvenlik dikkati'],
+    prosEN: ['+10 Secrecy', '-18% Security heat'],
+    consTR: ['-3 Halk tanınırlığı', '-%6 Üye büyümesi'],
+    consEN: ['-3 Recognition', '-6% Member growth'],
+    recognitionBonus: -3,
+    powerBonus: 2,
+    covertBonus: 10,
+    moraleBonus: 0,
+    duesMultDelta: 0,
+    combatRatioDelta: 0,
+    heatMultDelta: -0.18,
+    illicitYieldMultDelta: 0,
+    followerGrowthMultDelta: -0.06,
+  },
+  {
+    id: 'street_charity',
+    nameTR: 'Mahalle İaşesi & Aşevi Ağı',
+    nameEN: 'Neighborhood Charity Network',
+    prosTR: ['+7 Tanınırlık', '+%12 Üye büyümesi'],
+    prosEN: ['+7 Recognition', '+12% Member growth'],
+    consTR: ['-%8 Aidat net kârı', '-2 Gizlilik'],
+    consEN: ['-8% Net dues', '-2 Secrecy'],
+    recognitionBonus: 7,
+    powerBonus: 0,
+    covertBonus: -2,
+    moraleBonus: 3,
+    duesMultDelta: -0.08,
+    combatRatioDelta: 0,
+    heatMultDelta: -0.05,
+    illicitYieldMultDelta: 0,
+    followerGrowthMultDelta: 0.12,
+  },
+  {
+    id: 'iron_discipline',
+    nameTR: 'Katı İç Disiplin',
+    nameEN: 'Iron Internal Discipline',
+    prosTR: ['+6 Örgüt gücü', '+%6 Savaşabilir üye'],
+    prosEN: ['+6 Org power', '+6% Eligible fighters'],
+    consTR: ['-4 Moral', '-%5 Üye büyümesi'],
+    consEN: ['-4 Morale', '-5% Member growth'],
+    recognitionBonus: 0,
+    powerBonus: 6,
+    covertBonus: 2,
+    moraleBonus: -4,
+    duesMultDelta: 0.05,
+    combatRatioDelta: 0.06,
+    heatMultDelta: 0,
+    illicitYieldMultDelta: 0,
+    followerGrowthMultDelta: -0.05,
+  },
+  {
+    id: 'smuggler_ties',
+    nameTR: 'Sınır Kaçakçılık Bağlantıları',
+    nameEN: 'Border Smuggling Ties',
+    prosTR: ['+%22 Karaborsa & tedarik geliri', '+3 Güç'],
+    prosEN: ['+22% Black-market & supply yield', '+3 Power'],
+    consTR: ['+%18 Güvenlik dikkati', '-3 Tanınırlık'],
+    consEN: ['+18% Security heat', '-3 Recognition'],
+    recognitionBonus: -3,
+    powerBonus: 3,
+    covertBonus: 0,
+    moraleBonus: 0,
+    duesMultDelta: 0,
+    combatRatioDelta: 0,
+    heatMultDelta: 0.18,
+    illicitYieldMultDelta: 0.22,
+    followerGrowthMultDelta: 0,
+  },
+  {
+    id: 'zealous_cadre',
+    nameTR: 'Adanmış Çekirdek Kadro',
+    nameEN: 'Zealous Core Cadre',
+    prosTR: ['+8 Moral', '+%5 Savaşabilir üye'],
+    prosEN: ['+8 Morale', '+5% Eligible fighters'],
+    consTR: ['+%10 Güvenlik dikkati', '-2 Tanınırlık'],
+    consEN: ['+10% Security heat', '-2 Recognition'],
+    recognitionBonus: -2,
+    powerBonus: 3,
+    covertBonus: 0,
+    moraleBonus: 8,
+    duesMultDelta: 0.04,
+    combatRatioDelta: 0.05,
+    heatMultDelta: 0.1,
+    illicitYieldMultDelta: 0,
+    followerGrowthMultDelta: 0,
+  },
+  {
+    id: 'double_agents',
+    nameTR: 'Çift Taraflı Muhbir Ağı',
+    nameEN: 'Double-Agent Network',
+    prosTR: ['+8 Gizlilik', '-%12 Dikkat artışı'],
+    prosEN: ['+8 Secrecy', '-12% Heat gain'],
+    consTR: ['-3 Moral', '-%6 Aidat verimi'],
+    consEN: ['-3 Morale', '-6% Dues yield'],
+    recognitionBonus: 0,
+    powerBonus: 2,
+    covertBonus: 8,
+    moraleBonus: -3,
+    duesMultDelta: -0.06,
+    combatRatioDelta: 0,
+    heatMultDelta: -0.12,
+    illicitYieldMultDelta: 0.06,
+    followerGrowthMultDelta: 0,
+  },
+  {
+    id: 'local_roots',
+    nameTR: 'Köklü Yerel Akrabalık Ağı',
+    nameEN: 'Deep Local Kinship Roots',
+    prosTR: ['+%14 Aidat & yerel bağış', '+4 Tanınırlık'],
+    prosEN: ['+14% Dues & local support', '+4 Recognition'],
+    consTR: ['-4 Gizlilik (kolay takip edilir)'],
+    consEN: ['-4 Secrecy (easier to trace)'],
+    recognitionBonus: 4,
+    powerBonus: 2,
+    covertBonus: -4,
+    moraleBonus: 2,
+    duesMultDelta: 0.14,
+    combatRatioDelta: 0,
+    heatMultDelta: 0.06,
+    illicitYieldMultDelta: 0,
+    followerGrowthMultDelta: 0.06,
+  },
+  {
+    id: 'ruthless_pragmatism',
+    nameTR: 'Acımasız Pragmatizm',
+    nameEN: 'Ruthless Pragmatism',
+    prosTR: ['+%18 Karaborsa geliri', '+5 Örgüt gücü'],
+    prosEN: ['+18% Black-market yield', '+5 Org power'],
+    consTR: ['-6 Tanınırlık', '-3 Moral', '+%12 Dikkat'],
+    consEN: ['-6 Recognition', '-3 Morale', '+12% Heat'],
+    recognitionBonus: -6,
+    powerBonus: 5,
+    covertBonus: 2,
+    moraleBonus: -3,
+    duesMultDelta: 0.05,
+    combatRatioDelta: 0.02,
+    heatMultDelta: 0.12,
+    illicitYieldMultDelta: 0.18,
+    followerGrowthMultDelta: -0.05,
+  },
+];
+
+export function getEdictProsCons(def: OrgEdictDef): {
+  prosTR: string[];
+  consTR: string[];
+  prosEN: string[];
+  consEN: string[];
+} {
+  const prosTR: string[] = [];
+  const consTR: string[] = [];
+  const prosEN: string[] = [];
+  const consEN: string[] = [];
+  if (def.combatRatioDelta > 0) {
+    prosTR.push(`Savaşabilir üye +%${Math.round(def.combatRatioDelta * 100)}`);
+    prosEN.push(`Eligible fighters +${Math.round(def.combatRatioDelta * 100)}%`);
+  } else if (def.combatRatioDelta < 0) {
+    consTR.push(`Savaşabilir üye -%${Math.round(Math.abs(def.combatRatioDelta) * 100)}`);
+    consEN.push(`Eligible fighters -${Math.round(Math.abs(def.combatRatioDelta) * 100)}%`);
+  }
+  if (def.followerGrowthMultDelta > 0) {
+    prosTR.push(`Üye büyümesi +%${Math.round(def.followerGrowthMultDelta * 100)}`);
+    prosEN.push(`Member growth +${Math.round(def.followerGrowthMultDelta * 100)}%`);
+  } else if (def.followerGrowthMultDelta < 0) {
+    consTR.push(`Üye büyümesi -%${Math.round(Math.abs(def.followerGrowthMultDelta) * 100)}`);
+    consEN.push(`Member growth -${Math.round(Math.abs(def.followerGrowthMultDelta) * 100)}%`);
+  }
+  if (def.duesMultDelta > 0) {
+    prosTR.push(`Aidat geliri +%${Math.round(def.duesMultDelta * 100)}`);
+    prosEN.push(`Dues income +${Math.round(def.duesMultDelta * 100)}%`);
+  } else if (def.duesMultDelta < 0) {
+    consTR.push(`Aidat geliri -%${Math.round(Math.abs(def.duesMultDelta) * 100)}`);
+    consEN.push(`Dues income -${Math.round(Math.abs(def.duesMultDelta) * 100)}%`);
+  }
+  if (def.moraleDelta > 0) {
+    prosTR.push(`Moral +${def.moraleDelta}`);
+    prosEN.push(`Morale +${def.moraleDelta}`);
+  } else if (def.moraleDelta < 0) {
+    consTR.push(`Moral ${def.moraleDelta}`);
+    consEN.push(`Morale ${def.moraleDelta}`);
+  }
+  if (def.covertDelta > 0) {
+    prosTR.push(`Gizlilik +${def.covertDelta}`);
+    prosEN.push(`Secrecy +${def.covertDelta}`);
+  } else if (def.covertDelta < 0) {
+    consTR.push(`Gizlilik ${def.covertDelta}`);
+    consEN.push(`Secrecy ${def.covertDelta}`);
+  }
+  if (def.recognitionDelta > 0) {
+    prosTR.push(`Halk tanınırlığı +${def.recognitionDelta}`);
+    prosEN.push(`Recognition +${def.recognitionDelta}`);
+  } else if (def.recognitionDelta < 0) {
+    consTR.push(`Halk tanınırlığı ${def.recognitionDelta}`);
+    consEN.push(`Recognition ${def.recognitionDelta}`);
+  }
+  if (def.monthlyAidCost > 0) {
+    consTR.push(`Aylık gider -$${def.monthlyAidCost.toLocaleString('tr-TR')}`);
+    consEN.push(`Monthly cost -$${def.monthlyAidCost.toLocaleString()}`);
+  }
+  return { prosTR, consTR, prosEN, consEN };
+}
+
+export type SupplySiteKind = 'warehouse' | 'lab_hub' | 'farm_front' | 'distribution_cell';
+
+export interface SupplySiteTemplate {
+  kind: SupplySiteKind;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  prosTR: string;
+  prosEN: string;
+  consTR: string;
+  consEN: string;
+  openCost: number;
+  baseIncome: number;
+  heatPerMonth: number;
+  upgradeBaseCost: number;
+}
+
+export const SUPPLY_SITE_CATALOG: SupplySiteTemplate[] = [
+  {
+    kind: 'farm_front',
+    nameTR: 'Kırsal Üretim & Örtü Çiftlik',
+    nameEN: 'Rural Front Estate',
+    descTR: 'Kırsal bölgede tarımsal örtü altında yasaklı ürün tedarik noktası (soyut oyun mekaniği).',
+    descEN: 'Rural front site providing illicit supply flow under agricultural cover.',
+    prosTR: 'Düşük dikkat · Düzenli hammadde/nakit (+$1.100/ay)',
+    prosEN: 'Low heat · Steady supply revenue (+$1,100/mo)',
+    consTR: 'Kısa vadeli verim orta düzey · Rakip baskınına açık',
+    consEN: 'Moderate short-term yield · Vulnerable to rival raids',
+    openCost: 3400,
+    baseIncome: 1100,
+    heatPerMonth: 4,
+    upgradeBaseCost: 2600,
+  },
+  {
+    kind: 'warehouse',
+    nameTR: 'Gizli Depo & Aktarma Noktası',
+    nameEN: 'Clandestine Transit Depot',
+    descTR: 'İller arası sevkiyatı ve stokları yöneten ara lojistik deposu.',
+    descEN: 'Transit storage node smoothing inter-province illicit logistics.',
+    prosTR: 'İstikrarlı gelir (+$1.450/ay) · Müttefik ortakla +%25 verim',
+    prosEN: 'Steady yield (+$1,450/mo) · +25% with allied partner',
+    consTR: 'Orta dikkat (+6/ay) · Güvenlik araması riski',
+    consEN: 'Moderate heat (+6/mo) · Inspection risk',
+    openCost: 4200,
+    baseIncome: 1450,
+    heatPerMonth: 6,
+    upgradeBaseCost: 3100,
+  },
+  {
+    kind: 'lab_hub',
+    nameTR: 'Örtülü İşleme Tesisi',
+    nameEN: 'Covert Processing Hub',
+    descTR: 'Tedarik zincirinden gelen ürünleri yüksek katma değerli karaborsa kalemine çevirir.',
+    descEN: 'Converts illicit supply flow into high-margin black-market cash.',
+    prosTR: 'Yüksek aylık gelir (+$2.400/ay) · Yüksek kâr marjı',
+    prosEN: 'High monthly yield (+$2,400/mo) · High margin',
+    consTR: 'Yüksek dikkat (+11/ay) · Ağır baskın & tanınırlık kaybı riski',
+    consEN: 'High heat (+11/mo) · Heavy crackdown risk',
+    openCost: 6500,
+    baseIncome: 2400,
+    heatPerMonth: 11,
+    upgradeBaseCost: 4600,
+  },
+  {
+    kind: 'distribution_cell',
+    nameTR: 'Şehir İçi Dağıtım Hücresi',
+    nameEN: 'Urban Distribution Cell',
+    descTR: 'Büyük şehirlerde hızlı nakde çevirme ağı; yüksek kâr ama yüksek takip riski.',
+    descEN: 'Fast urban liquidation cell; lucrative but draws intense scrutiny.',
+    prosTR: 'Hızlı nakit akışı (+$1.850/ay) · Örgüt gücüne katkı',
+    prosEN: 'Fast cash flow (+$1,850/mo) · Boosts reach',
+    consTR: 'Yüksek dikkat (+9/ay) · Düşman örgütlerle sürtüşme riski',
+    consEN: 'High heat (+9/mo) · Rival turf friction risk',
+    openCost: 5000,
+    baseIncome: 1850,
+    heatPerMonth: 9,
+    upgradeBaseCost: 3600,
+  },
+];
+
+export interface BrokerTemplate {
+  id: string;
+  nameTR: string;
+  nameEN: string;
+  roleTR: string;
+  roleEN: string;
+  prosTR: string;
+  prosEN: string;
+  consTR: string;
+  consEN: string;
+  feeMonthly: number;
+  yieldBonusPct: number;
+  heatDelta: number;
+}
+
+export const BROKER_CATALOG: BrokerTemplate[] = [
+  {
+    id: 'brk_customs',
+    nameTR: 'Kemal "Gümrükçü" Arslan',
+    nameEN: 'Kemal "Customs" Arslan',
+    roleTR: 'Sınır Geçiş Aracısı',
+    roleEN: 'Border Transit Fixer',
+    prosTR: 'Karaborsa & tedarik +%15 verim · Dikkat -2/ay',
+    prosEN: 'Trade & supply +15% yield · Heat -2/mo',
+    consTR: 'Aylık komisyon -$480',
+    consEN: 'Monthly fee -$480',
+    feeMonthly: 480,
+    yieldBonusPct: 15,
+    heatDelta: -2,
+  },
+  {
+    id: 'brk_banker',
+    nameTR: 'Selma Karadağ',
+    nameEN: 'Selma Karadag',
+    roleTR: 'Gölge Finansör / Aklama Uzmanı',
+    roleEN: 'Shadow Financier',
+    prosTR: 'Tüm yeraltı gelirleri +%18 · Dikkat -4/ay',
+    prosEN: 'All illicit yield +18% · Heat -4/mo',
+    consTR: 'Yüksek aylık komisyon -$720',
+    consEN: 'High monthly fee -$720',
+    feeMonthly: 720,
+    yieldBonusPct: 18,
+    heatDelta: -4,
+  },
+  {
+    id: 'brk_captain',
+    nameTR: 'Yorgo Nikolaidis',
+    nameEN: 'Yorgo Nikolaidis',
+    roleTR: 'Kıyı & Liman Kaptanı',
+    roleEN: 'Port & Coastal Captain',
+    prosTR: 'Sevkiyat verimi +%22',
+    prosEN: 'Logistics yield +22%',
+    consTR: 'Aylık ücret -$560 · Dikkat +2/ay',
+    consEN: 'Monthly fee -$560 · Heat +2/mo',
+    feeMonthly: 560,
+    yieldBonusPct: 22,
+    heatDelta: 2,
+  },
+  {
+    id: 'brk_lawyer',
+    nameTR: 'Av. Tarık Demirci',
+    nameEN: 'Tarik Demirci, Esq.',
+    roleTR: 'Kriz & Dosya Kapatma Aracısı',
+    roleEN: 'Legal Cover Intermediary',
+    prosTR: 'Güvenlik dikkati -6/ay (baskın riskini düşürür)',
+    prosEN: 'Security heat -6/mo (lowers crackdown risk)',
+    consTR: 'Gelir bonusu yok · Aylık ücret -$620',
+    consEN: 'No yield bonus · Monthly fee -$620',
+    feeMonthly: 620,
+    yieldBonusPct: 0,
+    heatDelta: -6,
+  },
+  {
+    id: 'brk_fixer',
+    nameTR: 'Darius "Karga" Aliyev',
+    nameEN: 'Darius "Crow" Aliyev',
+    roleTR: 'Yeraltı Bağlantı & Dağıtım Sorumlusu',
+    roleEN: 'Underworld Distribution Broker',
+    prosTR: 'En yüksek verim artışı (+%26)',
+    prosEN: 'Highest yield boost (+26%)',
+    consTR: 'Dikkat +4/ay · Aylık ücret -$690',
+    consEN: 'Heat +4/mo · Monthly fee -$690',
+    feeMonthly: 690,
+    yieldBonusPct: 26,
+    heatDelta: 4,
+  },
+];
+
+export interface SmugglingRouteTemplate {
+  id: string;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  openCost: number;
+  baseIncome: number;
+  heatPerMonth: number;
+  upgradeBaseCost: number;
+}
+
+export const SMUGGLING_ROUTE_CATALOG: SmugglingRouteTemplate[] = [
+  {
+    id: 'border_corridor',
+    nameTR: 'Sınır Ticaret Koridoru',
+    nameEN: 'Border Trade Corridor',
+    descTR: 'Gümrük dışı geçiş hattı. İstikrarlı nakit getirir, orta düzey dikkat çeker.',
+    descEN: 'Unregulated border transit line. Steady revenue with moderate heat.',
+    openCost: 3000,
+    baseIncome: 1150,
+    heatPerMonth: 5,
+    upgradeBaseCost: 2400,
+  },
+  {
+    id: 'port_containers',
+    nameTR: 'Liman Konteyner Ağı',
+    nameEN: 'Port Container Network',
+    descTR: 'Ticari limanlarda gizli yük akışı. Yüksek kâr, yüksek güvenlik takibi.',
+    descEN: 'Hidden cargo flow through commercial ports. High profit, higher heat.',
+    openCost: 4800,
+    baseIncome: 1950,
+    heatPerMonth: 8,
+    upgradeBaseCost: 3600,
+  },
+  {
+    id: 'underground_havale',
+    nameTR: 'Yeraltı Havale Hattı',
+    nameEN: 'Underground Remittance Line',
+    descTR: 'Kayıt dışı para transferi komisyonu. Düşük dikkat, düzenli gelir.',
+    descEN: 'Informal transfer brokerage. Low heat with dependable commission income.',
+    openCost: 2600,
+    baseIncome: 900,
+    heatPerMonth: 3,
+    upgradeBaseCost: 2100,
+  },
+  {
+    id: 'coastal_line',
+    nameTR: 'Kıyı Kaçakçılık Hattı',
+    nameEN: 'Coastal Smuggling Line',
+    descTR: 'Gece deniz nakliyatı. Müttefik örgütlerle birlikte +%25 verim sağlar.',
+    descEN: 'Nocturnal coastal transport. Allied org partners boost yield by +25%.',
+    openCost: 3800,
+    baseIncome: 1500,
+    heatPerMonth: 6,
+    upgradeBaseCost: 3000,
+  },
+];
+
+export type OrgCovertOpKind =
+  | 'assassinate_rival'
+  | 'assassinate_official'
+  | 'assassinate_broker'
+  | 'extortion'
+  | 'sabotage'
+  | 'bribe_clear_heat';
+
+export interface OrgCovertOpDef {
+  kind: OrgCovertOpKind;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  prosTR: string;
+  prosEN: string;
+  consTR: string;
+  consEN: string;
+  cost: number;
+  cooldownDays: number;
+  baseSuccess: number;
+  heatDelta: number;
+  needsTargetGroup?: boolean;
+}
+
+export const ORG_COVERT_OPS_CATALOG: OrgCovertOpDef[] = [
+  {
+    kind: 'assassinate_rival',
+    nameTR: 'Rakip Örgüt Lideri Tasfiyesi (Suikast)',
+    nameEN: 'Rival Org Leader Elimination',
+    descTR: 'Bölgedeki güç dengesini bozan rakip örgüt liderine yönelik gizli tasfiye hamlesi.',
+    descEN: 'Covert operation targeting a rival organization leader disrupting regional balance.',
+    prosTR: 'Rakip gücü -%20 · Örgüt Gücü +6 · Moral +4 · Rakip baskısı geçici düşer',
+    prosEN: 'Rival strength -20% · Org Power +6 · Morale +4',
+    consTR: 'Dikkat +18 · Kesin düşmanlık (-85) · İfşa olursa Gizlilik -8',
+    consEN: 'Heat +18 · Guaranteed rivalry (-85) · Secrecy -8 on failure',
+    cost: 4500,
+    cooldownDays: 25,
+    baseSuccess: 54,
+    heatDelta: 18,
+    needsTargetGroup: true,
+  },
+  {
+    kind: 'assassinate_official',
+    nameTR: 'Soruşturmacı Yetkili Tasfiyesi',
+    nameEN: 'Hostile Official Strike',
+    descTR: 'Hücrelerinizi hedef alan baskıcı/yozlaşmış yerel yetkiliyi devreden çıkarır; dosyayı yavaşlatır.',
+    descEN: 'Neutralizes a hostile local official pursuing your cells and stalls investigations.',
+    prosTR: 'Gizlilik +8 · Dikkat artışı soğur (-6) · Örgüt Gücü +5',
+    prosEN: 'Secrecy +8 · Cools pursuit (-6) · Power +5',
+    consTR: 'Dikkat +24 · Tanınırlık -5 · Ev sahibi devletle yüksek gerilim',
+    consEN: 'Heat +24 · Recognition -5 · Severe host state tension',
+    cost: 5200,
+    cooldownDays: 30,
+    baseSuccess: 48,
+    heatDelta: 24,
+  },
+  {
+    kind: 'assassinate_broker',
+    nameTR: 'Düşman Aracı / Muhbir Tasfiyesi',
+    nameEN: 'Hostile Broker / Informant Strike',
+    descTR: 'Sızıntı yapan yerel muhbiri veya rakibe çalışan aracıyı ortadan kaldırır; takip riskini düşürür.',
+    descEN: 'Eliminates an informant or rival broker leaking logistics routes.',
+    prosTR: 'Dikkat -12 · Gizlilik +6 · Baskın riski belirgin azalır',
+    prosEN: 'Heat -12 · Secrecy +6 · Lowers crackdown risk',
+    consTR: 'Maliyet $2.900 · Başarısızlıkta Gizlilik -6 ve Dikkat +10',
+    consEN: 'Cost $2,900 · Failure causes Secrecy -6 and Heat +10',
+    cost: 2900,
+    cooldownDays: 16,
+    baseSuccess: 68,
+    heatDelta: -8,
+  },
+  {
+    kind: 'extortion',
+    nameTR: 'Haraç & Koruma Ağı',
+    nameEN: 'Protection & Extortion Sweep',
+    descTR: 'Kontrolsüz ticari noktalardan baskıyla kayıt dışı nakit toplar.',
+    descEN: 'Collects coercive protection fees from local commercial hubs.',
+    prosTR: 'Hızlı nakit (+$3.200–$5.000) · Örgüt Gücü +3',
+    prosEN: 'Fast cash (+$3,200–$5,000) · Org Power +3',
+    consTR: 'Dikkat +12 · Halk Tanınırlığı -4 · Moral -2',
+    consEN: 'Heat +12 · Recognition -4 · Morale -2',
+    cost: 900,
+    cooldownDays: 14,
+    baseSuccess: 78,
+    heatDelta: 12,
+  },
+  {
+    kind: 'sabotage',
+    nameTR: 'Ev Sahibi Altyapı Sabotajı',
+    nameEN: 'Host Infrastructure Sabotage',
+    descTR: 'Enerji veya iletişim hattına müdahale ederek devleti zayıflatır.',
+    descEN: 'Disrupts energy or comms lines to undermine host authority.',
+    prosTR: 'Ev sahibi istikrarı -4 · Örgüt Gücü +5',
+    prosEN: 'Host stability -4 · Org Power +5',
+    consTR: 'Dikkat +16 · Tanınırlık -3 · Gizlilik -4',
+    consEN: 'Heat +16 · Recognition -3 · Secrecy -4',
+    cost: 2100,
+    cooldownDays: 18,
+    baseSuccess: 66,
+    heatDelta: 16,
+  },
+  {
+    kind: 'bribe_clear_heat',
+    nameTR: 'Rüşvet & İz Silme Operasyonu',
+    nameEN: 'Bribe & Cover Tracks',
+    descTR: 'Aracı kanallara ödeme yaparak güvenlik dosyasını soğutur ve dikkati düşürür.',
+    descEN: 'Pays intermediaries to cool investigations and reduce heat.',
+    prosTR: 'Dikkat -24 · Gizlilik +6',
+    prosEN: 'Heat -24 · Secrecy +6',
+    consTR: 'Yüksek nakit maliyeti ($2.400)',
+    consEN: 'Substantial cash cost ($2,400)',
+    cost: 2400,
+    cooldownDays: 10,
+    baseSuccess: 92,
+    heatDelta: -24,
+  },
+];
 
 export interface StatelessOrgInitOpts {
   hostCountryId: string;
@@ -47,11 +1276,15 @@ export interface StatelessOrgInitOpts {
   dna: PortraitDNA;
   customLeaderImageUrl?: string;
   leaderPortraitPreset?: string;
+  bio?: string;
+  doctrine?: OrgDoctrineId;
+  orgTraits?: string[];
+  starterEdicts?: Record<string, boolean>;
 }
 
 function logOrg(org: StatelessOrgState, day: number, textTR: string, textEN: string): void {
   org.actionLog.unshift({ day, textTR, textEN });
-  if (org.actionLog.length > 24) org.actionLog.length = 24;
+  if (org.actionLog.length > 28) org.actionLog.length = 28;
 }
 
 function formatDayStr(state: GameState): string {
@@ -62,6 +1295,316 @@ function formatDayStr(state: GameState): string {
   const month = Math.min(12, Math.floor(rem / 30) + 1);
   const day = (rem % 30) + 1;
   return `${day}.${month}.${year}`;
+}
+
+export function ensureOrgFields(org: StatelessOrgState): void {
+  if (!org.baseProvinceIds) org.baseProvinceIds = [];
+  if (!org.baseDetails) {
+    org.baseDetails = {};
+    for (const pid of org.baseProvinceIds) {
+      org.baseDetails[pid] = {
+        ownership: 'rent',
+        rentMonthly: ORG_CENTER_MONTHLY_RENT,
+        establishedDay: 0,
+      };
+    }
+  }
+  if (!org.equipmentStock) {
+    org.equipmentStock = {
+      rifles: 80,
+      machineGuns: 8,
+      ammoCrates: 35,
+      vests: 60,
+      medkits: 16,
+    };
+  }
+  if (!org.edicts) org.edicts = {};
+  if (!org.lastOutreachDay) org.lastOutreachDay = {};
+  if (typeof org.recognition !== 'number') org.recognition = 12;
+  if (typeof org.orgPower !== 'number') org.orgPower = 15;
+  if (!org.doctrine) org.doctrine = org.groupKind === 'org' ? 'militant' : 'orthodox';
+  if (!Array.isArray(org.orgTraits)) org.orgTraits = [];
+  if (typeof org.bio !== 'string') org.bio = '';
+  if (typeof org.heat !== 'number') org.heat = 10;
+  if (!org.orgRelations) org.orgRelations = {};
+  if (!Array.isArray(org.smugglingRoutes)) org.smugglingRoutes = [];
+  if (!Array.isArray(org.supplySites)) org.supplySites = [];
+  if (!Array.isArray(org.brokers) || org.brokers.length === 0) {
+    org.brokers = BROKER_CATALOG.map((b) => ({
+      id: b.id,
+      nameTR: b.nameTR,
+      nameEN: b.nameEN,
+      roleTR: b.roleTR,
+      roleEN: b.roleEN,
+      feeMonthly: b.feeMonthly,
+      yieldBonusPct: b.yieldBonusPct,
+      heatDelta: b.heatDelta,
+      hired: false,
+    }));
+  }
+  if (!org.backchannelCooldownDay) org.backchannelCooldownDay = {};
+  if (!Array.isArray(org.rivalryEventsLog)) org.rivalryEventsLog = [];
+  if (!org.lastCovertDay) org.lastCovertDay = {};
+  if (!Array.isArray(org.ledgerHistory)) org.ledgerHistory = [];
+}
+
+export function ensureOrgDiplomacyInitialized(state: GameState): void {
+  if (!state.armedGroups || Object.keys(state.armedGroups).length === 0) {
+    initializeArmedGroups(state);
+  }
+  const org = state.statelessOrg;
+  if (!org) return;
+  ensureOrgFields(org);
+  for (const grp of Object.values(state.armedGroups || {})) {
+    if (!org.orgRelations![grp.id]) {
+      const sameRel = grp.ideology === 'religious' && org.groupKind === 'sect';
+      const sameMil = org.groupKind === 'org' && grp.ideology !== 'religious';
+      org.orgRelations![grp.id] = {
+        score: sameRel ? 12 : sameMil ? 5 : -8,
+        status: 'neutral',
+        lastMeetDay: -999,
+        supportReceived: 0,
+      };
+    }
+  }
+}
+
+export function getOrgDoctrine(org: StatelessOrgState): OrgDoctrineDef {
+  return ORG_DOCTRINES.find((d) => d.id === org.doctrine) || ORG_DOCTRINES[0];
+}
+
+export function computeOrgEdictModifiers(org: StatelessOrgState) {
+  const edicts = org.edicts || {};
+  let combatRatioDelta = 0;
+  let followerGrowthMultDelta = 0;
+  let duesMultDelta = 0;
+  let monthlyAidCost = 0;
+  let activeCount = 0;
+  for (const def of ORG_EDICTS_CATALOG) {
+    if (!edicts[def.id]) continue;
+    activeCount++;
+    combatRatioDelta += def.combatRatioDelta;
+    followerGrowthMultDelta += def.followerGrowthMultDelta;
+    duesMultDelta += def.duesMultDelta;
+    monthlyAidCost += def.monthlyAidCost;
+  }
+  return {
+    activeCount,
+    combatRatioDelta,
+    followerGrowthMult: Math.max(0.55, 1 + followerGrowthMultDelta),
+    duesMult: Math.max(0.6, 1 + duesMultDelta),
+    monthlyAidCost,
+  };
+}
+
+export function computeOrgTraitModifiers(org: StatelessOrgState) {
+  let recognitionBonus = 0;
+  let powerBonus = 0;
+  let covertBonus = 0;
+  let moraleBonus = 0;
+  let duesMultDelta = 0;
+  let combatRatioDelta = 0;
+  let heatMultDelta = 0;
+  let illicitYieldMultDelta = 0;
+  let followerGrowthMultDelta = 0;
+  for (const tid of org.orgTraits || []) {
+    const def = ORG_TRAITS_CATALOG.find((t) => t.id === tid);
+    if (!def) continue;
+    recognitionBonus += def.recognitionBonus;
+    powerBonus += def.powerBonus;
+    covertBonus += def.covertBonus;
+    moraleBonus += def.moraleBonus;
+    duesMultDelta += def.duesMultDelta;
+    combatRatioDelta += def.combatRatioDelta;
+    heatMultDelta += def.heatMultDelta;
+    illicitYieldMultDelta += def.illicitYieldMultDelta;
+    followerGrowthMultDelta += def.followerGrowthMultDelta;
+  }
+  return {
+    recognitionBonus,
+    powerBonus,
+    covertBonus,
+    moraleBonus,
+    duesMult: Math.max(0.65, 1 + duesMultDelta),
+    combatRatioDelta,
+    heatMult: Math.max(0.5, 1 + heatMultDelta),
+    illicitYieldMult: Math.max(0.6, 1 + illicitYieldMultDelta),
+    followerGrowthMult: Math.max(0.65, 1 + followerGrowthMultDelta),
+  };
+}
+
+export function getProvinceRivalFriction(
+  state: GameState,
+  provId: number
+): {
+  hostileGroups: Array<{ id: string; name: string; influence: number; score: number; status: string }>;
+  growthPenaltyPct: number;
+} {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { hostileGroups: [], growthPenaltyPct: 0 };
+  const hostileGroups: Array<{ id: string; name: string; influence: number; score: number; status: string }> = [];
+  for (const grp of Object.values(state.armedGroups || {})) {
+    const inf = grp.provinceInfluence?.[provId] || 0;
+    if (inf <= 0) continue;
+    const rel = org.orgRelations?.[grp.id];
+    const score = rel?.score ?? 0;
+    const status = rel?.status ?? 'neutral';
+    if (status === 'rival' || score < 0) {
+      hostileGroups.push({ id: grp.id, name: grp.name, influence: inf, score, status });
+    }
+  }
+  if (hostileGroups.length === 0) return { hostileGroups: [], growthPenaltyPct: 0 };
+  const maxPenalty = Math.min(60, 28 + hostileGroups.length * 14);
+  return { hostileGroups, growthPenaltyPct: maxPenalty };
+}
+
+export function computeOrgCombatManpower(state: GameState): {
+  eligibleTotal: number;
+  deployed: number;
+  available: number;
+  ratioPct: number;
+} {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { eligibleTotal: 0, deployed: 0, available: 0, ratioPct: 0 };
+  ensureOrgFields(org);
+  const mods = computeOrgEdictModifiers(org);
+  const tMods = computeOrgTraitModifiers(org);
+  const doc = getOrgDoctrine(org);
+  const baseRatio = org.groupKind === 'org' ? 0.28 : 0.18;
+  const ratio = Math.max(
+    0.08,
+    Math.min(0.65, baseRatio + mods.combatRatioDelta + doc.combatRatioBonus + tMods.combatRatioDelta)
+  );
+  const eligibleTotal = Math.max(0, Math.round((org.followers || 0) * ratio));
+  const deployed = Object.values(state.armies)
+    .filter((a) => a.ownerId === org.orgId)
+    .reduce((sum, a) => sum + Math.max(0, a.manpower || 0), 0);
+  const available = Math.max(0, eligibleTotal - deployed);
+  return {
+    eligibleTotal,
+    deployed,
+    available,
+    ratioPct: Math.round(ratio * 100),
+  };
+}
+
+export function computeOrgLedger(state: GameState): {
+  income: { dues: number; donations: number; external: number; smuggling: number; supplySites: number; total: number };
+  expense: { rent: number; upkeep: number; aid: number; gear: number; brokers: number; total: number };
+  net: number;
+  rentedCount: number;
+  ownedCount: number;
+  rentItems: Array<{ provId: number; name: string; rent: number }>;
+  annualProjection: { income: number; expense: number; net: number };
+  smugglingHeatMonthly: number;
+  brokerHeatDelta: number;
+} {
+  const org = state.statelessOrg;
+  if (!org || !org.active) {
+    return {
+      income: { dues: 0, donations: 0, external: 0, smuggling: 0, supplySites: 0, total: 0 },
+      expense: { rent: 0, upkeep: 0, aid: 0, gear: 0, brokers: 0, total: 0 },
+      net: 0,
+      rentedCount: 0,
+      ownedCount: 0,
+      rentItems: [],
+      annualProjection: { income: 0, expense: 0, net: 0 },
+      smugglingHeatMonthly: 0,
+      brokerHeatDelta: 0,
+    };
+  }
+  ensureOrgFields(org);
+  const mods = computeOrgEdictModifiers(org);
+  const tMods = computeOrgTraitModifiers(org);
+  const doc = getOrgDoctrine(org);
+  const duesRateMult = org.duesRate === 'high' ? 1.5 : org.duesRate === 'low' ? 0.7 : 1.0;
+
+  let rentedCount = 0;
+  let ownedCount = 0;
+  let totalRent = 0;
+  const rentItems: Array<{ provId: number; name: string; rent: number }> = [];
+  for (const pid of org.baseProvinceIds || []) {
+    const info = org.baseDetails?.[pid];
+    const prov = state.provinces[pid];
+    const provName = prov?.name || `#${pid}`;
+    if (!info || info.ownership === 'rent') {
+      const rent = info?.rentMonthly ?? getCenterPricingForProvince(prov).monthlyRent;
+      rentedCount++;
+      totalRent += rent;
+      rentItems.push({ provId: pid, name: provName, rent });
+    } else {
+      ownedCount++;
+    }
+  }
+
+  let brokerFeeTotal = 0;
+  let brokerYieldBonusPct = 0;
+  let brokerHeatDelta = 0;
+  for (const br of org.brokers || []) {
+    if (!br.hired) continue;
+    brokerFeeTotal += br.feeMonthly;
+    brokerYieldBonusPct += br.yieldBonusPct;
+    brokerHeatDelta += br.heatDelta;
+  }
+  const illicitMult = tMods.illicitYieldMult * (1 + brokerYieldBonusPct / 100);
+  const effectiveHeatMult = doc.heatMult * tMods.heatMult;
+
+  let smugglingIncome = 0;
+  let smugglingHeatMonthly = 0;
+  for (const rt of org.smugglingRoutes || []) {
+    const rel = rt.partnerGroupId ? org.orgRelations?.[rt.partnerGroupId] : undefined;
+    const mult = rel?.status === 'ally' ? 1.25 : rel?.status === 'rival' ? 0.65 : 1.0;
+    smugglingIncome += Math.round(rt.monthlyIncome * mult * illicitMult);
+    smugglingHeatMonthly += Math.round(rt.heatPerMonth * effectiveHeatMult);
+  }
+
+  let supplySitesIncome = 0;
+  for (const site of org.supplySites || []) {
+    const rel = site.partnerGroupId ? org.orgRelations?.[site.partnerGroupId] : undefined;
+    const partnerMult = rel?.status === 'ally' ? 1.25 : rel?.status === 'rival' ? 0.6 : 1.0;
+    const friction = getProvinceRivalFriction(state, site.provinceId);
+    const frictionMult = friction.hostileGroups.length > 0 ? Math.max(0.5, 1 - friction.growthPenaltyPct / 140) : 1.0;
+    supplySitesIncome += Math.round(site.monthlyIncome * partnerMult * frictionMult * illicitMult);
+    smugglingHeatMonthly += Math.round(site.heatPerMonth * effectiveHeatMult);
+  }
+
+  const recognition = org.recognition ?? 12;
+  const orgPower = org.orgPower ?? 15;
+  const dues = Math.round(
+    (420 + (org.followers || 0) * 0.022) * duesRateMult * mods.duesMult * doc.duesMult * tMods.duesMult
+  );
+  const donations = Math.round(280 + recognition * 16 + Math.min(2600, (org.followers || 0) * 0.008));
+  const external = Math.round(180 + orgPower * 14 + (org.covertPower || 0) * 5);
+  const totalIncome = dues + donations + external + smugglingIncome + supplySitesIncome;
+
+  const deployedMp = Object.values(state.armies)
+    .filter((a) => a.ownerId === org.orgId)
+    .reduce((sum, a) => sum + Math.max(0, a.manpower || 0), 0);
+  const upkeep = Math.round(deployedMp * 0.055 + (org.baseProvinceIds?.length || 0) * 110);
+  const aid = Math.round(mods.monthlyAidCost + recognition * 4);
+  const stock = org.equipmentStock!;
+  const gear = Math.round(stock.rifles * 0.35 + stock.machineGuns * 2.5 + stock.ammoCrates * 0.8);
+  const totalExpense = totalRent + upkeep + aid + gear + brokerFeeTotal;
+  const net = totalIncome - totalExpense;
+
+  return {
+    income: {
+      dues,
+      donations,
+      external,
+      smuggling: smugglingIncome,
+      supplySites: supplySitesIncome,
+      total: totalIncome,
+    },
+    expense: { rent: totalRent, upkeep, aid, gear, brokers: brokerFeeTotal, total: totalExpense },
+    net,
+    rentedCount,
+    ownedCount,
+    rentItems,
+    annualProjection: { income: totalIncome * 12, expense: totalExpense * 12, net: net * 12 },
+    smugglingHeatMonthly: Math.max(0, smugglingHeatMonthly + brokerHeatDelta),
+    brokerHeatDelta,
+  };
 }
 
 export function getControlledProvsForOrg(state: GameState, orgId = STATELESS_ORG_ID): Province[] {
@@ -76,7 +1619,6 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
   const hostC = state.countries[opts.hostCountryId];
   if (!hostC) return;
 
-  // Ensure the host country stays a normal sovereign AI nation with its own historical leader
   hostC.isPlayer = false;
   hostC.isOppositionMode = false;
   const existingHostLeader = state.characters[hostC.leaderId];
@@ -110,7 +1652,6 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     hostC.leaderId = aiLeaderId;
   }
 
-  // Pick a non-capital frontier province of the host country as initial default target
   const hostProvs = Object.values(state.provinces)
     .filter((p) => p.owner === hostC.id)
     .sort((a, b) => Number(a.isCapital) - Number(b.isCapital) || (a.population || 0) - (b.population || 0));
@@ -120,8 +1661,8 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     opts.orgName.trim() ||
     (opts.groupKind === 'sect' ? 'Yeni Şafak Tarikatı' : 'Özgürlük Cephesi Örgütü');
   const orgColor = opts.orgColor || (opts.groupKind === 'sect' ? '#a855f7' : '#e11d48');
+  const chosenReligion = opts.religionId || hostC.religionId;
 
-  // Create player's dedicated leader character inside ORG_PLR
   const leaderId = `CHAR_ORG_LEADER_${STATELESS_ORG_ID}`;
   const leaderChar: Character = {
     id: leaderId,
@@ -148,14 +1689,13 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     opinionOfLeader: 100,
     memories: {},
     civilizationId: opts.civilizationId || hostC.civilizationId,
-    religionId: opts.religionId || hostC.religionId,
+    religionId: chosenReligion,
     dna: opts.dna || generateRandomDNA(opts.gender, 'suit'),
     portraitPreset: opts.leaderPortraitPreset,
     customPortraitUrl: opts.customLeaderImageUrl,
   };
   state.characters[leaderId] = leaderChar;
 
-  // Build valid Country shell for ORG_PLR so all global systems operate with zero null/NaN risk
   const clonedHost: Country = JSON.parse(JSON.stringify(hostC));
   const orgCountry: Country = {
     ...clonedHost,
@@ -173,10 +1713,14 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     capital: opts.groupKind === 'sect' ? 'Gizli Dergâh' : 'Yeraltı Karargâhı',
     population: 48000,
     areaKm2: 0,
+    currencyCode: 'USD',
+    currencyName: 'US Dollar',
+    usdRate: 1,
+    baseUsdRate: 1,
     color: orgColor,
     civilizationId: opts.civilizationId || hostC.civilizationId,
     peopleId: opts.peopleId || hostC.peopleId,
-    religionId: opts.religionId || hostC.religionId,
+    religionId: chosenReligion,
     government: opts.government || (opts.groupKind === 'sect' ? 'theocracy' : 'military_dict'),
     govLockedUntilDay: 0,
     leaderId,
@@ -186,7 +1730,7 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     isExileMode: false,
     isStatelessOrg: true,
     stability: 68,
-    legitimacy: 38,
+    legitimacy: 20,
     warExhaustion: 0,
     relations: {
       [hostC.id]: {
@@ -232,6 +1776,41 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
   state.countries[STATELESS_ORG_ID] = orgCountry;
   state.playerCountryId = STATELESS_ORG_ID;
 
+  const baseDetails: Record<number, { ownership: 'rent' | 'own'; rentMonthly: number; establishedDay: number }> = {};
+  if (defaultTarget != null) {
+    const initPricing = getCenterPricingForProvince(state.provinces[defaultTarget]);
+    baseDetails[defaultTarget] = {
+      ownership: 'rent',
+      rentMonthly: initPricing.monthlyRent,
+      establishedDay: 0,
+    };
+  }
+
+  const initDoctrine: OrgDoctrineId = opts.doctrine || (opts.groupKind === 'org' ? 'militant' : 'orthodox');
+  const docDef = ORG_DOCTRINES.find((d) => d.id === initDoctrine) || ORG_DOCTRINES[0];
+  const initOrgTraits = Array.isArray(opts.orgTraits)
+    ? Array.from(new Set(opts.orgTraits)).slice(0, 3)
+    : [];
+  const initTraitBonus = { recognition: 0, power: 0, covert: 0, morale: 0 };
+  for (const tid of initOrgTraits) {
+    const td = ORG_TRAITS_CATALOG.find((t) => t.id === tid);
+    if (!td) continue;
+    initTraitBonus.recognition += td.recognitionBonus;
+    initTraitBonus.power += td.powerBonus;
+    initTraitBonus.covert += td.covertBonus;
+    initTraitBonus.morale += td.moraleBonus;
+  }
+  const initEdicts: Record<string, boolean> = opts.starterEdicts ? { ...opts.starterEdicts } : {};
+  let initEdictMorale = 0;
+  let initEdictCovert = 0;
+  let initEdictRec = 0;
+  for (const ed of ORG_EDICTS_CATALOG) {
+    if (!initEdicts[ed.id]) continue;
+    initEdictMorale += ed.moraleDelta;
+    initEdictCovert += ed.covertDelta;
+    initEdictRec += ed.recognitionDelta;
+  }
+
   const statelessOrg: StatelessOrgState = {
     active: true,
     orgId: STATELESS_ORG_ID,
@@ -240,12 +1819,47 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     hostCountryId: hostC.id,
     militants: 14000,
     followers: 48000,
-    covertPower: 64,
-    morale: 76,
+    covertPower: Math.max(10, Math.min(100, 64 + (initDoctrine === 'secretive' ? 8 : 0) + initTraitBonus.covert + initEdictCovert)),
+    morale: Math.max(20, Math.min(100, 76 + (initDoctrine === 'orthodox' ? 5 : 0) + initTraitBonus.morale + initEdictMorale)),
     funding: 18500,
     color: orgColor,
     targetProvinceId: defaultTarget,
     baseProvinceIds: defaultTarget != null ? [defaultTarget] : [],
+    baseDetails,
+    equipmentStock: {
+      rifles: 80,
+      machineGuns: 8,
+      ammoCrates: 35,
+      vests: 60,
+      medkits: 16,
+    },
+    edicts: initEdicts,
+    lastOutreachDay: {},
+    recognition: Math.max(4, Math.min(100, 12 + docDef.recognitionBonus + initTraitBonus.recognition + initEdictRec)),
+    orgPower: Math.max(5, Math.min(100, 15 + docDef.powerBonus + initTraitBonus.power)),
+    religionId: chosenReligion,
+    bio: (opts.bio || '').trim(),
+    doctrine: initDoctrine,
+    orgTraits: initOrgTraits,
+    heat: 10,
+    orgRelations: {},
+    smugglingRoutes: [],
+    supplySites: [],
+    brokers: BROKER_CATALOG.map((b) => ({
+      id: b.id,
+      nameTR: b.nameTR,
+      nameEN: b.nameEN,
+      roleTR: b.roleTR,
+      roleEN: b.roleEN,
+      feeMonthly: b.feeMonthly,
+      yieldBonusPct: b.yieldBonusPct,
+      heatDelta: b.heatDelta,
+      hired: false,
+    })),
+    backchannelCooldownDay: {},
+    rivalryEventsLog: [],
+    lastCovertDay: {},
+    ledgerHistory: [],
     inWarWithHostId: null,
     activeWarId: null,
     uprisingStartedDay: null,
@@ -260,13 +1874,42 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     actionLog: [
       {
         day: 0,
-        textTR: `${cleanName}, ${hostC.nameTR} topraklarında yeraltı hücrelerini kurdu. Güçlenip bir vilayeti ele geçir ve kendi devletini ilan et!`,
-        textEN: `${cleanName} established underground cells inside ${hostC.nameEN}. Grow stronger, seize a province, and declare your own nation!`,
+        textTR: `${cleanName}, ${hostC.nameTR} topraklarında ilk kiralık merkezini kurdu. Halk tanınırlığını (%${ORG_UPRISING_MIN_RECOGNITION}+) ve örgüt gücünü (%${ORG_UPRISING_MIN_POWER}+) büyüterek halkı ayaklandır!`,
+        textEN: `${cleanName} opened its first rented cell inside ${hostC.nameEN}. Raise public recognition (${ORG_UPRISING_MIN_RECOGNITION}%+) and org power (${ORG_UPRISING_MIN_POWER}%+) to spark a popular uprising!`,
       },
     ],
   };
 
   state.statelessOrg = statelessOrg;
+  ensureOrgDiplomacyInitialized(state);
+  const initLedger = computeOrgLedger(state);
+  statelessOrg.lastLedger = {
+    day: 0,
+    income: {
+      dues: initLedger.income.dues,
+      donations: initLedger.income.donations,
+      external: initLedger.income.external,
+      smuggling: initLedger.income.smuggling,
+      supplySites: initLedger.income.supplySites,
+    },
+    expense: {
+      rent: initLedger.expense.rent,
+      upkeep: initLedger.expense.upkeep,
+      aid: initLedger.expense.aid,
+      gear: initLedger.expense.gear,
+      brokers: initLedger.expense.brokers,
+    },
+    net: initLedger.net,
+  };
+  statelessOrg.ledgerHistory = [
+    {
+      day: 0,
+      income: initLedger.income.total,
+      expense: initLedger.expense.total,
+      net: initLedger.net,
+      rent: initLedger.expense.rent,
+    },
+  ];
 
   state.news.unshift({
     id: `n_org_start_${state.day}`,
@@ -275,7 +1918,7 @@ export function initStatelessOrgCountryAndState(state: GameState, opts: Stateles
     category: 'politics',
     isHeadline: true,
     title: `${cleanName}: Yeraltı Hareketi Başladı`,
-    body: `${leaderChar.name} liderliğindeki ${opts.groupKind === 'sect' ? 'tarikat' : 'örgüt'}, ${hostC.nameTR} içinde topraksız bir hareket olarak örgütleniyor.`,
+    body: `${leaderChar.name} liderliğindeki ${opts.groupKind === 'sect' ? 'dini tarikat' : 'askeri örgüt'}, ${hostC.nameTR} içinde topraksız bir hareket olarak örgütleniyor.`,
     countryId: STATELESS_ORG_ID,
   });
 }
@@ -294,21 +1937,185 @@ export function processStatelessOrgDaily(state: GameState): void {
   const orgC = state.countries[org.orgId];
   if (!orgC) return;
 
-  if (!org.baseProvinceIds) org.baseProvinceIds = [];
-  const duesMult = org.duesRate === 'high' ? 1.55 : org.duesRate === 'low' ? 0.65 : 1.0;
+  ensureOrgFields(org);
+  const mods = computeOrgEdictModifiers(org);
+
+  // Follower growth scales authentically with recognition, org power, traits & rival province friction
   if (state.day % 5 === 0) {
-    const baseCount = Math.max(1, org.baseProvinceIds.length);
-    const followerGrowth =
-      org.duesRate === 'high'
-        ? Math.round(70 + baseCount * 75 + org.covertPower * 3)
-        : org.duesRate === 'low'
-        ? Math.round(180 + baseCount * 145 + org.covertPower * 6 + org.morale * 3)
-        : Math.round(120 + baseCount * 110 + org.covertPower * 5 + org.morale * 2);
-    org.followers = Math.min(5_000_000, org.followers + followerGrowth);
-    const duesIncome = Math.round((160 + baseCount * 95 + Math.min(900, org.followers * 0.004)) * duesMult);
-    org.funding = Math.max(0, Math.round(org.funding + duesIncome));
-    orgC.economy.treasury = org.funding;
+    const tMods = computeOrgTraitModifiers(org);
+    const bases = org.baseProvinceIds || [];
+    const baseCount = Math.max(1, bases.length);
+    let maxFriction = 0;
+    for (const pid of bases) {
+      const fr = getProvinceRivalFriction(state, pid);
+      if (fr.growthPenaltyPct > maxFriction) maxFriction = fr.growthPenaltyPct;
+    }
+    const frictionMult = Math.max(0.4, 1 - maxFriction / 100);
+    const rec = org.recognition ?? 12;
+    const pwr = org.orgPower ?? 15;
+    const duesPenalty = org.duesRate === 'high' ? 0.65 : org.duesRate === 'low' ? 1.25 : 1.0;
+    const followerGrowth = Math.round(
+      (60 + baseCount * 80 + rec * 14 + pwr * 12 + org.covertPower * 2) *
+        duesPenalty *
+        mods.followerGrowthMult *
+        tMods.followerGrowthMult *
+        frictionMult
+    );
+    org.followers = Math.min(5_000_000, org.followers + Math.max(20, followerGrowth));
   }
+
+  // Special rivalry events when holding a center inside a province contested by hostile/rival orgs
+  if (state.day > 0 && state.day % 12 === 0 && (org.baseProvinceIds?.length || 0) > 0) {
+    const contested: Array<{ pid: number; grpId: string; grpName: string }> = [];
+    for (const pid of org.baseProvinceIds || []) {
+      const fr = getProvinceRivalFriction(state, pid);
+      for (const h of fr.hostileGroups) {
+        contested.push({ pid, grpId: h.id, grpName: h.name });
+      }
+    }
+    if (contested.length > 0 && Math.random() < 0.6) {
+      const pick = contested[Math.floor(Math.random() * contested.length)];
+      const provName = state.provinces[pick.pid]?.name || `#${pick.pid}`;
+      const r = Math.random();
+      let kind: 'ambush' | 'propaganda' | 'truce_offer' | 'shipment_hit' | 'turf_clash' = 'turf_clash';
+      let titleTR = '';
+      let titleEN = '';
+      let detailTR = '';
+      let detailEN = '';
+      if (r < 0.25) {
+        kind = 'ambush';
+        const cashLoss = Math.min(org.funding, 800 + Math.floor(Math.random() * 900));
+        org.funding -= cashLoss;
+        org.morale = Math.max(15, org.morale - 3);
+        org.covertPower = Math.max(10, org.covertPower - 2);
+        titleTR = `Pusuya Düşen Merkez (${provName})`;
+        titleEN = `Center Ambush (${provName})`;
+        detailTR = `${pick.grpName} unsurları ${provName} merkezimize saldırdı: -$${cashLoss.toLocaleString('tr-TR')}, Moral -3, Gizlilik -2.`;
+        detailEN = `${pick.grpName} hit our cell in ${provName}: -$${cashLoss.toLocaleString()}, Morale -3, Secrecy -2.`;
+      } else if (r < 0.5) {
+        kind = 'propaganda';
+        org.recognition = Math.max(0, (org.recognition ?? 12) - 3);
+        org.orgPower = Math.max(0, (org.orgPower ?? 15) - 2);
+        titleTR = `Karalama & Propaganda Savaşı (${provName})`;
+        titleEN = `Propaganda Clash (${provName})`;
+        detailTR = `${pick.grpName}, ${provName} çevresinde karşı propaganda başlattı: Tanınırlık -3, Örgüt Gücü -2.`;
+        detailEN = `${pick.grpName} ran counter-propaganda in ${provName}: Recognition -3, Org Power -2.`;
+      } else if (r < 0.72) {
+        kind = 'shipment_hit';
+        const hitLoss = Math.min(org.funding, 600 + Math.floor(Math.random() * 1100));
+        org.funding -= hitLoss;
+        org.heat = Math.min(100, (org.heat ?? 10) + 4);
+        titleTR = `Sevkiyat Engellendi (${provName})`;
+        titleEN = `Shipment Intercepted (${provName})`;
+        detailTR = `${pick.grpName} yerel hattımıza müdahale etti: -$${hitLoss.toLocaleString('tr-TR')}, Dikkat +4.`;
+        detailEN = `${pick.grpName} intercepted a local shipment in ${provName}: -$${hitLoss.toLocaleString()}, Heat +4.`;
+      } else if (r < 0.88) {
+        kind = 'turf_clash';
+        org.orgPower = Math.min(100, (org.orgPower ?? 15) + 2);
+        org.heat = Math.min(100, (org.heat ?? 10) + 5);
+        titleTR = `Bölge Hakimiyeti Çatışması (${provName})`;
+        titleEN = `Turf Skirmish (${provName})`;
+        detailTR = `${provName} mahallelerinde ${pick.grpName} ile sürtüşme yaşandı: Güç +2, Dikkat +5.`;
+        detailEN = `Clashed with ${pick.grpName} for control in ${provName}: Power +2, Heat +5.`;
+      } else {
+        kind = 'truce_offer';
+        const rel = org.orgRelations?.[pick.grpId];
+        if (rel) {
+          rel.score = Math.min(100, rel.score + 10);
+          if (rel.score >= 0 && rel.status === 'rival') rel.status = 'neutral';
+        }
+        titleTR = `Geçici Ateşkes Çağrısı (${provName})`;
+        titleEN = `Turf Truce Offer (${provName})`;
+        detailTR = `${pick.grpName} çatışmadan yorulup aracılarla temas kurdu: İlişki +10.`;
+        detailEN = `${pick.grpName} sent a backchannel truce signal in ${provName}: Relation +10.`;
+      }
+      org.rivalryEventsLog!.unshift({
+        day: state.day,
+        provinceId: pick.pid,
+        groupId: pick.grpId,
+        kind,
+        titleTR,
+        titleEN,
+        detailTR,
+        detailEN,
+      });
+      if (org.rivalryEventsLog!.length > 20) org.rivalryEventsLog!.length = 20;
+      logOrg(org, state.day, `${titleTR}: ${detailTR}`, `${titleEN}: ${detailEN}`);
+      orgC.economy.treasury = Math.max(0, Math.round(org.funding));
+    }
+  }
+
+  // Monthly cash ledger settlement (every 30 days)
+  if (state.day > 0 && state.day % 30 === 0) {
+    const ledger = computeOrgLedger(state);
+    org.funding = Math.max(0, Math.round(org.funding + ledger.net));
+    orgC.economy.treasury = org.funding;
+    orgC.economy.monthlyIncome = ledger.income.total;
+    orgC.economy.monthlyExpense = ledger.expense.total;
+    org.lastLedger = {
+      day: state.day,
+      income: {
+        dues: ledger.income.dues,
+        donations: ledger.income.donations,
+        external: ledger.income.external,
+        smuggling: ledger.income.smuggling,
+        supplySites: ledger.income.supplySites,
+      },
+      expense: {
+        rent: ledger.expense.rent,
+        upkeep: ledger.expense.upkeep,
+        aid: ledger.expense.aid,
+        gear: ledger.expense.gear,
+        brokers: ledger.expense.brokers,
+      },
+      net: ledger.net,
+    };
+    org.ledgerHistory!.unshift({
+      day: state.day,
+      income: ledger.income.total,
+      expense: ledger.expense.total,
+      net: ledger.net,
+      rent: ledger.expense.rent,
+    });
+    if (org.ledgerHistory!.length > 12) org.ledgerHistory!.length = 12;
+
+    // Update heat from active black-market routes/sites + brokers or passive cooling
+    if (ledger.smugglingHeatMonthly > 0) {
+      org.heat = Math.min(100, Math.max(0, (org.heat ?? 10) + ledger.smugglingHeatMonthly - 2));
+    } else {
+      org.heat = Math.max(0, (org.heat ?? 10) - 4 + Math.min(0, ledger.brokerHeatDelta));
+    }
+
+    // High heat triggers security crackdown risk
+    if ((org.heat ?? 0) >= 65 && Math.random() < Math.min(0.65, ((org.heat ?? 0) - 55) * 0.015)) {
+      const fine = Math.min(org.funding, Math.round(1400 + (org.heat ?? 0) * 28));
+      org.funding -= fine;
+      orgC.economy.treasury = org.funding;
+      org.covertPower = Math.max(10, org.covertPower - 6);
+      org.heat = Math.max(30, (org.heat ?? 0) - 10);
+      logOrg(
+        org,
+        state.day,
+        `Güvenlik baskını! Yüksek dikkat seviyesi nedeniyle -$${fine.toLocaleString('tr-TR')} kayıp ve Gizlilik -6.`,
+        `Security crackdown! High heat caused -$${fine.toLocaleString()} loss and Secrecy -6.`
+      );
+    }
+
+    const sign = ledger.net >= 0 ? '+' : '';
+    logOrg(
+      org,
+      state.day,
+      `Aylık bilanço: Gelir +$${ledger.income.total.toLocaleString('tr-TR')} · Gider -$${ledger.expense.total.toLocaleString('tr-TR')} · Net ${sign}$${ledger.net.toLocaleString('tr-TR')} (Kira: $${ledger.expense.rent.toLocaleString('tr-TR')}, Karaborsa/Tedarik: +$${(ledger.income.smuggling + ledger.income.supplySites).toLocaleString('tr-TR')}, Aracılar: -$${ledger.expense.brokers.toLocaleString('tr-TR')}).`,
+      `Monthly ledger: Income +$${ledger.income.total.toLocaleString()} · Expense -$${ledger.expense.total.toLocaleString()} · Net ${sign}$${ledger.net.toLocaleString()} (Rent: $${ledger.expense.rent.toLocaleString()}, Illicit: +$${(ledger.income.smuggling + ledger.income.supplySites).toLocaleString()}, Brokers: -$${ledger.expense.brokers.toLocaleString()}).`
+    );
+  }
+
+  // Keep USD currency locked 1:1 while landless org
+  orgC.currencyCode = 'USD';
+  orgC.currencyName = 'US Dollar';
+  orgC.usdRate = 1;
+  orgC.baseUsdRate = 1;
+
   if (state.day % 7 === 0 && org.morale < 95) {
     if (org.duesRate === 'high' && org.morale > 65) {
       org.morale = Math.max(40, org.morale - 1);
@@ -321,8 +2128,8 @@ export function processStatelessOrgDaily(state: GameState): void {
   }
 
   orgC.economy.treasury = Math.max(0, Math.round(org.funding));
+  orgC.population = org.followers;
 
-  // Clear finished independent popular uprising war tracker
   if (org.rebelWarId && !state.wars[org.rebelWarId]) {
     org.rebelWarId = null;
     org.rebelFactionId = null;
@@ -334,7 +2141,6 @@ export function processStatelessOrgDaily(state: GameState): void {
     );
   }
 
-  // Detect end of liberation war (wars are deleted from state.wars when resolved)
   if (org.activeWarId && !state.wars[org.activeWarId]) {
     const owned = getOwnedProvsForOrg(state, org.orgId);
     org.activeWarId = null;
@@ -362,9 +2168,136 @@ export function processStatelessOrgDaily(state: GameState): void {
   syncOrgCanFoundStatus(state);
 }
 
+export function orgOutreachAction(
+  state: GameState,
+  kind: OrgOutreachKind
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const def = ORG_OUTREACH_ACTIONS.find((a) => a.kind === kind);
+  if (!def) return { ok: false, msgTR: 'Geçersiz faaliyet.', msgEN: 'Invalid action.' };
+
+  const lastDay = org.lastOutreachDay?.[kind] ?? -999;
+  const wait = def.cooldownDays - (state.day - lastDay);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `"${def.nameTR}" için ${wait} gün beklemelisin.`,
+      msgEN: `Wait ${wait} more day(s) before repeating "${def.nameEN}".`,
+    };
+  }
+  if (org.funding < def.cost) {
+    return {
+      ok: false,
+      msgTR: `Yetersiz fon (${def.cost.toLocaleString('tr-TR')} $ gerekli).`,
+      msgEN: `Insufficient funds ($${def.cost.toLocaleString()} required).`,
+    };
+  }
+
+  const mods = computeOrgEdictModifiers(org);
+  const tMods = computeOrgTraitModifiers(org);
+  let maxFriction = 0;
+  for (const pid of org.baseProvinceIds || []) {
+    const fr = getProvinceRivalFriction(state, pid);
+    if (fr.growthPenaltyPct > maxFriction) maxFriction = fr.growthPenaltyPct;
+  }
+  const frictionMult = Math.max(0.4, 1 - maxFriction / 100);
+
+  org.funding -= def.cost;
+  org.lastOutreachDay![kind] = state.day;
+  const recGain = Math.max(1, Math.round(def.recognitionGain * frictionMult));
+  const pwrGain = Math.max(1, Math.round(def.powerGain * frictionMult));
+  org.recognition = Math.min(100, (org.recognition ?? 12) + recGain);
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + pwrGain);
+  org.covertPower = Math.max(10, Math.min(100, org.covertPower + def.covertDelta));
+  org.morale = Math.max(15, Math.min(100, org.morale + def.moraleDelta));
+
+  const followerGain = Math.round(
+    (def.baseFollowers + (org.recognition ?? 0) * 65 + (org.orgPower ?? 0) * 55) *
+      mods.followerGrowthMult *
+      tMods.followerGrowthMult *
+      frictionMult
+  );
+  org.followers = Math.min(5_000_000, org.followers + followerGain);
+
+  const orgC = state.countries[org.orgId];
+  if (orgC) {
+    orgC.economy.treasury = org.funding;
+    orgC.population = org.followers;
+  }
+
+  const penaltyNoteTR = maxFriction > 0 ? ` (Rakip örgüt baskısı nedeniyle -%${maxFriction})` : '';
+  const penaltyNoteEN = maxFriction > 0 ? ` (-${maxFriction}% due to rival org presence)` : '';
+  const msgTR = `${def.nameTR} tamamlandı: Tanınırlık +${recGain}, Güç +${pwrGain}, +${followerGain.toLocaleString('tr-TR')} üye${penaltyNoteTR}.`;
+  const msgEN = `${def.nameEN} completed: Recognition +${recGain}, Power +${pwrGain}, +${followerGain.toLocaleString()} members${penaltyNoteEN}.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgToggleEdict(
+  state: GameState,
+  edictId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const def = ORG_EDICTS_CATALOG.find((e) => e.id === edictId);
+  if (!def) return { ok: false, msgTR: 'Kural bulunamadı.', msgEN: 'Rule not found.' };
+
+  const wasActive = Boolean(org.edicts![edictId]);
+  org.edicts![edictId] = !wasActive;
+  const dir = wasActive ? -1 : 1;
+
+  org.morale = Math.max(15, Math.min(100, org.morale + dir * def.moraleDelta));
+  org.covertPower = Math.max(10, Math.min(100, org.covertPower + dir * def.covertDelta));
+  org.recognition = Math.max(0, Math.min(100, (org.recognition ?? 12) + dir * def.recognitionDelta));
+
+  const msgTR = wasActive
+    ? `Kural kaldırıldı: ${def.titleTR}.`
+    : `Yeni kural yürürlükte: ${def.titleTR} (${def.effectTR}).`;
+  const msgEN = wasActive
+    ? `Rule repealed: ${def.titleEN}.`
+    : `Rule enacted: ${def.titleEN} (${def.effectEN}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgBuyEquipment(
+  state: GameState,
+  key: OrgEquipmentKey,
+  bundles = 1
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const spec = ORG_EQUIPMENT_CATALOG.find((e) => e.key === key);
+  if (!spec) return { ok: false, msgTR: 'Teçhizat bulunamadı.', msgEN: 'Equipment not found.' };
+  const qty = Math.max(1, Math.floor(bundles));
+  const totalCost = spec.cost * qty;
+  if (org.funding < totalCost) {
+    return {
+      ok: false,
+      msgTR: `${spec.nameTR} için ${totalCost.toLocaleString('tr-TR')} $ gerekli.`,
+      msgEN: `$${totalCost.toLocaleString()} required for ${spec.nameEN}.`,
+    };
+  }
+  const gained = spec.bundleQty * qty;
+  org.funding -= totalCost;
+  org.equipmentStock![key] = (org.equipmentStock![key] || 0) + gained;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  const msgTR = `+${gained} ${spec.nameTR} satın alındı (-${totalCost.toLocaleString('tr-TR')} $).`;
+  const msgEN = `Purchased +${gained} ${spec.nameEN} (-$${totalCost.toLocaleString()}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
 export function orgExpandCells(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   const cost = 2200;
   if (org.funding < cost) {
     return {
@@ -378,11 +2311,13 @@ export function orgExpandCells(state: GameState): { ok: boolean; msgTR: string; 
   const gainFollowers = 6500 + Math.round(org.covertPower * 90);
   org.followers += gainFollowers;
   org.covertPower = Math.min(100, org.covertPower + 6);
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + 5);
+  org.recognition = Math.min(100, (org.recognition ?? 12) + 3);
   org.morale = Math.min(100, org.morale + 2);
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
-  const msgTR = `Gizli hücreler genişletildi: +${gainFollowers.toLocaleString('tr-TR')} taraftar, Gizlilik +6.`;
-  const msgEN = `Underground cells expanded: +${gainFollowers.toLocaleString()} followers, Secrecy +6.`;
+  const msgTR = `Gizli hücreler genişletildi: +${gainFollowers.toLocaleString('tr-TR')} üye, Güç +5, Gizlilik +6.`;
+  const msgEN = `Underground cells expanded: +${gainFollowers.toLocaleString()} members, Power +5, Secrecy +6.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -390,6 +2325,39 @@ export function orgExpandCells(state: GameState): { ok: boolean; msgTR: string; 
 export function orgRecruitMilitants(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const cost = 2000;
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Yetersiz fon (${cost.toLocaleString('tr-TR')} $ gerekli).`,
+      msgEN: `Insufficient funds ($${cost.toLocaleString()} required).`,
+    };
+  }
+  const pool = computeOrgCombatManpower(state);
+  if (pool.available < 2000) {
+    return {
+      ok: false,
+      msgTR: `Savaşabilir üye havuzu yetersiz (Kalan: ${pool.available.toLocaleString('tr-TR')}). Önce tanınırlığı artırıp yeni üye kazan!`,
+      msgEN: `Insufficient combat-eligible members (Available: ${pool.available.toLocaleString()}). Grow your membership first!`,
+    };
+  }
+
+  org.funding -= cost;
+  const gainMil = Math.min(pool.available, 3600 + Math.round(org.morale * 20));
+  org.militants += gainMil;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  const msgTR = `${gainMil.toLocaleString('tr-TR')} savaşabilir üye militan kadrosuna alındı.`;
+  const msgEN = `${gainMil.toLocaleString()} combat-eligible members joined the militant reserve.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgAcquireArms(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   const cost = 2600;
   if (org.funding < cost) {
     return {
@@ -398,61 +2366,17 @@ export function orgRecruitMilitants(state: GameState): { ok: boolean; msgTR: str
       msgEN: `Insufficient funds ($${cost.toLocaleString()} required).`,
     };
   }
-  if (org.followers < 3500) {
-    return {
-      ok: false,
-      msgTR: 'Yeterli taraftar yok (en az 3.500 gerekli).',
-      msgEN: 'Not enough followers (3,500 required).',
-    };
-  }
 
   org.funding -= cost;
-  org.followers -= 2800;
-  const gainMil = 4200 + Math.round(org.morale * 25);
-  org.militants += gainMil;
-  const orgC = state.countries[org.orgId];
-  if (orgC) {
-    orgC.economy.treasury = org.funding;
-  }
-  const msgTR = `${gainMil.toLocaleString('tr-TR')} yeni militan saflara katıldı.`;
-  const msgEN = `${gainMil.toLocaleString()} new militants joined the ranks.`;
-  logOrg(org, state.day, msgTR, msgEN);
-  return { ok: true, msgTR, msgEN };
-}
-
-export function orgAcquireArms(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
-  const org = state.statelessOrg;
-  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
-  const cost = 3500;
-  if (org.funding < cost) {
-    return {
-      ok: false,
-      msgTR: `Yetersiz fon (${cost.toLocaleString('tr-TR')} $ gerekli).`,
-      msgEN: `Insufficient funds ($${cost.toLocaleString()} required).`,
-    };
-  }
-
-  org.funding -= cost;
-  org.morale = Math.min(100, org.morale + 10);
-  let reinforced = 0;
-  for (const a of Object.values(state.armies)) {
-    if (a.ownerId === org.orgId) {
-      a.morale = Math.min(100, (a.morale || 70) + 14);
-      a.supply = 100;
-      a.manpower += 1800;
-      reinforced++;
-    }
-  }
+  org.equipmentStock!.rifles += 60;
+  org.equipmentStock!.ammoCrates += 25;
+  org.equipmentStock!.vests += 40;
+  org.equipmentStock!.medkits += 10;
+  org.morale = Math.min(100, org.morale + 5);
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
-  const msgTR =
-    reinforced > 0
-      ? `Kara pazardan silah & mühimmat alındı: ${reinforced} birlik takviye edildi (+1.800 asker, Moral +14).`
-      : 'Kara pazardan silah & mühimmat depolandı (Moral +10).';
-  const msgEN =
-    reinforced > 0
-      ? `Black-market arms acquired: ${reinforced} unit(s) reinforced (+1,800 troops, Morale +14).`
-      : 'Black-market arms stockpiled (Morale +10).';
+  const msgTR = 'Toplu piyade paketi temin edildi: +60 Tüfek, +25 Mühimmat, +40 Yelek, +10 Sıhhiye.';
+  const msgEN = 'Infantry bundle acquired: +60 Rifles, +25 Ammo Crates, +40 Vests, +10 Medkits.';
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -460,8 +2384,9 @@ export function orgAcquireArms(state: GameState): { ok: boolean; msgTR: string; 
 export function orgFundraise(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
 
-  const gain = Math.round(3200 + org.followers * 0.045 + Math.random() * 1800);
+  const gain = Math.round(2800 + (org.orgPower ?? 15) * 45 + org.followers * 0.032 + Math.random() * 1400);
   org.funding += gain;
   const exposureRisk = Math.max(0.08, (100 - org.covertPower) * 0.005);
   let raided = false;
@@ -472,11 +2397,11 @@ export function orgFundraise(state: GameState): { ok: boolean; msgTR: string; ms
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
   const msgTR = raided
-    ? `Bağış & dış destekten +${gain.toLocaleString('tr-TR')} $ toplandı, ancak güvenlik güçleri iz sürdü (Gizlilik -7).`
-    : `Bağış & dış destekten +${gain.toLocaleString('tr-TR')} $ kasaya aktarıldı.`;
+    ? `Gizli bağışçılardan +${gain.toLocaleString('tr-TR')} $ toplandı, ancak güvenlik güçleri iz sürdü (Gizlilik -7).`
+    : `Gizli bağışçılardan +${gain.toLocaleString('tr-TR')} $ kasaya aktarıldı.`;
   const msgEN = raided
-    ? `Raised +$${gain.toLocaleString()} from donations & foreign backers, but security tracked a cell (Secrecy -7).`
-    : `Raised +$${gain.toLocaleString()} from donations & foreign backers.`;
+    ? `Raised +$${gain.toLocaleString()} from secret backers, but security traced a cell (Secrecy -7).`
+    : `Raised +$${gain.toLocaleString()} from secret backers.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -499,6 +2424,7 @@ export function orgSetDuesRate(
 export function orgCollectDues(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   const last = org.lastDuesDay ?? -999;
   const wait = 15 - (state.day - last);
   if (wait > 0) {
@@ -508,8 +2434,9 @@ export function orgCollectDues(state: GameState): { ok: boolean; msgTR: string; 
       msgEN: `Wait ${wait} more day(s) before collecting member dues again.`,
     };
   }
-  const mult = org.duesRate === 'high' ? 1.5 : org.duesRate === 'low' ? 0.7 : 1.0;
-  const gain = Math.round((1600 + org.followers * 0.055) * mult);
+  const mods = computeOrgEdictModifiers(org);
+  const mult = (org.duesRate === 'high' ? 1.5 : org.duesRate === 'low' ? 0.7 : 1.0) * mods.duesMult;
+  const gain = Math.round((1500 + org.followers * 0.048) * mult);
   org.funding += gain;
   org.lastDuesDay = state.day;
   if (org.duesRate === 'high') {
@@ -528,6 +2455,7 @@ export function orgCollectDues(state: GameState): { ok: boolean; msgTR: string; 
 export function orgCharityCampaign(state: GameState): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   const last = org.lastCharityDay ?? -999;
   const wait = 20 - (state.day - last);
   if (wait > 0) {
@@ -537,17 +2465,18 @@ export function orgCharityCampaign(state: GameState): { ok: boolean; msgTR: stri
       msgEN: `Wait ${wait} more day(s) before starting another charity drive.`,
     };
   }
-  const gain = Math.round(1900 + (org.baseProvinceIds?.length || 1) * 650 + org.followers * 0.025);
-  const newFollowers = Math.round(2400 + org.morale * 30);
+  const gain = Math.round(1900 + (org.baseProvinceIds?.length || 1) * 650 + (org.recognition ?? 12) * 35);
+  const newFollowers = Math.round(2200 + org.morale * 26);
   org.funding += gain;
   org.followers += newFollowers;
+  org.recognition = Math.min(100, (org.recognition ?? 12) + 4);
   org.morale = Math.min(100, org.morale + 4);
   org.covertPower = Math.max(15, org.covertPower - 2);
   org.lastCharityDay = state.day;
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
-  const msgTR = `Yardım kampanyası tamamlandı: +${gain.toLocaleString('tr-TR')} $, +${newFollowers.toLocaleString('tr-TR')} taraftar, Moral +4.`;
-  const msgEN = `Charity drive completed: +$${gain.toLocaleString()}, +${newFollowers.toLocaleString()} followers, Morale +4.`;
+  const msgTR = `Yardım kampanyası tamamlandı: +${gain.toLocaleString('tr-TR')} $, +${newFollowers.toLocaleString('tr-TR')} üye, Tanınırlık +4.`;
+  const msgEN = `Charity drive completed: +$${gain.toLocaleString()}, +${newFollowers.toLocaleString()} members, Recognition +4.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -569,35 +2498,89 @@ export function orgSetTargetProvince(state: GameState, provId: number): { ok: bo
 
 export function orgEstablishCenter(
   state: GameState,
-  provId: number
+  provId: number,
+  ownership: 'rent' | 'own' = 'rent'
 ): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   const p = state.provinces[provId];
   if (!p) return { ok: false, msgTR: 'İl bulunamadı.', msgEN: 'Province not found.' };
-  if (!org.baseProvinceIds) org.baseProvinceIds = [];
-  if (org.baseProvinceIds.includes(provId)) {
+  if (org.baseProvinceIds!.includes(provId)) {
     return { ok: false, msgTR: `${p.name} ilinde zaten bir merkez mevcut.`, msgEN: `A center already exists in ${p.name}.` };
   }
-  if (org.funding < ORG_CENTER_COST) {
+  const pricing = getCenterPricingForProvince(p);
+  const cost = ownership === 'own' ? pricing.ownCost : pricing.rentCost;
+  if (org.funding < cost) {
     return {
       ok: false,
-      msgTR: `Merkez kurmak için ${ORG_CENTER_COST.toLocaleString('tr-TR')} $ gerekli.`,
-      msgEN: `$${ORG_CENTER_COST.toLocaleString()} required to establish a center.`,
+      msgTR: `${p.name} (${pricing.tierLabelTR}) ${ownership === 'own' ? 'satılık' : 'kiralık'} merkez için ${cost.toLocaleString('tr-TR')} $ gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required for a ${ownership === 'own' ? 'purchased' : 'rented'} center in ${p.name} (${pricing.tierLabelEN}).`,
     };
   }
-  org.funding -= ORG_CENTER_COST;
-  org.baseProvinceIds.push(provId);
-  org.followers += 3800;
-  org.covertPower = Math.min(100, org.covertPower + 4);
+  org.funding -= cost;
+  org.baseProvinceIds!.push(provId);
+  org.baseDetails![provId] = {
+    ownership,
+    rentMonthly: ownership === 'own' ? 0 : pricing.monthlyRent,
+    establishedDay: state.day,
+  };
+  org.followers += ownership === 'own' ? 5200 : 3200;
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + (ownership === 'own' ? 7 : 4));
+  org.recognition = Math.min(100, (org.recognition ?? 12) + 3);
+  org.covertPower = Math.min(100, org.covertPower + (ownership === 'own' ? 5 : 3));
   org.morale = Math.min(100, org.morale + 3);
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
 
   const labelTR = org.groupKind === 'sect' ? 'Tarikat Merkezi' : 'Örgüt Merkezi';
   const labelEN = org.groupKind === 'sect' ? 'Sect Center' : 'Org Cell Center';
-  const msgTR = `${p.name} ilinde yeni ${labelTR} kuruldu! (+3.800 taraftar, artık buradan piyade basabilirsin.)`;
-  const msgEN = `Established new ${labelEN} in ${p.name}! (+3,800 followers, infantry recruitment unlocked here.)`;
+  const ownTR = ownership === 'own'
+    ? `satın alındı ($${cost.toLocaleString('tr-TR')}, kira yok)`
+    : `kiralandı ($${cost.toLocaleString('tr-TR')} · $${pricing.monthlyRent.toLocaleString('tr-TR')}/ay)`;
+  const ownEN = ownership === 'own'
+    ? `purchased ($${cost.toLocaleString()}, no rent)`
+    : `rented ($${cost.toLocaleString()} · $${pricing.monthlyRent.toLocaleString()}/mo)`;
+  const msgTR = `${p.name} (${pricing.tierLabelTR}) ilinde ${labelTR} ${ownTR}!`;
+  const msgEN = `${labelEN} ${ownEN} in ${p.name} (${pricing.tierLabelEN})!`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgBuyOutCenter(
+  state: GameState,
+  provId: number
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const p = state.provinces[provId];
+  if (!p || !org.baseProvinceIds!.includes(provId)) {
+    return { ok: false, msgTR: 'Bu ilde kiralık merkez yok.', msgEN: 'No rented center in this province.' };
+  }
+  const detail = org.baseDetails![provId];
+  if (detail && detail.ownership === 'own') {
+    return { ok: false, msgTR: 'Bu merkez zaten mülkümüz.', msgEN: 'You already own this center.' };
+  }
+  const pricing = getCenterPricingForProvince(p);
+  if (org.funding < pricing.buyoutCost) {
+    return {
+      ok: false,
+      msgTR: `${p.name} (${pricing.tierLabelTR}) merkezini satın almak için ${pricing.buyoutCost.toLocaleString('tr-TR')} $ gerekli.`,
+      msgEN: `$${pricing.buyoutCost.toLocaleString()} required to buy out ${p.name} (${pricing.tierLabelEN}) center.`,
+    };
+  }
+  org.funding -= pricing.buyoutCost;
+  org.baseDetails![provId] = {
+    ownership: 'own',
+    rentMonthly: 0,
+    establishedDay: detail?.establishedDay ?? state.day,
+  };
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + 3);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  const msgTR = `${p.name} (${pricing.tierLabelTR}) merkezinin tapusu $${pricing.buyoutCost.toLocaleString('tr-TR')} karşılığında satın alındı!`;
+  const msgEN = `Purchased the deed for ${p.name} (${pricing.tierLabelEN}) center for $${pricing.buyoutCost.toLocaleString()}!`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -609,6 +2592,7 @@ export function orgRecruitUnitAtCenter(
 ): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
   if (!STATELESS_ORG_ALLOWED_UNITS.includes(unitType)) {
     return {
       ok: false,
@@ -630,6 +2614,8 @@ export function orgRecruitUnitAtCenter(
 
   const lt = unitType as 'militia' | 'infantry' | 'mg_infantry';
   const spec = ORG_LIGHT_UNIT_SPECS[lt];
+  const reqGear = ORG_UNIT_GEAR_REQ[lt];
+
   if (org.funding < spec.cost) {
     return {
       ok: false,
@@ -637,16 +2623,35 @@ export function orgRecruitUnitAtCenter(
       msgEN: `$${spec.cost.toLocaleString()} required for ${spec.nameEN}.`,
     };
   }
-  if (org.militants < spec.militants) {
+
+  // Enforce combat-eligible member pool cap
+  const pool = computeOrgCombatManpower(state);
+  if (pool.available < spec.mp) {
     return {
       ok: false,
-      msgTR: `${spec.nameTR} için en az ${spec.militants.toLocaleString('tr-TR')} militan gerekli.`,
-      msgEN: `At least ${spec.militants.toLocaleString()} militants required for ${spec.nameEN}.`,
+      msgTR: `Savaşabilir üye sayısı yetersiz! (${spec.mp.toLocaleString('tr-TR')} gerekli, Kalan: ${pool.available.toLocaleString('tr-TR')})`,
+      msgEN: `Insufficient combat-eligible members! (${spec.mp.toLocaleString()} needed, Available: ${pool.available.toLocaleString()})`,
     };
   }
 
+  // Enforce infantry weapon & equipment stock
+  const stock = org.equipmentStock!;
+  for (const eq of ORG_EQUIPMENT_CATALOG) {
+    const need = reqGear[eq.key];
+    if (need > 0 && (stock[eq.key] || 0) < need) {
+      return {
+        ok: false,
+        msgTR: `Eksik teçhizat: ${eq.nameTR} (${need} gerekli, Stok: ${stock[eq.key] || 0}). Önce para ile temin et!`,
+        msgEN: `Missing gear: ${eq.nameEN} (${need} needed, Stock: ${stock[eq.key] || 0}). Purchase it first!`,
+      };
+    }
+  }
+
   org.funding -= spec.cost;
-  org.militants -= spec.militants;
+  org.militants = Math.max(0, org.militants - Math.min(org.militants, spec.militants));
+  for (const eq of ORG_EQUIPMENT_CATALOG) {
+    stock[eq.key] = Math.max(0, (stock[eq.key] || 0) - reqGear[eq.key]);
+  }
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
 
@@ -668,8 +2673,8 @@ export function orgRecruitUnitAtCenter(
     isRebelMilitia: lt === 'militia',
   };
 
-  const msgTR = `${p.name} merkezinde ${spec.nameTR} (${spec.mp.toLocaleString('tr-TR')} asker) kuruldu.`;
-  const msgEN = `Recruited ${spec.nameEN} (${spec.mp.toLocaleString()} troops) at ${p.name} center.`;
+  const msgTR = `${p.name} merkezinde ${spec.nameTR} (${spec.mp.toLocaleString('tr-TR')} asker) teçhizatlandırılarak kuruldu.`;
+  const msgEN = `Equipped and recruited ${spec.nameEN} (${spec.mp.toLocaleString()} troops) at ${p.name} center.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -677,6 +2682,16 @@ export function orgRecruitUnitAtCenter(
 export function orgLaunchUprising(state: GameState, explicitProvId?: number): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const rec = org.recognition ?? 12;
+  const pwr = org.orgPower ?? 15;
+  if (rec < ORG_UPRISING_MIN_RECOGNITION || pwr < ORG_UPRISING_MIN_POWER) {
+    return {
+      ok: false,
+      msgTR: `Halk henüz hareketi yeterince tanımıyor! Gerekli: Tanınırlık %${ORG_UPRISING_MIN_RECOGNITION} (Mevcut: %${Math.round(rec)}) ve Güç %${ORG_UPRISING_MIN_POWER} (Mevcut: %${Math.round(pwr)}).`,
+      msgEN: `The public does not yet know your movement! Required: Recognition ${ORG_UPRISING_MIN_RECOGNITION}% (${Math.round(rec)}%) and Power ${ORG_UPRISING_MIN_POWER}% (${Math.round(pwr)}%).`,
+    };
+  }
   const targetId = explicitProvId ?? org.targetProvinceId;
   if (targetId == null || !state.provinces[targetId]) {
     return { ok: false, msgTR: 'Önce haritadan bir hedef vilayet seç!', msgEN: 'Select a target province first!' };
@@ -695,7 +2710,6 @@ export function orgLaunchUprising(state: GameState, explicitProvId?: number): { 
   org.funding -= 1500;
   orgC.economy.treasury = org.funding;
 
-  // 1. Spawn an INDEPENDENT popular citizen uprising fighting the host country's army
   const rebId = `REB_UPR_${hostId}_${state.day}`;
   const clonedHost: Country = JSON.parse(JSON.stringify(hostC));
   state.countries[rebId] = {
@@ -770,7 +2784,7 @@ export function orgLaunchUprising(state: GameState, explicitProvId?: number): { 
 
   targetProv.unrest = Math.min(100, (targetProv.unrest || 20) + 55);
   targetProv.loyalty = Math.max(5, (targetProv.loyalty || 50) - 45);
-  const rebMp = Math.max(4500, Math.min(12000, Math.round(6000 + org.followers * 0.04)));
+  const rebMp = Math.max(4500, Math.min(14000, Math.round(5200 + rec * 45 + org.followers * 0.03)));
   const rebUnitId = `ARMY_REB_UPR_${state.day}_${Math.floor(Math.random() * 999)}`;
   state.armies[rebUnitId] = {
     id: rebUnitId,
@@ -803,10 +2817,14 @@ export function orgLaunchUprising(state: GameState, explicitProvId?: number): { 
     targetCountryId: hostId,
   };
 
-  // 2. Automatically ensure a covert Tarikat/Örgüt Merkezi exists there so the player grows independently
-  if (!org.baseProvinceIds) org.baseProvinceIds = [];
-  if (!org.baseProvinceIds.includes(targetProv.id)) {
-    org.baseProvinceIds.push(targetProv.id);
+  if (!org.baseProvinceIds!.includes(targetProv.id)) {
+    const uprPricing = getCenterPricingForProvince(targetProv);
+    org.baseProvinceIds!.push(targetProv.id);
+    org.baseDetails![targetProv.id] = {
+      ownership: 'rent',
+      rentMonthly: uprPricing.monthlyRent,
+      establishedDay: state.day,
+    };
   }
 
   org.uprisingStartedDay = state.day;
@@ -824,12 +2842,12 @@ export function orgLaunchUprising(state: GameState, explicitProvId?: number): { 
     category: 'war',
     isHeadline: true,
     title: `${targetProv.name} Bölgesinde Halk Ayaklandı!`,
-    body: `${hostC.nameTR} ordusuna karşı halk sokaklara döküldü (${rebMp.toLocaleString('tr-TR')} milis). Hareketiniz bu bölgede gizli merkezini kurdu; güçlenip doğru anda bölgeyi ele geçirebilirsiniz.`,
+    body: `${hostC.nameTR} ordusuna karşı halk sokaklara döküldü (${rebMp.toLocaleString('tr-TR')} milis). Hareketiniz bu bölgede merkezini kurdu; güçlenip doğru anda bölgeyi ele geçirebilirsiniz.`,
     countryId: rebId,
   });
 
-  const msgTR = `${targetProv.name} ilinde halk ayaklanması başladı (${rebMp.toLocaleString('tr-TR')} isyancı ${hostC.nameTR} ordusuyla savaşıyor)! Merkezimiz kuruldu — güçlenip hazır olunca "Bölgeye Gir & Ele Geçir" ile saldır.`;
-  const msgEN = `Popular uprising ignited in ${targetProv.name} (${rebMp.toLocaleString()} citizens fighting ${hostC.nameEN})! Your center is ready — strengthen up and click "Intervene & Seize" when ready.`;
+  const msgTR = `${targetProv.name} ilinde halk ayaklanması başladı (${rebMp.toLocaleString('tr-TR')} isyancı ${hostC.nameTR} ordusuyla savaşıyor)!`;
+  const msgEN = `Popular uprising ignited in ${targetProv.name} (${rebMp.toLocaleString()} citizens fighting ${hostC.nameEN})!`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -852,17 +2870,17 @@ export function orgInterveneAndSeize(
     return { ok: false, msgTR: 'Geçersiz hedef ülke.', msgEN: 'Invalid target country.' };
   }
   const existingOrgArmies = Object.values(state.armies).filter((a) => a.ownerId === org.orgId);
-  if (org.militants < 3000 && existingOrgArmies.length === 0) {
+  const pool = computeOrgCombatManpower(state);
+  if (existingOrgArmies.length === 0 && pool.available < 2500) {
     return {
       ok: false,
-      msgTR: 'Müdahale için en az 3.000 militan veya hazır bir piyade birliği gerekli!',
-      msgEN: 'At least 3,000 militants or a deployed infantry unit required to intervene!',
+      msgTR: `Müdahale için en az 2.500 savaşabilir üye veya hazır bir piyade birliği gerekli! (Kalan: ${pool.available.toLocaleString('tr-TR')})`,
+      msgEN: `At least 2,500 eligible members or an active unit required! (Available: ${pool.available.toLocaleString()})`,
     };
   }
 
-  // Deploy reserve militants into an extra vanguard infantry unit if reserves exist
-  if (org.militants >= 2500) {
-    const deploy = Math.min(org.militants, 4500);
+  if (pool.available >= 2500 && org.militants >= 2500) {
+    const deploy = Math.min(pool.available, org.militants, 4500);
     org.militants -= deploy;
     const uId = `ARMY_ORG_INT_${state.day}_${Math.floor(Math.random() * 9999)}`;
     state.armies[uId] = {
@@ -883,7 +2901,6 @@ export function orgInterveneAndSeize(
     };
   }
 
-  // Begin formal occupation progress rather than instant statehood
   if (targetProv.owner !== org.orgId) {
     targetProv.occupiedBy = org.orgId;
     targetProv.occupationProgress = 100;
@@ -952,7 +2969,7 @@ export function orgInterveneAndSeize(
     countryId: org.orgId,
   });
 
-  const msgTR = `${org.name} birlikleri ${targetProv.name} bölgesine girip kontrolü ele almaya başladı! Bölgeyi tuttuğun sürece devletini ilan edebilirsin.`;
+  const msgTR = `${org.name} birlikleri ${targetProv.name} bölgesine girip kontrolü ele almaya başladı!`;
   const msgEN = `${org.name} forces entered ${targetProv.name} and opened an independent front against ${hostC.nameEN}!`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
@@ -965,17 +2982,23 @@ export function orgReinforceFront(state: GameState): { ok: boolean; msgTR: strin
   const centerProv = (org.baseProvinceIds || []).map((id) => state.provinces[id]).find(Boolean);
   const deployProv = owned[0] || centerProv || (org.uprisingProvinceId != null ? state.provinces[org.uprisingProvinceId] : undefined);
   if (!deployProv) return { ok: false, msgTR: 'Önce bir merkez kur veya vilayet ele geçir.', msgEN: 'Establish a center or seize a province first.' };
-  if (org.militants < 1500) return { ok: false, msgTR: 'En az 1.500 yedek militan gerekli.', msgEN: 'At least 1,500 reserve militants required.' };
+  const pool = computeOrgCombatManpower(state);
+  if (pool.available < 1500) {
+    return {
+      ok: false,
+      msgTR: `Savaşabilir üye yetersiz (Kalan: ${pool.available.toLocaleString('tr-TR')}).`,
+      msgEN: `Insufficient eligible members (Available: ${pool.available.toLocaleString()}).`,
+    };
+  }
 
-  const send = Math.min(org.militants, 4500);
-  org.militants -= send;
-  const prov = deployProv;
+  const send = Math.min(pool.available, Math.max(1500, org.militants), 4000);
+  org.militants = Math.max(0, org.militants - Math.min(org.militants, send));
   const uId = `ARMY_ORG_REINF_${state.day}_${Math.floor(Math.random() * 999)}`;
   state.armies[uId] = {
     id: uId,
     name: `${org.name} Takviye Birliği`,
     ownerId: org.orgId,
-    provinceId: prov.id,
+    provinceId: deployProv.id,
     targetProvinceId: null,
     moveProgress: 0,
     stance: 'defend',
@@ -986,8 +3009,8 @@ export function orgReinforceFront(state: GameState): { ok: boolean; msgTR: strin
     experience: 28,
     generalId: null,
   };
-  const msgTR = `${prov.name} cephesine ${send.toLocaleString('tr-TR')} kişilik takviye birliği konuşlandı.`;
-  const msgEN = `Deployed ${send.toLocaleString()} reinforcements to ${prov.name}.`;
+  const msgTR = `${deployProv.name} cephesine ${send.toLocaleString('tr-TR')} kişilik takviye birliği konuşlandı.`;
+  const msgEN = `Deployed ${send.toLocaleString()} reinforcements to ${deployProv.name}.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -1029,7 +3052,7 @@ export function foundNationFromOrg(
   if (!orgC) return { ok: false, msgTR: 'Örgüt kaydı bulunamadı.', msgEN: 'Organization record missing.' };
 
   const cleanName = opts.name.trim() || org.name;
-  const relObj = RELIGIONS.find((r) => r.id === opts.religionId);
+  const relObj = RELIGIONS.find((r) => r.id === (opts.religionId || org.religionId));
   const capProv = controlled.find((p) => p.id === opts.capitalProvinceId) || controlled[0];
 
   orgC.isStatelessOrg = false;
@@ -1121,4 +3144,730 @@ export function foundNationFromOrg(
     msgTR: `${cleanName} resmen kuruldu! Artık tam yetkili bir devlet liderisin.`,
     msgEN: `${cleanName} has been officially founded! You are now a sovereign head of state.`,
   };
+}
+
+export function orgUpdateProfile(
+  state: GameState,
+  patch: {
+    name?: string;
+    bio?: string;
+    doctrine?: OrgDoctrineId;
+    religionId?: string;
+    color?: string;
+  }
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const orgC = state.countries[org.orgId];
+
+  if (patch.name && patch.name.trim()) {
+    org.name = patch.name.trim().slice(0, 48);
+    if (orgC) {
+      orgC.nameTR = org.name;
+      orgC.nameEN = org.name;
+      orgC.customName = org.name;
+      orgC.partyName = org.name;
+    }
+  }
+  if (typeof patch.bio === 'string') {
+    org.bio = patch.bio.trim().slice(0, 300);
+  }
+  if (patch.doctrine && ORG_DOCTRINES.some((d) => d.id === patch.doctrine)) {
+    org.doctrine = patch.doctrine;
+  }
+  if (patch.religionId && RELIGIONS.some((r) => r.id === patch.religionId)) {
+    org.religionId = patch.religionId;
+    if (orgC) {
+      orgC.religionId = patch.religionId;
+      const leader = state.characters[orgC.leaderId];
+      if (leader) leader.religionId = patch.religionId;
+    }
+  }
+  if (patch.color && /^#[0-9a-fA-F]{6}$/.test(patch.color)) {
+    org.color = patch.color;
+    if (orgC) orgC.color = patch.color;
+  }
+
+  const msgTR = 'Örgüt profili ve ilkeleri güncellendi.';
+  const msgEN = 'Organization profile and doctrine updated.';
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgOpenSmugglingRoute(
+  state: GameState,
+  routeId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const tpl = SMUGGLING_ROUTE_CATALOG.find((r) => r.id === routeId);
+  if (!tpl) return { ok: false, msgTR: 'Hat bulunamadı.', msgEN: 'Route not found.' };
+  if (org.smugglingRoutes!.some((r) => r.id === routeId)) {
+    return { ok: false, msgTR: 'Bu karaborsa hattı zaten açık.', msgEN: 'This black-market route is already active.' };
+  }
+  if (org.funding < tpl.openCost) {
+    return {
+      ok: false,
+      msgTR: `${tpl.nameTR} için $${tpl.openCost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${tpl.openCost.toLocaleString()} required to open ${tpl.nameEN}.`,
+    };
+  }
+  org.funding -= tpl.openCost;
+  org.smugglingRoutes!.push({
+    id: tpl.id,
+    nameTR: tpl.nameTR,
+    nameEN: tpl.nameEN,
+    level: 1,
+    monthlyIncome: tpl.baseIncome,
+    heatPerMonth: tpl.heatPerMonth,
+    partnerGroupId: null,
+  });
+  org.heat = Math.min(100, (org.heat ?? 10) + 4);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  const msgTR = `${tpl.nameTR} açıldı (-$${tpl.openCost.toLocaleString('tr-TR')}, +$${tpl.baseIncome.toLocaleString('tr-TR')}/ay).`;
+  const msgEN = `${tpl.nameEN} opened (-$${tpl.openCost.toLocaleString()}, +$${tpl.baseIncome.toLocaleString()}/mo).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgUpgradeSmugglingRoute(
+  state: GameState,
+  routeId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const tpl = SMUGGLING_ROUTE_CATALOG.find((r) => r.id === routeId);
+  const rt = org.smugglingRoutes!.find((r) => r.id === routeId);
+  if (!tpl || !rt) return { ok: false, msgTR: 'Aktif hat bulunamadı.', msgEN: 'Active route not found.' };
+  if (rt.level >= 5) return { ok: false, msgTR: 'Hat maksimum seviyede (Sv.5).', msgEN: 'Route is already at max level (Lv.5).' };
+  const cost = Math.round(tpl.upgradeBaseCost * rt.level);
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Yükseltme için $${cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required to upgrade.`,
+    };
+  }
+  org.funding -= cost;
+  rt.level += 1;
+  rt.monthlyIncome = Math.round(tpl.baseIncome * (1 + (rt.level - 1) * 0.65));
+  rt.heatPerMonth = Math.round(tpl.heatPerMonth + (rt.level - 1) * 2);
+  org.heat = Math.min(100, (org.heat ?? 10) + 3);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  const msgTR = `${rt.nameTR} Sv.${rt.level} oldu (+$${rt.monthlyIncome.toLocaleString('tr-TR')}/ay, -$${cost.toLocaleString('tr-TR')}).`;
+  const msgEN = `${rt.nameEN} upgraded to Lv.${rt.level} (+$${rt.monthlyIncome.toLocaleString()}/mo, -$${cost.toLocaleString()}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgCloseSmugglingRoute(
+  state: GameState,
+  routeId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const idx = org.smugglingRoutes!.findIndex((r) => r.id === routeId);
+  if (idx < 0) return { ok: false, msgTR: 'Hat bulunamadı.', msgEN: 'Route not found.' };
+  const removed = org.smugglingRoutes!.splice(idx, 1)[0];
+  org.heat = Math.max(0, (org.heat ?? 10) - 5);
+  const msgTR = `${removed.nameTR} kapatıldı (Dikkat -5).`;
+  const msgEN = `${removed.nameEN} shut down (Heat -5).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgAssignRoutePartner(
+  state: GameState,
+  routeId: string,
+  partnerGroupId: string | null
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const rt = org.smugglingRoutes!.find((r) => r.id === routeId);
+  if (!rt) return { ok: false, msgTR: 'Hat bulunamadı.', msgEN: 'Route not found.' };
+  if (partnerGroupId && org.orgRelations?.[partnerGroupId]?.status !== 'ally') {
+    return {
+      ok: false,
+      msgTR: 'Ortaklık için önce ilgili örgütle ittifak kurmalısın!',
+      msgEN: 'Form an alliance with that organization first!',
+    };
+  }
+  rt.partnerGroupId = partnerGroupId || null;
+  const grpName = partnerGroupId ? state.armedGroups?.[partnerGroupId]?.name || partnerGroupId : '';
+  const msgTR = partnerGroupId
+    ? `${rt.nameTR} için ${grpName} ile ortaklık kuruldu (+%25 gelir).`
+    : `${rt.nameTR} ortaklığı sonlandırıldı.`;
+  const msgEN = partnerGroupId
+    ? `Partnered with ${grpName} on ${rt.nameEN} (+25% yield).`
+    : `Ended partner sharing on ${rt.nameEN}.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgMeetGroup(
+  state: GameState,
+  groupId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const grp = state.armedGroups?.[groupId];
+  const rel = org.orgRelations?.[groupId];
+  if (!grp || !rel) return { ok: false, msgTR: 'Örgüt bulunamadı.', msgEN: 'Organization not found.' };
+  const wait = 10 - (state.day - rel.lastMeetDay);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `${grp.name} lideriyle yeniden görüşmek için ${wait} gün beklemelisin.`,
+      msgEN: `Wait ${wait} more day(s) before meeting ${grp.name} again.`,
+    };
+  }
+  rel.lastMeetDay = state.day;
+  const gain = 10 + Math.round(Math.random() * 6);
+  rel.score = Math.min(100, rel.score + gain);
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + 1);
+  const msgTR = `${grp.name} (${grp.leader.name}) ile gizli görüşme yapıldı: İlişki +${gain} (${rel.score}).`;
+  const msgEN = `Met with ${grp.name} (${grp.leader.name}): Relation +${gain} (${rel.score}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgGiftGroup(
+  state: GameState,
+  groupId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const grp = state.armedGroups?.[groupId];
+  const rel = org.orgRelations?.[groupId];
+  if (!grp || !rel) return { ok: false, msgTR: 'Örgüt bulunamadı.', msgEN: 'Organization not found.' };
+  const cost = 600;
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Hediye/destek paketi için $${cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required for gift package.`,
+    };
+  }
+  org.funding -= cost;
+  rel.score = Math.min(100, rel.score + 16);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  const msgTR = `${grp.name} liderliğine $${cost.toLocaleString('tr-TR')} gönderildi (İlişki +16 -> ${rel.score}).`;
+  const msgEN = `Sent $${cost.toLocaleString()} gift to ${grp.name} (Relation +16 -> ${rel.score}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgSetGroupRelation(
+  state: GameState,
+  groupId: string,
+  status: 'neutral' | 'pact' | 'ally' | 'rival'
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const grp = state.armedGroups?.[groupId];
+  const rel = org.orgRelations?.[groupId];
+  if (!grp || !rel) return { ok: false, msgTR: 'Örgüt bulunamadı.', msgEN: 'Organization not found.' };
+
+  if (status === 'pact' && rel.score < 20) {
+    return {
+      ok: false,
+      msgTR: `Pakt için en az +20 ilişki gerekli (Mevcut: ${rel.score}).`,
+      msgEN: `Relation +20 required for a pact (Current: ${rel.score}).`,
+    };
+  }
+  if (status === 'ally' && rel.score < 45) {
+    return {
+      ok: false,
+      msgTR: `İttifak için en az +45 ilişki gerekli (Mevcut: ${rel.score}).`,
+      msgEN: `Relation +45 required for an alliance (Current: ${rel.score}).`,
+    };
+  }
+  rel.status = status;
+  if (status === 'rival') {
+    rel.score = Math.min(rel.score, -45);
+    // Clear any smuggling partnership with new rival
+    for (const rt of org.smugglingRoutes || []) {
+      if (rt.partnerGroupId === groupId) rt.partnerGroupId = null;
+    }
+    const msgTR = `${grp.name} düşman / rakip ilan edildi!`;
+    const msgEN = `Declared rivalry/hostility against ${grp.name}!`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (status === 'ally') {
+    org.orgPower = Math.min(100, (org.orgPower ?? 15) + 4);
+    const msgTR = `${grp.name} ile gizli ittifak kuruldu! (Örgüt Gücü +4)`;
+    const msgEN = `Formed covert alliance with ${grp.name}! (Org Power +4)`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (status === 'pact') {
+    const msgTR = `${grp.name} ile saldırmazlık ve bilgi paktı imzalandı.`;
+    const msgEN = `Signed non-aggression & intel pact with ${grp.name}.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  const msgTR = `${grp.name} ile ilişkiler tarafsız seviyeye çekildi.`;
+  const msgEN = `Relations with ${grp.name} reset to neutral.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgRequestGroupSupport(
+  state: GameState,
+  groupId: string,
+  kind: 'cash' | 'gear'
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const grp = state.armedGroups?.[groupId];
+  const rel = org.orgRelations?.[groupId];
+  if (!grp || !rel) return { ok: false, msgTR: 'Örgüt bulunamadı.', msgEN: 'Organization not found.' };
+  if (rel.status === 'rival') {
+    return { ok: false, msgTR: 'Rakip örgütten destek istenemez.', msgEN: 'Cannot request aid from a rival.' };
+  }
+  const needScore = rel.status === 'ally' ? 25 : 35;
+  if (rel.score < needScore) {
+    return {
+      ok: false,
+      msgTR: `Destek için en az +${needScore} ilişki şart (Mevcut: ${rel.score}).`,
+      msgEN: `Relation +${needScore} required to request support (Current: ${rel.score}).`,
+    };
+  }
+  if (state.day - rel.lastMeetDay < 0) rel.lastMeetDay = -999;
+  const cdKey = `sup_${groupId}`;
+  const lastSup = org.lastCovertDay?.[cdKey] ?? -999;
+  const wait = 30 - (state.day - lastSup);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `${grp.name} yeni destek için ${wait} gün bekletiyor.`,
+      msgEN: `${grp.name} requires ${wait} more day(s) before another aid shipment.`,
+    };
+  }
+  org.lastCovertDay![cdKey] = state.day;
+  rel.supportReceived += 1;
+  rel.score = Math.max(-100, rel.score - 8);
+  org.heat = Math.min(100, (org.heat ?? 10) + 5);
+
+  if (kind === 'cash') {
+    const amount = rel.status === 'ally' ? 3200 : 1850;
+    org.funding += amount;
+    const orgC = state.countries[org.orgId];
+    if (orgC) orgC.economy.treasury = org.funding;
+    const msgTR = `${grp.name} maddi destek yolladı: +$${amount.toLocaleString('tr-TR')} (İlişki -8, Dikkat +5).`;
+    const msgEN = `${grp.name} wired financial aid: +$${amount.toLocaleString()} (Relation -8, Heat +5).`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  const rifles = rel.status === 'ally' ? 50 : 25;
+  const ammo = rel.status === 'ally' ? 20 : 10;
+  org.equipmentStock!.rifles += rifles;
+  org.equipmentStock!.ammoCrates += ammo;
+  const msgTR = `${grp.name} teçhizat yolladı: +${rifles} Tüfek, +${ammo} Mühimmat (İlişki -8, Dikkat +5).`;
+  const msgEN = `${grp.name} shipped gear: +${rifles} Rifles, +${ammo} Ammo Crates (Relation -8, Heat +5).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgCovertOp(
+  state: GameState,
+  kind: OrgCovertOpKind,
+  targetGroupId?: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const def = ORG_COVERT_OPS_CATALOG.find((o) => o.kind === kind);
+  if (!def) return { ok: false, msgTR: 'Geçersiz operasyon.', msgEN: 'Invalid operation.' };
+
+  const last = org.lastCovertDay?.[kind] ?? -999;
+  const wait = def.cooldownDays - (state.day - last);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `"${def.nameTR}" için ${wait} gün beklemelisin.`,
+      msgEN: `Wait ${wait} more day(s) before repeating "${def.nameEN}".`,
+    };
+  }
+  if (org.funding < def.cost) {
+    return {
+      ok: false,
+      msgTR: `${def.nameTR} için $${def.cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${def.cost.toLocaleString()} required for ${def.nameEN}.`,
+    };
+  }
+  if (def.needsTargetGroup && (!targetGroupId || !state.armedGroups?.[targetGroupId])) {
+    return {
+      ok: false,
+      msgTR: 'Önce hedef alınacak bir örgüt seç!',
+      msgEN: 'Select a target organization first!',
+    };
+  }
+
+  org.funding -= def.cost;
+  org.lastCovertDay![kind] = state.day;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  const chance = Math.min(96, Math.max(20, def.baseSuccess + Math.round((org.covertPower - 50) * 0.45)));
+  const roll = Math.random() * 100;
+  const success = roll <= chance;
+
+  org.heat = Math.max(0, Math.min(100, (org.heat ?? 10) + def.heatDelta));
+
+  if (kind === 'bribe_clear_heat') {
+    org.covertPower = Math.min(100, org.covertPower + 6);
+    const msgTR = `Rüşvet ağı çalıştı (-$${def.cost.toLocaleString('tr-TR')}): Dikkat -24, Gizlilik +6.`;
+    const msgEN = `Bribe network succeeded (-$${def.cost.toLocaleString()}): Heat -24, Secrecy +6.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  if (kind === 'extortion') {
+    if (success) {
+      const gain = Math.round(3200 + (org.orgPower ?? 15) * 35 + Math.random() * 1200);
+      org.funding += gain;
+      if (orgC) orgC.economy.treasury = org.funding;
+      org.orgPower = Math.min(100, (org.orgPower ?? 15) + 3);
+      org.recognition = Math.max(0, (org.recognition ?? 12) - 4);
+      org.morale = Math.max(15, org.morale - 2);
+      const net = gain - def.cost;
+      const msgTR = `Haraç ağı tamamlandı: Brüt +$${gain.toLocaleString('tr-TR')} (Net ${net >= 0 ? '+' : ''}$${net.toLocaleString('tr-TR')}), Dikkat +12, Tanınırlık -4.`;
+      const msgEN = `Extortion sweep succeeded: Gross +$${gain.toLocaleString()} (Net ${net >= 0 ? '+' : ''}$${net.toLocaleString()}), Heat +12, Recognition -4.`;
+      logOrg(org, state.day, msgTR, msgEN);
+      return { ok: true, msgTR, msgEN };
+    }
+    org.covertPower = Math.max(10, org.covertPower - 5);
+    const msgTR = `Haraç operasyonu bozuldu (-$${def.cost.toLocaleString('tr-TR')}), Gizlilik -5, Dikkat +12.`;
+    const msgEN = `Extortion sweep failed (-$${def.cost.toLocaleString()}), Secrecy -5, Heat +12.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  if (kind === 'sabotage') {
+    const hostC = state.countries[org.hostCountryId];
+    if (success) {
+      if (hostC) hostC.stability = Math.max(10, hostC.stability - 4);
+      org.orgPower = Math.min(100, (org.orgPower ?? 15) + 5);
+      org.recognition = Math.max(0, (org.recognition ?? 12) - 3);
+      const msgTR = `Sabotaj başarılı (-$${def.cost.toLocaleString('tr-TR')}): ${hostC?.nameTR || ''} istikrarı -4, Güç +5, Dikkat +16.`;
+      const msgEN = `Sabotage succeeded (-$${def.cost.toLocaleString()}): Host stability -4, Power +5, Heat +16.`;
+      logOrg(org, state.day, msgTR, msgEN);
+      return { ok: true, msgTR, msgEN };
+    }
+    org.covertPower = Math.max(10, org.covertPower - 7);
+    const msgTR = `Sabotaj ekibi yakalandı (-$${def.cost.toLocaleString('tr-TR')}): Gizlilik -7, Dikkat +16.`;
+    const msgEN = `Sabotage team intercepted (-$${def.cost.toLocaleString()}): Secrecy -7, Heat +16.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  if (kind === 'assassinate_official') {
+    if (success) {
+      org.covertPower = Math.min(100, org.covertPower + 8);
+      org.orgPower = Math.min(100, (org.orgPower ?? 15) + 5);
+      org.recognition = Math.max(0, (org.recognition ?? 12) - 5);
+      const msgTR = `Yetkili tasfiyesi başarılı (-$${def.cost.toLocaleString('tr-TR')}): Gizlilik +8, Güç +5, Dikkat +24.`;
+      const msgEN = `Official strike succeeded (-$${def.cost.toLocaleString()}): Secrecy +8, Power +5, Heat +24.`;
+      logOrg(org, state.day, msgTR, msgEN);
+      return { ok: true, msgTR, msgEN };
+    }
+    org.covertPower = Math.max(10, org.covertPower - 10);
+    org.morale = Math.max(15, org.morale - 4);
+    const msgTR = `Suikast girişimi başarısız (-$${def.cost.toLocaleString('tr-TR')}): Gizlilik -10, Moral -4, Dikkat +24!`;
+    const msgEN = `Operation failed (-$${def.cost.toLocaleString()}): Secrecy -10, Morale -4, Heat +24!`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  if (kind === 'assassinate_broker') {
+    if (success) {
+      org.heat = Math.max(0, (org.heat ?? 10) - 4); // extra cooling beyond def.heatDelta (-8) -> total -12
+      org.covertPower = Math.min(100, org.covertPower + 6);
+      const msgTR = `Muhbir/düşman aracı tasfiyesi başarılı (-$${def.cost.toLocaleString('tr-TR')}): Dikkat -12, Gizlilik +6.`;
+      const msgEN = `Hostile broker eliminated (-$${def.cost.toLocaleString()}): Heat -12, Secrecy +6.`;
+      logOrg(org, state.day, msgTR, msgEN);
+      return { ok: true, msgTR, msgEN };
+    }
+    org.heat = Math.min(100, (org.heat ?? 10) + 18); // net +10 over -8
+    org.covertPower = Math.max(10, org.covertPower - 6);
+    const msgTR = `Muhbir operasyonu açığa çıktı (-$${def.cost.toLocaleString('tr-TR')}): Gizlilik -6, Dikkat +10.`;
+    const msgEN = `Broker strike compromised (-$${def.cost.toLocaleString()}): Secrecy -6, Heat +10.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+
+  // assassinate_rival
+  const grp = state.armedGroups![targetGroupId!];
+  const rel = org.orgRelations![targetGroupId!];
+  rel.status = 'rival';
+  rel.score = -85;
+  if (success) {
+    grp.fighters = Math.max(500, Math.round(grp.fighters * 0.8));
+    org.orgPower = Math.min(100, (org.orgPower ?? 15) + 6);
+    org.morale = Math.min(100, org.morale + 4);
+    const msgTR = `${grp.name} lider kadrosu hedef alındı (-$${def.cost.toLocaleString('tr-TR')}): Rakip gücü -%20, Güç +6, Dikkat +18.`;
+    const msgEN = `${grp.name} leadership struck (-$${def.cost.toLocaleString()}): Rival strength -20%, Power +6, Heat +18.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  org.covertPower = Math.max(10, org.covertPower - 8);
+  const msgTR = `${grp.name} suikastı başarısız oldu (-$${def.cost.toLocaleString('tr-TR')}): Gizlilik -8, düşmanlık başladı, Dikkat +18!`;
+  const msgEN = `Strike on ${grp.name} failed (-$${def.cost.toLocaleString()}): Secrecy -8, open rivalry declared, Heat +18!`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgOpenSupplySite(
+  state: GameState,
+  provinceId: number,
+  kind: SupplySiteKind,
+  partnerGroupId?: string | null
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const prov = state.provinces[provinceId];
+  if (!prov) return { ok: false, msgTR: 'Vilayet bulunamadı.', msgEN: 'Province not found.' };
+  const tpl = SUPPLY_SITE_CATALOG.find((s) => s.kind === kind);
+  if (!tpl) return { ok: false, msgTR: 'Geçersiz tesis türü.', msgEN: 'Invalid site kind.' };
+  if (org.supplySites!.some((s) => s.provinceId === provinceId && s.kind === kind)) {
+    return {
+      ok: false,
+      msgTR: `${prov.name} ilinde bu türden bir tesis zaten mevcut.`,
+      msgEN: `A ${tpl.nameEN} already exists in ${prov.name}.`,
+    };
+  }
+  if (org.funding < tpl.openCost) {
+    return {
+      ok: false,
+      msgTR: `${tpl.nameTR} için $${tpl.openCost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${tpl.openCost.toLocaleString()} required to open ${tpl.nameEN}.`,
+    };
+  }
+  org.funding -= tpl.openCost;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  org.supplySites!.push({
+    id: `SITE_${provinceId}_${kind}_${state.day}`,
+    provinceId,
+    kind,
+    level: 1,
+    monthlyIncome: tpl.baseIncome,
+    heatPerMonth: tpl.heatPerMonth,
+    partnerGroupId: partnerGroupId || null,
+  });
+  const msgTR = `${prov.name} ilinde ${tpl.nameTR} kuruldu (-$${tpl.openCost.toLocaleString('tr-TR')}).`;
+  const msgEN = `Opened ${tpl.nameEN} in ${prov.name} (-$${tpl.openCost.toLocaleString()}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgUpgradeSupplySite(
+  state: GameState,
+  siteId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const site = org.supplySites!.find((s) => s.id === siteId);
+  if (!site) return { ok: false, msgTR: 'Tesis bulunamadı.', msgEN: 'Site not found.' };
+  if (site.level >= 5) return { ok: false, msgTR: 'Maksimum seviye (5).', msgEN: 'Max level (5) reached.' };
+  const tpl = SUPPLY_SITE_CATALOG.find((s) => s.kind === site.kind);
+  const cost = Math.round((tpl?.upgradeBaseCost || 3000) * site.level);
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Geliştirme için $${cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required to upgrade.`,
+    };
+  }
+  org.funding -= cost;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  site.level += 1;
+  site.monthlyIncome = Math.round(site.monthlyIncome * 1.4);
+  site.heatPerMonth += 2;
+  const provName = state.provinces[site.provinceId]?.name || `#${site.provinceId}`;
+  const msgTR = `${provName} (${tpl?.nameTR || site.kind}) Sv.${site.level} seviyesine yükseltildi (-$${cost.toLocaleString('tr-TR')}).`;
+  const msgEN = `${provName} (${tpl?.nameEN || site.kind}) upgraded to Lv.${site.level} (-$${cost.toLocaleString()}).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgCloseSupplySite(
+  state: GameState,
+  siteId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const idx = org.supplySites!.findIndex((s) => s.id === siteId);
+  if (idx < 0) return { ok: false, msgTR: 'Tesis bulunamadı.', msgEN: 'Site not found.' };
+  const removed = org.supplySites![idx];
+  org.supplySites!.splice(idx, 1);
+  const provName = state.provinces[removed.provinceId]?.name || `#${removed.provinceId}`;
+  org.heat = Math.max(0, (org.heat ?? 10) - 5);
+  const msgTR = `${provName} tedarik noktası kapatıldı (Dikkat -5).`;
+  const msgEN = `Closed supply site in ${provName} (Heat -5).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgAssignSupplyPartner(
+  state: GameState,
+  siteId: string,
+  groupId: string | null
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgDiplomacyInitialized(state);
+  const site = org.supplySites!.find((s) => s.id === siteId);
+  if (!site) return { ok: false, msgTR: 'Tesis bulunamadı.', msgEN: 'Site not found.' };
+  site.partnerGroupId = groupId || null;
+  const provName = state.provinces[site.provinceId]?.name || `#${site.provinceId}`;
+  if (!groupId) {
+    const msgTR = `${provName} tesisi artık bağımsız çalışıyor.`;
+    const msgEN = `${provName} site now operates independently.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  const grpName = state.armedGroups?.[groupId]?.name || groupId;
+  const status = org.orgRelations?.[groupId]?.status;
+  const noteTR =
+    status === 'ally'
+      ? 'Müttefik avantajı: +%25 gelir.'
+      : status === 'rival'
+      ? 'Uyarı: Rakip ortak gelir kaybına (-%40) yol açar.'
+      : 'İttifak kurulursa +%25 verim sağlar.';
+  const noteEN =
+    status === 'ally'
+      ? 'Allied bonus: +25% yield.'
+      : status === 'rival'
+      ? 'Warning: Rival partner causes -40% yield loss.'
+      : 'Allying boosts yield by +25%.';
+  const msgTR = `${provName} tesisi ${grpName} ile eşleştirildi. ${noteTR}`;
+  const msgEN = `${provName} site paired with ${grpName}. ${noteEN}`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgToggleBroker(
+  state: GameState,
+  brokerId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const br = org.brokers!.find((b) => b.id === brokerId);
+  if (!br) return { ok: false, msgTR: 'Aracı bulunamadı.', msgEN: 'Broker not found.' };
+  if (!br.hired) {
+    if (org.funding < br.feeMonthly) {
+      return {
+        ok: false,
+        msgTR: `${br.nameTR} ile anlaşmak için ilk ay ücreti $${br.feeMonthly.toLocaleString('tr-TR')} gerekli.`,
+        msgEN: `$${br.feeMonthly.toLocaleString()} required for first month with ${br.nameEN}.`,
+      };
+    }
+    org.funding -= br.feeMonthly;
+    const orgC = state.countries[org.orgId];
+    if (orgC) orgC.economy.treasury = org.funding;
+    br.hired = true;
+    const msgTR = `${br.nameTR} (${br.roleTR}) anlaşmaya bağlandı (-$${br.feeMonthly.toLocaleString('tr-TR')} ilk ay).`;
+    const msgEN = `Hired ${br.nameEN} (${br.roleEN}) (-$${br.feeMonthly.toLocaleString()} upfront).`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  br.hired = false;
+  const msgTR = `${br.nameTR} ile bağlantı sonlandırıldı.`;
+  const msgEN = `Dismissed broker ${br.nameEN}.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgBackchannelContact(
+  state: GameState,
+  targetCountryId: string,
+  action: 'intel_feel' | 'secret_funding' | 'truce_whisper'
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const targetC = state.countries[targetCountryId];
+  if (!targetC || targetC.id === org.orgId) {
+    return { ok: false, msgTR: 'Geçerli bir devlet seç.', msgEN: 'Select a valid state.' };
+  }
+  const cdKey = `${targetCountryId}_${action}`;
+  const lastDay = org.backchannelCooldownDay![cdKey] ?? -999;
+  const wait = 20 - (state.day - lastDay);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `Bu gizli kanal için ${wait} gün beklemelisin.`,
+      msgEN: `Wait ${wait} more day(s) for this backchannel.`,
+    };
+  }
+  const cost = action === 'intel_feel' ? 500 : action === 'truce_whisper' ? 1200 : 800;
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Aracı masrafı için $${cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required for intermediary costs.`,
+    };
+  }
+  org.funding -= cost;
+  org.backchannelCooldownDay![cdKey] = state.day;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  if (action === 'intel_feel') {
+    org.covertPower = Math.min(100, org.covertPower + 4);
+    const msgTR = `${targetC.nameTR} diplomatik çevresiyle gizli nabız yoklaması yapıldı (-$${cost.toLocaleString('tr-TR')}): Gizlilik +4.`;
+    const msgEN = `Secret probe with ${targetC.nameEN} intermediaries (-$${cost.toLocaleString()}): Secrecy +4.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (action === 'truce_whisper') {
+    org.heat = Math.max(0, (org.heat ?? 10) - 10);
+    if (targetC.relations?.[org.orgId]) {
+      targetC.relations[org.orgId].score = Math.min(100, targetC.relations[org.orgId].score + 8);
+    }
+    const msgTR = `${targetC.nameTR} ile dolaylı yumuşama teması (-$${cost.toLocaleString('tr-TR')}): Dikkat -10.`;
+    const msgEN = `Indirect de-escalation signal sent to ${targetC.nameEN} (-$${cost.toLocaleString()}): Heat -10.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  // secret_funding (cannot ask host country easily)
+  const isHost = targetCountryId === org.hostCountryId;
+  const okChance = isHost ? 20 : 62;
+  if (Math.random() * 100 <= okChance) {
+    const grant = Math.round(2800 + Math.random() * 2400);
+    org.funding += grant;
+    if (orgC) orgC.economy.treasury = org.funding;
+    org.heat = Math.min(100, (org.heat ?? 10) + 6);
+    const net = grant - cost;
+    const msgTR = `${targetC.nameTR} gizli fon sağladı: +$${grant.toLocaleString('tr-TR')} (Net +$${net.toLocaleString('tr-TR')}, Dikkat +6).`;
+    const msgEN = `${targetC.nameEN} sent covert backing: +$${grant.toLocaleString()} (Net +$${net.toLocaleString()}, Heat +6).`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  org.heat = Math.min(100, (org.heat ?? 10) + 5);
+  const msgTR = `${targetC.nameTR} gizli destek talebini reddetti (-$${cost.toLocaleString('tr-TR')}, Dikkat +5).`;
+  const msgEN = `${targetC.nameEN} declined covert funding (-$${cost.toLocaleString()}, Heat +5).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
 }

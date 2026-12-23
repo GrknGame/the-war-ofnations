@@ -30,7 +30,8 @@ export function arrangeMarriage(
   state: GameState,
   countryId: string,
   option: 'faction' | 'oligarch' | 'foreign',
-  targetCountryId?: string
+  targetCountryId?: string,
+  targetOrgId?: string
 ): { ok: boolean; msg: string } {
   const country = state.countries[countryId];
   const leader = country ? state.characters[country.leaderId] : null;
@@ -39,16 +40,23 @@ export function arrangeMarriage(
     return { ok: false, msg: 'Lider zaten evli.' };
   }
 
+  const chosenGrp =
+    option === 'faction' && targetOrgId ? state.armedGroups?.[targetOrgId] : undefined;
+
   const spouseGender = leader.dna.gender === 'male' ? 'female' : 'male';
   const sName =
     spouseGender === 'female'
       ? FIRST_NAMES_F[Math.floor(Math.random() * FIRST_NAMES_F.length)]
       : FIRST_NAMES_M[Math.floor(Math.random() * FIRST_NAMES_M.length)];
 
+  const familyLast = chosenGrp
+    ? chosenGrp.leader.name.split(' ').slice(-1)[0] || 'Soyu'
+    : leader.name.split(' ').slice(-1)[0] || 'Han';
+
   const spouseId = `CHAR_SP_${Date.now()}_${Math.floor(Math.random() * 999)}`;
   const spouse: Character = {
     id: spouseId,
-    name: `${sName} ${leader.name.split(' ').slice(-1)[0] || 'Han'}`,
+    name: `${sName} ${familyLast}`,
     age: Math.max(20, leader.age - 4),
     isAlive: true,
     role: 'spouse',
@@ -61,10 +69,10 @@ export function arrangeMarriage(
     stats: {
       management: 26,
       admin: 25,
-      military: 18,
+      military: chosenGrp ? 28 : 18,
       finance: option === 'oligarch' ? 38 : 26,
       diplomacy: option === 'foreign' ? 40 : 28,
-      intrigue: 29,
+      intrigue: chosenGrp ? 38 : 29,
     },
     ambition: 45,
     opinionOfLeader: 75,
@@ -75,10 +83,36 @@ export function arrangeMarriage(
   state.characters[spouseId] = spouse;
   leader.spouseId = spouseId;
 
-  if (option === 'faction' && country.factions.length > 0) {
-    const topFaction = [...country.factions].sort((a, b) => b.power - a.power)[0];
-    topFaction.loyalty = Math.min(100, topFaction.loyalty + 35);
-    country.stability = Math.min(100, country.stability + 4);
+  if (option === 'faction') {
+    if (chosenGrp && state.statelessOrg?.active) {
+      state.statelessOrg.orgRelations = state.statelessOrg.orgRelations || {};
+      const prev = state.statelessOrg.orgRelations[chosenGrp.id] || {
+        score: 0,
+        status: 'neutral' as const,
+        lastMeetDay: -999,
+        supportReceived: 0,
+      };
+      const nextScore = Math.min(100, prev.score + 35);
+      const nextStatus = nextScore >= 45 ? 'ally' : nextScore >= 20 && prev.status === 'neutral' ? 'pact' : prev.status === 'rival' && nextScore >= 0 ? 'neutral' : prev.status;
+      state.statelessOrg.orgRelations[chosenGrp.id] = {
+        ...prev,
+        score: nextScore,
+        status: nextStatus,
+        lastMeetDay: state.day,
+      };
+      state.statelessOrg.morale = Math.min(100, state.statelessOrg.morale + 5);
+      state.statelessOrg.orgPower = Math.min(100, (state.statelessOrg.orgPower ?? 15) + 4);
+      state.statelessOrg.actionLog.unshift({
+        day: state.day,
+        textTR: `Hanedan evliliği: ${chosenGrp.name} ailesiyle bağ kuruldu (+35 ilişki, Güç +4).`,
+        textEN: `Dynastic marriage: linked with ${chosenGrp.name} (+35 relation, Power +4).`,
+      });
+      return { ok: true, msg: `${leader.name}, ${chosenGrp.name} ailesinden ${spouse.name} ile evlendi (+35 İlişki).` };
+    } else if (country.factions.length > 0) {
+      const topFaction = [...country.factions].sort((a, b) => b.power - a.power)[0];
+      topFaction.loyalty = Math.min(100, topFaction.loyalty + 35);
+      country.stability = Math.min(100, country.stability + 4);
+    }
   } else if (option === 'oligarch') {
     country.economy.secretTreasury += 25000;
     country.mediaControl = Math.min(100, country.mediaControl + 15);

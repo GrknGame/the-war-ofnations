@@ -10,6 +10,14 @@ import { BuildingType, ConstructionProject, GameState, NewsItem, Province } from
 import { spendMoney, addMoney, formatCurrencyAmount } from './currency';
 import { formatGameDate } from './dynasty';
 
+const MUNICIPAL_ONLY_CATEGORIES = new Set<string>([
+  'social',
+  'food',
+  'mining_energy',
+  'infrastructure',
+  'science',
+]);
+
 export function getScenarioYearFromState(state: GameState): number {
   const baseYear =
     state.scenarioId === '1914'
@@ -86,6 +94,12 @@ export function startConstruction(
   }
   if (p.occupiedBy) {
     return { ok: false, msg: 'İşgal altındaki şehirde inşaat başlatılamaz.' };
+  }
+  if (MUNICIPAL_ONLY_CATEGORIES.has(bDef.category)) {
+    return {
+      ok: false,
+      msg: `${bDef.nameTR} artık doğrudan belediye yetkisindedir. Belediyeler sekmesinden bütçe ayırarak otomatik inşaatı hızlandırabilirsiniz.`,
+    };
   }
 
   const scenarioYear = getScenarioYearFromState(state);

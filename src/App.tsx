@@ -640,7 +640,7 @@ export default function App() {
           />
         </div>
         <div className="font-display text-xl tracking-widest">THE WAR OF NATIONS</div>
-        <div className="text-xs text-slate-400">195 Ülke & 3.556 Eyalet harita verisi hazırlanıyor...</div>
+        <div className="text-xs text-slate-400">216 Ülke & 3.577 Eyalet harita verisi hazırlanıyor...</div>
       </div>
     );
   }

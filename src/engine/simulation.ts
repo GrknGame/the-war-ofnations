@@ -65,7 +65,8 @@ import {
   processWorldCouncilMonthly,
 } from './worldSystems';
 import { processLeaderLifeMonthly } from './modernLeaderLife';
-import { runOrgTick } from './armedGroups';
+import { processArmedGroupsMonthly, runOrgTick } from './armedGroups';
+import { generateRandomDNA } from '../visuals/portrait';
 import {
   processCorruptionMonthly,
   processIntelAutoBudgetMonthly,
@@ -192,6 +193,39 @@ export function advanceGameDay(
       ? {
           ...prevState.statelessOrg,
           baseProvinceIds: [...(prevState.statelessOrg.baseProvinceIds || [])],
+          baseDetails: prevState.statelessOrg.baseDetails
+            ? Object.fromEntries(
+                Object.entries(prevState.statelessOrg.baseDetails).map(([k, v]) => [k, { ...v }])
+              )
+            : undefined,
+          equipmentStock: prevState.statelessOrg.equipmentStock
+            ? { ...prevState.statelessOrg.equipmentStock }
+            : undefined,
+          edicts: prevState.statelessOrg.edicts ? { ...prevState.statelessOrg.edicts } : undefined,
+          lastOutreachDay: prevState.statelessOrg.lastOutreachDay
+            ? { ...prevState.statelessOrg.lastOutreachDay }
+            : undefined,
+          orgRelations: prevState.statelessOrg.orgRelations
+            ? Object.fromEntries(
+                Object.entries(prevState.statelessOrg.orgRelations).map(([k, v]) => [k, { ...v }])
+              )
+            : undefined,
+          smugglingRoutes: prevState.statelessOrg.smugglingRoutes
+            ? prevState.statelessOrg.smugglingRoutes.map((r) => ({ ...r }))
+            : undefined,
+          lastCovertDay: prevState.statelessOrg.lastCovertDay
+            ? { ...prevState.statelessOrg.lastCovertDay }
+            : undefined,
+          ledgerHistory: prevState.statelessOrg.ledgerHistory
+            ? prevState.statelessOrg.ledgerHistory.map((h) => ({ ...h }))
+            : undefined,
+          lastLedger: prevState.statelessOrg.lastLedger
+            ? {
+                ...prevState.statelessOrg.lastLedger,
+                income: { ...prevState.statelessOrg.lastLedger.income },
+                expense: { ...prevState.statelessOrg.lastLedger.expense },
+              }
+            : undefined,
           actionLog: [...prevState.statelessOrg.actionLog],
         }
       : undefined,
@@ -349,9 +383,6 @@ export function advanceGameDay(
     measureSync('tick', 'runAiWartimeTactics', () => runAiWartimeTactics(state));
   }
   dailyNews.push(...processLeaderMeetingsDaily(state));
-  if (state.statelessOrg?.active) {
-    processStatelessOrgDaily(state);
-  }
 
   // 7. Monthly Tick (every 30 days)
   if (state.day % 30 === 0) {
@@ -402,7 +433,7 @@ export function advanceGameDay(
         for (const id of w.defenders) mWarringIds.add(id);
       }
       for (const country of Object.values(state.countries)) {
-        if (country.isExileMode) continue;
+        if (country.isExileMode || country.isStatelessOrg) continue;
         const cProvs = mProvsByOwner.get(country.id) || [];
         const cArmies = mArmiesByOwner.get(country.id) || [];
         updateSocialClassesMonthly(state, country, cProvs, anyUpstreamDamCutoff);
@@ -418,6 +449,8 @@ export function advanceGameDay(
       }
     });
     dailyNews.push(...measureSync('tick', 'processWeakStateOrgAidRequestsMonthly', () => processWeakStateOrgAidRequestsMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processArmedGroupsMonthly', () => processArmedGroupsMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processAiCoupsAndCivilWarsMonthly', () => processAiCoupsAndCivilWarsMonthly(state)));
     measureSync('tick', 'processProvinceDemographicsMonthly', () => processProvinceDemographicsMonthly(state));
     measureSync('tick', 'runAiMonthlyDecisions', () => runAiMonthlyDecisions(state));
     measureSync('tick', 'recomputeGlobalRanks', () => recomputeGlobalRanks(state));
@@ -468,6 +501,11 @@ export function advanceGameDay(
         if (state.historyLog.length > 120) state.historyLog = state.historyLog.slice(-120);
       }
     }
+  }
+
+  // Keep stateless org ledger authoritative after all monthly country ticks
+  if (state.statelessOrg?.active) {
+    processStatelessOrgDaily(state);
   }
 
   // 8. Yearly Tick (every 365 days) -> Dynasty aging, graduation, succession!
@@ -917,4 +955,212 @@ function runAiMonthlyDecisions(state: GameState) {
     }
   }
 }
+
+/**
+ * Global monthly check across ALL AI countries (not just player):
+ * Very poorly governed countries (low stability, high unrest, or extreme war exhaustion + corruption)
+ * can suffer military coups or civil wars.
+ */
+function processAiCoupsAndCivilWarsMonthly(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  const provsByOwner = new Map<string, (typeof state.provinces)[number][]>();
+  for (const p of Object.values(state.provinces)) {
+    let arr = provsByOwner.get(p.owner);
+    if (!arr) {
+      arr = [];
+      provsByOwner.set(p.owner, arr);
+    }
+    arr.push(p);
+  }
+  const activeCivilWarTargets = new Set<string>();
+  for (const w of Object.values(state.wars || {})) {
+    if (w.isCivilWar && w.targetCountryId) activeCivilWarTargets.add(w.targetCountryId);
+  }
+
+  const dateStr = formatGameDate(state);
+  const coupFirstNames = ['Ali', 'Mehmet', 'Viktor', 'Carlos', 'Jean', 'Omar', 'Rafael', 'Kamil', 'David', 'Tomas'];
+  const coupLastNames = ['Demir', 'Korsakov', 'Mendoza', 'Laurent', 'Haddad', 'Silva', 'Nowak', 'Kaya', 'Vargas', 'Volkov'];
+
+  for (const country of Object.values(state.countries)) {
+    if (
+      country.isPlayer ||
+      country.id === state.playerCountryId ||
+      country.isExileMode ||
+      country.isStatelessOrg ||
+      country.id.startsWith('REB_')
+    ) {
+      continue;
+    }
+    if (activeCivilWarTargets.has(country.id)) continue;
+    const cProvs = provsByOwner.get(country.id) || [];
+    if (cProvs.length === 0) continue;
+
+    const stab = country.stability ?? 50;
+    const unrest = country.unrest ?? 20;
+    const warExh = country.warExhaustion ?? 0;
+    const corr = country.economy?.corruptionIndex ?? 25;
+
+    const severeMisrule =
+      stab <= 28 ||
+      (unrest >= 62 && stab <= 42) ||
+      (warExh >= 65 && corr >= 50);
+    if (!severeMisrule) continue;
+
+    // Rare chance (~2% to ~6% monthly) scaled by severity
+    const severity = Math.max(0, (35 - stab) / 35) + Math.max(0, (unrest - 55) / 80);
+    const chance = Math.min(0.06, 0.018 + severity * 0.025);
+    if (Math.random() > chance) continue;
+
+    const canCivilWar = cProvs.length >= 2 && (unrest >= 55 || stab <= 24);
+    const doCivilWar = canCivilWar && Math.random() < 0.45;
+
+    if (doCivilWar) {
+      const rebelProvs = cProvs
+        .filter((p) => !p.isCapital)
+        .sort((a, b) => (b.unrest || 0) - (a.unrest || 0))
+        .slice(0, Math.min(2, cProvs.length - 1));
+      if (rebelProvs.length === 0) continue;
+
+      const rebId = `REB_CW_${country.id}_${state.day}`;
+      const mainProv = rebelProvs[0];
+      const cloned: typeof country = JSON.parse(JSON.stringify(country));
+      state.countries[rebId] = {
+        ...cloned,
+        id: rebId,
+        iso2: 'RB',
+        iso3: rebId,
+        nameTR: `${country.nameTR} Muhalifleri`,
+        nameEN: `${country.nameEN} Rebels`,
+        customName: `${country.nameTR} Muhalifleri`,
+        color: '#e11d48',
+        isPlayer: false,
+        isStatelessOrg: false,
+        isOppositionMode: false,
+        isExileMode: false,
+        capital: mainProv.name,
+        population: Math.max(30000, rebelProvs.reduce((s, p) => s + (p.population || 0), 0)),
+        stability: 48,
+        legitimacy: 42,
+        relations: {
+          [country.id]: {
+            score: -100,
+            atWar: true,
+            embargo: false,
+            truceUntilDay: 0,
+            allianceUntilDay: 0,
+            nonAggressionUntilDay: 0,
+            militaryAccess: false,
+            casusBelliUntilDay: 0,
+            lastEnvoyDay: -999,
+          },
+        },
+        economy: {
+          ...cloned.economy,
+          treasury: Math.max(6000, Math.round((country.economy?.treasury || 10000) * 0.25)),
+          debt: 0,
+        },
+      };
+      country.relations[rebId] = {
+        score: -100,
+        atWar: true,
+        embargo: false,
+        truceUntilDay: 0,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        casusBelliUntilDay: 0,
+        lastEnvoyDay: -999,
+      };
+      for (const rp of rebelProvs) {
+        rp.owner = rebId;
+        rp.occupiedBy = null;
+        rp.unrest = Math.min(100, (rp.unrest || 40) + 25);
+        const uId = `ARMY_CW_${state.day}_${rp.id}`;
+        state.armies[uId] = {
+          id: uId,
+          name: `${rp.name} İsyan Tugayı`,
+          ownerId: rebId,
+          provinceId: rp.id,
+          targetProvinceId: null,
+          moveProgress: 0,
+          stance: 'defend',
+          unitType: 'infantry',
+          manpower: 6500,
+          morale: 76,
+          supply: 100,
+          experience: 24,
+          generalId: null,
+          isRebelMilitia: true,
+        };
+      }
+      const warId = `WAR_CW_${state.day}_${country.id}`;
+      state.wars[warId] = {
+        id: warId,
+        name: `${country.nameTR} İç Savaşı`,
+        attackers: [rebId],
+        defenders: [country.id],
+        warScore: 5,
+        startDay: state.day,
+        attackerBattlesWon: 0,
+        defenderBattlesWon: 0,
+        isCivilWar: true,
+        targetCountryId: country.id,
+      };
+      country.stability = Math.max(8, stab - 8);
+      activeCivilWarTargets.add(country.id);
+      news.push({
+        id: `n_aicw_${country.id}_${state.day}`,
+        day: state.day,
+        dateStr,
+        category: 'war',
+        isHeadline: true,
+        title: `İÇ SAVAŞ: ${country.nameTR} Krizle Bölündü!`,
+        body: `Kötü yönetim ve yükselen huzursuzluk sonucu ${rebelProvs.map((p) => p.name).join(', ')} bölgeleri merkezi hükümete başkaldırdı.`,
+        countryId: country.id,
+      });
+    } else {
+      // Military / Opposition Coup
+      const newLeaderId = `CHR_COUP_${country.id}_${state.day}`;
+      const fName = coupFirstNames[Math.floor(Math.random() * coupFirstNames.length)];
+      const lName = coupLastNames[Math.floor(Math.random() * coupLastNames.length)];
+      state.characters[newLeaderId] = {
+        id: newLeaderId,
+        name: `Gen. ${fName} ${lName}`,
+        age: 42 + Math.floor(Math.random() * 18),
+        isAlive: true,
+        role: 'leader',
+        countryId: country.id,
+        fatherId: null,
+        motherId: null,
+        spouseId: null,
+        childrenIds: [],
+        traits: ['ambitious'],
+        stats: { management: 10, admin: 9, military: 13, finance: 8, diplomacy: 8, intrigue: 12 },
+        ambition: 82,
+        opinionOfLeader: 100,
+        memories: {},
+        dna: generateRandomDNA('male', 'military'),
+      };
+      const oldLeader = state.characters[country.leaderId];
+      if (oldLeader) oldLeader.role = 'rebel';
+      country.leaderId = newLeaderId;
+      country.government = country.government === 'military_dict' ? 'republic' : 'military_dict';
+      country.stability = Math.min(80, stab + 18);
+      country.unrest = Math.max(5, unrest - 16);
+      country.legitimacy = Math.max(30, Math.min(68, (country.legitimacy || 30) + 12));
+      news.push({
+        id: `n_aicoup_${country.id}_${state.day}`,
+        day: state.day,
+        dateStr,
+        category: 'politics',
+        isHeadline: true,
+        title: `DARBE: ${country.nameTR} Yönetimi Devrildi!`,
+        body: `Derin yönetim krizi sonrası ${fName} ${lName} liderliğindeki kadro iktidara el koydu.`,
+        countryId: country.id,
+      });
+    }
+  }
+  return news;
+}
+
 

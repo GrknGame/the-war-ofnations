@@ -16,16 +16,19 @@ import {
   ArrowRight,
   Globe,
   X,
+  BookOpen,
 } from 'lucide-react';
 import { GameSettings, ScenarioId, UserProfile } from '../types/game';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PortraitAvatar } from './PortraitAvatar';
+import { GameGuideModal } from './GameGuideModal';
 import { generateRandomDNA } from '../visuals/portrait';
 import { SaveSlotMeta, deleteSaveById, listAllSaves } from '../network/saveSystem';
 import { safeApiFetch } from '../network/apiClient';
 import { RoomLobbyState } from '../network/multiplayer';
 import { WorldMapRaw } from '../engine/state';
 import { SCENARIOS } from '../data/factionsAndLore';
+import { getSpecialStatesForScenario } from '../data/specialStatesCatalog';
 import menuBackdrop from '../assets/images/menu_warroom_globe_1797688399169.jpg';
 import appEmblem from '../assets/images/war_of_nations_emblem_1797586333459.jpg';
 
@@ -71,6 +74,7 @@ export const MainMenu: React.FC<Props> = ({
   const isEn = settings.language === 'en';
   const t = TRANSLATIONS[settings.language];
   const [panel, setPanel] = useState<'home' | 'saves' | 'mp' | 'settings'>('home');
+  const [showGuide, setShowGuide] = useState(false);
   const [saves, setSaves] = useState<SaveSlotMeta[]>([]);
   const [joinCode, setJoinCode] = useState('');
   const [mpScenario, setMpScenario] = useState<ScenarioId>('2026');
@@ -104,6 +108,14 @@ export const MainMenu: React.FC<Props> = ({
   };
 
   const mpSaves = saves.filter((s) => s.mode === 'multiplayer');
+  const specialAddedCount = mapData
+    ? getSpecialStatesForScenario('2026').filter(
+        (s) => !mapData.countries.some((c) => c.iso3 === s.iso3)
+      ).length
+    : 21;
+  const totalCountries = (mapData?.countries.length ?? 195) + specialAddedCount;
+  const totalProvinces = (mapData?.provinces.length ?? 3556) + specialAddedCount;
+  const fmtCount = (n: number) => n.toLocaleString(isEn ? 'en-US' : 'tr-TR');
 
   return (
     <div className="min-h-screen w-full bg-[#060b14] text-slate-100 flex flex-col justify-between relative overflow-hidden">
@@ -208,7 +220,9 @@ export const MainMenu: React.FC<Props> = ({
                 <span>{t.newGame}</span>
               </span>
               <span className="flex items-center gap-2 text-xs font-semibold opacity-85 whitespace-nowrap">
-                <span className="tabular-nums">{t.nationsCount}</span>
+                <span className="tabular-nums">
+                  {isEn ? `${fmtCount(totalCountries)} Nations` : `${fmtCount(totalCountries)} Ülke`}
+                </span>
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
               </span>
             </button>
@@ -260,6 +274,15 @@ export const MainMenu: React.FC<Props> = ({
                 <span className="tabular-nums">
                   {t.savedGames} ({saves.length})
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowGuide(true)}
+                className="px-3.5 py-2 rounded-lg bg-slate-950/55 hover:bg-slate-900/80 border border-white/10 hover:border-amber-400/50 text-slate-300 hover:text-white text-xs font-medium flex items-center gap-2 transition whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                <span>{isEn ? 'Guide' : 'Bilgi'}</span>
               </button>
 
               <button
@@ -336,10 +359,10 @@ export const MainMenu: React.FC<Props> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="p-3.5 rounded-xl bg-slate-950/55 border border-white/10">
                   <div className="text-amber-300 font-semibold tabular-nums">
-                    {isEn ? '195 Nations' : '195 Ülke'}
+                    {isEn ? `${fmtCount(totalCountries)} Nations` : `${fmtCount(totalCountries)} Ülke`}
                   </div>
                   <div className="text-slate-400 mt-1 tabular-nums">
-                    {isEn ? '3,556 Provinces' : '3.556 Eyalet'}
+                    {isEn ? `${fmtCount(totalProvinces)} Provinces` : `${fmtCount(totalProvinces)} Eyalet`}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-950/55 border border-white/10">
@@ -1007,6 +1030,9 @@ export const MainMenu: React.FC<Props> = ({
           )}
         </section>
       </main>
+      {showGuide && (
+        <GameGuideModal lang={settings.language} onClose={() => setShowGuide(false)} />
+      )}
     </div>
   );
 };

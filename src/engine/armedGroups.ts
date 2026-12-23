@@ -1127,3 +1127,200 @@ export function triggerDebugOrgAction(
 ): { ok: boolean; msg: string } {
   return orgAction(state, groupId, actionType, targetCountryId);
 }
+
+/**
+ * Monthly evaluation across ALL scenarios:
+ * When an armed group / sect reaches >=90% influence in a host country's province(s)
+ * (or >=90% combined strength proxy), it can spark a rare civil war — especially
+ * in weak/unstable states. Strong stable states remain resilient.
+ */
+export function processArmedGroupsMonthly(state: GameState): NewsItem[] {
+  const news: NewsItem[] = [];
+  if (!state.armedGroups) return news;
+
+  // Build quick lookup of existing civil wars
+  const activeWarKeys = new Set<string>();
+  for (const w of Object.values(state.wars || {})) {
+    for (const id of w.attackers) activeWarKeys.add(id);
+    for (const id of w.defenders) activeWarKeys.add(id);
+  }
+
+  for (const grp of Object.values(state.armedGroups)) {
+    if (!grp || grp.status === 'dissolved') continue;
+
+    // Slight organic growth/decay in weak vs strong host provinces
+    const infEntries = Object.entries(grp.provinceInfluence || {}).filter(([, val]) => val > 0);
+    if (infEntries.length === 0) continue;
+
+    // Group high-influence provinces by owner country
+    const byCountry = new Map<string, Array<{ provId: number; inf: number }>>();
+    for (const [pidStr, rawVal] of infEntries) {
+      const provId = Number(pidStr);
+      const prov = state.provinces[provId];
+      if (!prov) continue;
+      const hostId = prov.owner;
+      const hostC = state.countries[hostId];
+      if (!hostC || hostC.isStatelessOrg || hostC.isExileMode || hostId.startsWith('REB_')) continue;
+      let val = rawVal;
+      if (hostC.stability < 45 || (hostC.unrest ?? 0) > 45) {
+        val = Math.min(100, val + (hostC.stability < 30 ? 2 : 1));
+        grp.provinceInfluence[provId] = val;
+      } else if (hostC.stability > 78 && (hostC.unrest ?? 0) < 20) {
+        val = Math.max(0, val - 1);
+        grp.provinceInfluence[provId] = val;
+      }
+      if (val >= 90) {
+        let arr = byCountry.get(hostId);
+        if (!arr) {
+          arr = [];
+          byCountry.set(hostId, arr);
+        }
+        arr.push({ provId, inf: val });
+      }
+    }
+
+    for (const [hostId, strongProvs] of byCountry.entries()) {
+      const hostC = state.countries[hostId];
+      if (!hostC) continue;
+      const rebId = `REB_ORG_${grp.id}`;
+      // Skip if this group already wages a civil war
+      if (activeWarKeys.has(rebId)) continue;
+      // Avoid piling civil wars onto already collapsing countries if they already have one
+      if (activeWarKeys.has(hostId) && Object.values(state.wars || {}).some((w) => w.isCivilWar && w.targetCountryId === hostId)) {
+        continue;
+      }
+
+      // Only realistic when the host country is weak/vulnerable (stability < 58 or unrest >= 38)
+      const isWeak = hostC.stability < 58 || (hostC.unrest ?? 0) >= 38;
+      if (!isWeak) continue;
+
+      // Require host to have at least 2 provinces so civil war splits territory cleanly
+      const hostAllProvs = Object.values(state.provinces).filter((p) => p.owner === hostId);
+      if (hostAllProvs.length < 2) continue;
+
+      // Rare, difficult monthly probability (scaled by weakness: ~2.5% to ~6%)
+      const weaknessFactor = Math.max(0, (58 - hostC.stability) / 58) + Math.max(0, ((hostC.unrest ?? 0) - 38) / 100);
+      const triggerChance = Math.min(0.06, 0.02 + weaknessFactor * 0.032);
+      if (Math.random() > triggerChance) continue;
+
+      // Pick up to 2 highest-influence non-capital provinces
+      const sorted = strongProvs
+        .map((e) => ({ ...e, prov: state.provinces[e.provId] }))
+        .filter((e) => e.prov && !e.prov.isCapital)
+        .sort((a, b) => b.inf - a.inf)
+        .slice(0, Math.min(2, hostAllProvs.length - 1));
+      if (sorted.length === 0) continue;
+
+      const mainProv = sorted[0].prov!;
+      const clonedHost: Country = JSON.parse(JSON.stringify(hostC));
+      state.countries[rebId] = {
+        ...clonedHost,
+        id: rebId,
+        iso2: 'RB',
+        iso3: rebId,
+        nameTR: `${grp.shortName} İsyancıları`,
+        nameEN: `${grp.shortName} Insurgents`,
+        customName: `${grp.shortName} İsyancıları`,
+        color: '#b91c1c',
+        isPlayer: false,
+        isStatelessOrg: false,
+        isOppositionMode: false,
+        isExileMode: false,
+        capital: mainProv.name,
+        population: Math.max(30000, sorted.reduce((s, x) => s + (x.prov!.population || 0), 0)),
+        stability: 50,
+        legitimacy: 42,
+        relations: {
+          [hostId]: {
+            score: -100,
+            atWar: true,
+            embargo: false,
+            truceUntilDay: 0,
+            allianceUntilDay: 0,
+            nonAggressionUntilDay: 0,
+            militaryAccess: false,
+            casusBelliUntilDay: 0,
+            lastEnvoyDay: -999,
+          },
+        },
+        economy: {
+          ...clonedHost.economy,
+          treasury: Math.max(8000, Math.round((grp.treasury || 4000) * 0.6)),
+          debt: 0,
+        },
+      };
+
+      hostC.relations[rebId] = {
+        score: -100,
+        atWar: true,
+        embargo: false,
+        truceUntilDay: 0,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        casusBelliUntilDay: 0,
+        lastEnvoyDay: -999,
+      };
+      hostC.stability = Math.max(5, hostC.stability - 12);
+      hostC.unrest = Math.min(100, (hostC.unrest ?? 20) + 18);
+
+      for (const item of sorted) {
+        const p = item.prov!;
+        p.owner = rebId;
+        p.occupiedBy = null;
+        p.unrest = Math.min(100, (p.unrest || 25) + 30);
+        const unitId = `ARMY_ORG_CW_${state.day}_${p.id}`;
+        state.armies[unitId] = {
+          id: unitId,
+          name: `${grp.shortName} ${p.name} Milisi`,
+          ownerId: rebId,
+          provinceId: p.id,
+          targetProvinceId: null,
+          moveProgress: 0,
+          stance: 'defend',
+          unitType: 'militia',
+          manpower: Math.max(4500, Math.min(14000, Math.round((grp.fighters || 8000) * 0.5))),
+          morale: 80,
+          supply: 100,
+          experience: 28,
+          generalId: null,
+          isRebelMilitia: true,
+        };
+      }
+
+      const warId = `WAR_ORG_CW_${state.day}_${grp.id}`;
+      state.wars[warId] = {
+        id: warId,
+        name: `${hostC.nameTR} — ${grp.shortName} İç Savaşı`,
+        attackers: [rebId],
+        defenders: [hostId],
+        warScore: 10,
+        startDay: state.day,
+        attackerBattlesWon: 0,
+        defenderBattlesWon: 0,
+        isCivilWar: true,
+        targetCountryId: hostId,
+      };
+
+      activeWarKeys.add(rebId);
+      activeWarKeys.add(hostId);
+      grp.status = 'active';
+      grp.provinceInfluence[mainProv.id] = 75;
+
+      news.push(
+        makeOrgNews(
+          state,
+          hostId,
+          'war',
+          `İÇ SAVAŞ: ${grp.shortName} ${hostC.nameTR} Topraklarında Ayaklandı!`,
+          `${grp.name}, %90'ın üzerinde güç kazandığı ${sorted.map((s) => s.prov!.name).join(', ')} bölgesinde kontrolü ele geçirerek ${hostC.nameTR} yönetimine karşı iç savaş başlattı.`,
+          true
+        )
+      );
+      break;
+    }
+  }
+
+  return news;
+}
+

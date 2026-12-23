@@ -21,6 +21,7 @@ import { getProvinceLogisticsBonus } from './industrialEconomy';
 import { handleBombingOnProvinceConstructions } from './construction';
 import { formatCurrencyAmount } from './currency';
 import { bumpVisibilityRevision } from './unitVisibility';
+import { orgRecruitUnitAtCenter } from './statelessOrg';
 import {
   awardBattleExperience,
   getArmyVeteranMultiplier,
@@ -796,6 +797,19 @@ export function isHostileController(state: GameState, countryId: string, targetI
   return Boolean(state.countries[countryId]?.relations[targetId]?.atWar);
 }
 
+export function getUnitRecruitCost(prov: Province | undefined, unitType: UnitType): number {
+  const spec = UNIT_COSTS[unitType];
+  if (!spec) return 0;
+  const barracksLvl = prov?.buildings?.barracks || 0;
+  const armsLvl = prov?.buildings?.arms_factory || 0;
+  const branchDiscount = isNavalUnit(unitType)
+    ? Math.min(0.24, (prov?.buildings?.port || 0) * 0.1)
+    : isAirUnit(unitType)
+      ? Math.min(0.22, (prov?.buildings?.airbase || 0) * 0.09)
+      : Math.min(0.25, barracksLvl * 0.08 + armsLvl * 0.06);
+  return Math.max(300, Math.round(spec.cost * (1 - branchDiscount)));
+}
+
 export function recruitUnit(
   state: GameState,
   countryId: string,
@@ -806,20 +820,16 @@ export function recruitUnit(
   const p = state.provinces[provinceId];
   const spec = UNIT_COSTS[unitType];
   if (!spec) return { ok: false, msg: 'Geçersiz birlik türü.' };
-  const isOrgActive = Boolean(c.isStatelessOrg && state.statelessOrg?.active);
-  const isOrgCenter = Boolean(isOrgActive && state.statelessOrg?.baseProvinceIds?.includes(provinceId));
+  const isOrgActive = Boolean(c?.isStatelessOrg && state.statelessOrg?.active);
+  if (isOrgActive) {
+    const res = orgRecruitUnitAtCenter(state, provinceId, unitType);
+    return { ok: res.ok, msg: res.msgTR };
+  }
+  const isOrgCenter = false;
   if (!c || !p || (getProvinceController(p) !== countryId && !isOrgCenter)) {
     return {
       ok: false,
-      msg: isOrgActive
-        ? 'Sadece Tarikat/Örgüt Merkezi kurduğunuz veya kontrol ettiğiniz illerde asker basabilirsiniz.'
-        : 'Sadece kontrol ettiğiniz toprakta birlik kurabilirsiniz.',
-    };
-  }
-  if (isOrgActive && unitType !== 'militia' && unitType !== 'infantry' && unitType !== 'mg_infantry') {
-    return {
-      ok: false,
-      msg: 'Tarikat/Örgüt olarak tank, topçu, hava veya deniz birimi üretilemez! Sadece milis, piyade ve ağır makineli timi kurulabilir. Ağır silahlar için önce devletini kur.',
+      msg: 'Sadece kontrol ettiğiniz toprakta birlik kurabilirsiniz.',
     };
   }
   if (c.isOppositionMode || c.isExileMode) return { ok: false, msg: 'İktidar yetkisi gerekiyor.' };
@@ -840,14 +850,9 @@ export function recruitUnit(
       return { ok: false, msg: 'Hava kuvveti kurmak için ilde Hava Üssü inşa edin veya Başkenti seçin.' };
     }
   }
-  const barracksLvl = p.buildings?.barracks || 0;
-  const armsLvl = p.buildings?.arms_factory || 0;
-  const branchDiscount = isNavalUnit(unitType)
-    ? Math.min(0.24, (p.buildings?.port || 0) * 0.1)
-    : isAirUnit(unitType)
-      ? Math.min(0.22, (p.buildings?.airbase || 0) * 0.09)
-      : Math.min(0.25, barracksLvl * 0.08 + armsLvl * 0.06);
-  const unitCost = Math.max(300, Math.round(spec.cost * (1 - branchDiscount)));
+  const barracksLvl = p.buildings.barracks || 0;
+  const armsLvl = p.buildings.arms_factory || 0;
+  const unitCost = getUnitRecruitCost(p, unitType);
 
   if (c.economy.treasury < unitCost) {
     return { ok: false, msg: `Yetersiz hazine (${formatCurrencyAmount(unitCost, c)} gerekli).` };

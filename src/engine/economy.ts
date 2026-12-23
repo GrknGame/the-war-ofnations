@@ -551,9 +551,8 @@ export function processEconomyMonthly(state: GameState): NewsItem[] {
 
   // Update each country's monthly economy
   for (const country of Object.values(state.countries)) {
-    if (country.isExileMode) {
-      // Exile monthly stipend from host country
-      country.economy.secretTreasury += 650;
+    if (country.isExileMode || country.isStatelessOrg) {
+      if (country.isExileMode) country.economy.secretTreasury += 650;
       continue;
     }
 

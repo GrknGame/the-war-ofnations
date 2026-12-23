@@ -184,7 +184,9 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                   const locked = Boolean(opt.lockedReason);
                   const costText =
                     opt.budgetCostBase && opt.budgetCostBase > 0
-                      ? formatCurrencyAmount(opt.budgetCostBase, playerC, { lang, compact: true })
+                      ? formatCurrencyAmount(opt.budgetCostBase, playerC, { lang })
+                      : lang === 'en'
+                      ? 'No Extra Cost'
                       : 'Ek Bütçe Yok';
                   return (
                     <button
@@ -372,9 +374,9 @@ export const Wave2Modals: React.FC<Wave2ModalsProps> = ({
                   const isBranching = Boolean(opt.nextStage);
                   const costLabel =
                     opt.budgetCostBase && opt.budgetCostBase > 0
-                      ? `-${formatCurrencyAmount(opt.budgetCostBase, playerC, { lang, compact: true })}`
+                      ? `-${formatCurrencyAmount(opt.budgetCostBase, playerC, { lang })}`
                       : opt.budgetGainBase && opt.budgetGainBase > 0
-                      ? `+${formatCurrencyAmount(opt.budgetGainBase, playerC, { lang, compact: true })}`
+                      ? `+${formatCurrencyAmount(opt.budgetGainBase, playerC, { lang })}`
                       : isBranching
                       ? lang === 'en'
                         ? 'Continue →'

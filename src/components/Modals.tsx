@@ -22,6 +22,7 @@ import { getFamilyRelationLabelTR, getLivingFamilyCandidates } from '../engine/s
 import { PeaceNegotiationModal, WarDeclarationModal, WarScreenModal } from './WarAndPeaceModals';
 import { CoupMiniGameModal } from './CoupMiniGameModal';
 import { Wave2Modals } from './Wave2Modals';
+import { formatCurrencyAmount } from '../engine/currency';
 
 interface ModalProps {
   state: GameState;
@@ -1082,11 +1083,13 @@ export const GameModals: React.FC<ModalProps> = ({
                   const tDelta = opt.treasuryDelta || 0;
                   const costLabel =
                     mSub > 0
-                      ? `-${mSub.toLocaleString('tr-TR')}/ay`
+                      ? `-${formatCurrencyAmount(mSub, playerC, { lang })}/${lang === 'en' ? 'mo' : 'ay'}`
                       : tDelta < 0
-                      ? `${tDelta.toLocaleString('tr-TR')} Bütçe`
+                      ? `-${formatCurrencyAmount(Math.abs(tDelta), playerC, { lang })}`
                       : tDelta > 0
-                      ? `+${tDelta.toLocaleString('tr-TR')} Bütçe`
+                      ? `+${formatCurrencyAmount(tDelta, playerC, { lang })}`
+                      : lang === 'en'
+                      ? 'No Budget Cost'
                       : 'Ek Bütçe Yükü Yok';
                   return (
                     <button

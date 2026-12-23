@@ -76,11 +76,21 @@ function applyDecisionEffectsToCountry(state: GameState, country: Country, fx: D
   if (fx.treasuryPctOfIncome) {
     const delta = Math.round(monthlyIncome * fx.treasuryPctOfIncome);
     if (delta >= 0) addMoney(state, country.id, delta);
-    else country.economy.treasury = Math.max(0, country.economy.treasury + delta);
+    else {
+      country.economy.treasury = Math.max(0, Math.round(country.economy.treasury + delta));
+      if (state.statelessOrg?.active && state.statelessOrg.orgId === country.id) {
+        state.statelessOrg.funding = country.economy.treasury;
+      }
+    }
   }
   if (fx.treasuryFlatBase) {
     if (fx.treasuryFlatBase >= 0) addMoney(state, country.id, fx.treasuryFlatBase);
-    else country.economy.treasury = Math.max(0, country.economy.treasury + fx.treasuryFlatBase);
+    else {
+      country.economy.treasury = Math.max(0, Math.round(country.economy.treasury + fx.treasuryFlatBase));
+      if (state.statelessOrg?.active && state.statelessOrg.orgId === country.id) {
+        state.statelessOrg.funding = country.economy.treasury;
+      }
+    }
   }
   if (fx.inflationDelta) {
     country.economy.inflation = Math.max(1, Math.min(350, +(country.economy.inflation + fx.inflationDelta).toFixed(2)));
