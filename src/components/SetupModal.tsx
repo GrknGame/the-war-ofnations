@@ -417,81 +417,103 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            onStart({
-              scenarioId,
-              countryId,
-              preferredMapMode,
-              useHistoricalLeader: startAsOpposition || startAsSectLeader ? false : useHistoricalLeader,
-              startAsOpposition: startAsSectLeader ? false : startAsOpposition,
-              startAsSectLeader,
-              orgKind: startAsSectLeader ? orgKind : undefined,
-              orgName: startAsSectLeader ? orgName.trim() || undefined : undefined,
-              orgColor: startAsSectLeader ? orgColor : undefined,
-              orgBio: startAsSectLeader ? orgBio.trim() || undefined : undefined,
-              orgDoctrine: startAsSectLeader ? orgDoctrine : undefined,
-              orgTraits: startAsSectLeader ? orgTraits : undefined,
-              orgStarterEdicts: startAsSectLeader ? orgStarterEdicts : undefined,
-              customCountryName: startAsSectLeader ? undefined : customCountryName.trim() || undefined,
-              partyMode: !startAsOpposition && !startAsSectLeader && useHistoricalLeader ? undefined : partyMode,
-              selectedExistingPartyId:
-                (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'existing'
-                  ? activeExistingPartyId
-                  : undefined,
-              customPartyName:
-                (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'new'
-                  ? customPartyName.trim() || undefined
-                  : undefined,
-              leaderName,
-              leaderAge,
-              gender,
-              peopleId,
-              civilizationId: getPeopleLegacyCiv(peopleId),
-              religionId,
-              government,
-              traits,
-              dna: { ...dna, gender },
-              customLeaderImageUrl:
-                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && portraitMode === 'real'
-                  ? customLeaderImageUrl
-                  : undefined,
-              leaderPortraitPreset:
-                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && !customLeaderImageUrl
-                  ? portraitMode === 'real'
-                    ? selectedPortraitPreset
-                    : (() => {
-                        const arch = PORTRAIT_ARCHETYPES.find((a) => a.id === selectedArchetypeId);
-                        return arch ? (gender === 'female' ? arch.femalePreset : arch.malePreset) : undefined;
-                      })()
-                  : undefined,
-              customAncestry:
-                (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && ancestryEnabled
-                  ? {
-                      enabled: true,
-                      fatherName: fatherName.trim() || undefined,
-                      fatherAge,
-                      fatherAlive,
-                      motherName: motherName.trim() || undefined,
-                      motherAge,
-                      motherAlive,
-                      paternalGrandfatherName: paternalGF.trim() || undefined,
-                      paternalGrandmotherName: paternalGM.trim() || undefined,
-                      maternalGrandfatherName: maternalGF.trim() || undefined,
-                      maternalGrandmotherName: maternalGM.trim() || undefined,
-                      extendedRelatives: extendedRelatives
-                        .filter((r) => r.name.trim().length > 0)
-                        .map((r) => ({ ...r, name: r.name.trim() })),
-                    }
-                  : undefined,
-            })
-          }
-          className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 shadow-[0_8px_24px_rgba(245,158,11,0.28)] transition"
-        >
-          <Play className="w-4 h-4 fill-current" />
-          {t.startGame}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {setupStep > 1 && (
+            <button
+              type="button"
+              onClick={() => setSetupStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))}
+              className="px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-slate-100 whitespace-nowrap transition"
+            >
+              {isEn ? 'Previous' : 'Önceki'}
+            </button>
+          )}
+          {setupStep < 4 ? (
+            <button
+              type="button"
+              onClick={() => setSetupStep((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev))}
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_8px_24px_rgba(245,158,11,0.25)] transition"
+            >
+              {isEn ? 'Next' : 'İleri'}
+              <span>→</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                onStart({
+                  scenarioId,
+                  countryId,
+                  preferredMapMode,
+                  useHistoricalLeader: startAsOpposition || startAsSectLeader ? false : useHistoricalLeader,
+                  startAsOpposition: startAsSectLeader ? false : startAsOpposition,
+                  startAsSectLeader,
+                  orgKind: startAsSectLeader ? orgKind : undefined,
+                  orgName: startAsSectLeader ? orgName.trim() || undefined : undefined,
+                  orgColor: startAsSectLeader ? orgColor : undefined,
+                  orgBio: startAsSectLeader ? orgBio.trim() || undefined : undefined,
+                  orgDoctrine: startAsSectLeader ? orgDoctrine : undefined,
+                  orgTraits: startAsSectLeader ? orgTraits : undefined,
+                  orgStarterEdicts: startAsSectLeader ? orgStarterEdicts : undefined,
+                  customCountryName: startAsSectLeader ? undefined : customCountryName.trim() || undefined,
+                  partyMode: !startAsOpposition && !startAsSectLeader && useHistoricalLeader ? undefined : partyMode,
+                  selectedExistingPartyId:
+                    (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'existing'
+                      ? activeExistingPartyId
+                      : undefined,
+                  customPartyName:
+                    (startAsOpposition || !useHistoricalLeader) && !startAsSectLeader && partyMode === 'new'
+                      ? customPartyName.trim() || undefined
+                      : undefined,
+                  leaderName,
+                  leaderAge,
+                  gender,
+                  peopleId,
+                  civilizationId: getPeopleLegacyCiv(peopleId),
+                  religionId,
+                  government,
+                  traits,
+                  dna: { ...dna, gender },
+                  customLeaderImageUrl:
+                    (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && portraitMode === 'real'
+                      ? customLeaderImageUrl
+                      : undefined,
+                  leaderPortraitPreset:
+                    (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && !customLeaderImageUrl
+                      ? portraitMode === 'real'
+                        ? selectedPortraitPreset
+                        : (() => {
+                            const arch = PORTRAIT_ARCHETYPES.find((a) => a.id === selectedArchetypeId);
+                            return arch ? (gender === 'female' ? arch.femalePreset : arch.malePreset) : undefined;
+                          })()
+                      : undefined,
+                  customAncestry:
+                    (!useHistoricalLeader || startAsSectLeader || startAsOpposition) && ancestryEnabled
+                      ? {
+                          enabled: true,
+                          fatherName: fatherName.trim() || undefined,
+                          fatherAge,
+                          fatherAlive,
+                          motherName: motherName.trim() || undefined,
+                          motherAge,
+                          motherAlive,
+                          paternalGrandfatherName: paternalGF.trim() || undefined,
+                          paternalGrandmotherName: paternalGM.trim() || undefined,
+                          maternalGrandfatherName: maternalGF.trim() || undefined,
+                          maternalGrandmotherName: maternalGM.trim() || undefined,
+                          extendedRelatives: extendedRelatives
+                            .filter((r) => r.name.trim().length > 0)
+                            .map((r) => ({ ...r, name: r.name.trim() })),
+                        }
+                      : undefined,
+                })
+              }
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-bold text-sm flex items-center gap-2 whitespace-nowrap shrink-0 shadow-[0_8px_24px_rgba(245,158,11,0.28)] transition"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {t.startGame}
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Clean Horizontal Step Navigation */}

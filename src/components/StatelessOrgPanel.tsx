@@ -27,12 +27,14 @@ import { GameState, GovernmentType, Language } from '../types/game';
 import { GOVERNMENTS, RELIGIONS } from '../data/factionsAndLore';
 import {
   BROKER_CATALOG,
+  ORG_BACKCHANNEL_CATALOG,
   ORG_COVERT_OPS_CATALOG,
   ORG_DOCTRINES,
   ORG_EDICTS_CATALOG,
   ORG_EQUIPMENT_CATALOG,
   ORG_LIGHT_UNIT_SPECS,
   ORG_OUTREACH_ACTIONS,
+  ORG_PROXY_MISSIONS,
   ORG_TRAITS_CATALOG,
   ORG_UNIT_GEAR_REQ,
   ORG_UPRISING_MIN_POWER,
@@ -62,6 +64,7 @@ import {
   orgCollectDues,
   orgCovertOp,
   orgEstablishCenter,
+  orgExecuteProxyMission,
   orgExpandCells,
   orgFundraise,
   orgGiftGroup,
@@ -156,7 +159,7 @@ function cloneDraftForOrg(state: GameState): GameState {
   return draft;
 }
 
-type OrgPanelTab = 'overview' | 'profile' | 'centers' | 'edicts' | 'relations' | 'covert';
+export type OrgPanelTab = 'overview' | 'profile' | 'centers' | 'edicts' | 'relations' | 'covert';
 
 interface StatelessOrgPanelProps {
   state: GameState;
@@ -165,6 +168,7 @@ interface StatelessOrgPanelProps {
   onClose?: () => void;
   onFocusProvince?: (provId: number) => void;
   onOpenFoundModal: () => void;
+  initialTab?: OrgPanelTab;
 }
 
 export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
@@ -174,11 +178,13 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
   onClose,
   onFocusProvince,
   onOpenFoundModal,
+  initialTab,
 }) => {
   const isEn = lang === 'en';
   const org = state.statelessOrg;
-  const [subTab, setSubTab] = useState<OrgPanelTab>('overview');
+  const [subTab, setSubTab] = useState<OrgPanelTab>(initialTab || 'overview');
   const [edictGroup, setEdictGroup] = useState<OrgEdictGroup>('men');
+  const [edictKindFilter, setEdictKindFilter] = useState<'all' | 'rule' | 'ban'>('all');
   const [ownershipMode, setOwnershipMode] = useState<'rent' | 'own'>('rent');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [newCenterProvId, setNewCenterProvId] = useState<string>('');
@@ -186,6 +192,12 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
   const [supplyProvId, setSupplyProvId] = useState<string>('');
   const [supplyKind, setSupplyKind] = useState<SupplySiteKind>('farm_front');
   const [backchannelCountryId, setBackchannelCountryId] = useState<string>('');
+  const [proxySponsorId, setProxySponsorId] = useState<string>('');
+  const [proxyTargetId, setProxyTargetId] = useState<string>('');
+
+  useEffect(() => {
+    if (initialTab) setSubTab(initialTab);
+  }, [initialTab]);
 
   // Editable profile draft fields
   const [profName, setProfName] = useState(org?.name || '');
@@ -296,26 +308,35 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
   const activeTraitDefs = ORG_TRAITS_CATALOG.filter((t) => (org.orgTraits || []).includes(t.id));
 
   return (
-    <aside className="w-[436px] max-w-[95vw] cmd-drawer rounded-xl overflow-hidden text-xs text-slate-200 flex flex-col max-h-[86vh] pointer-events-auto">
-      {/* Header */}
-      <div className="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2 bg-slate-950/90">
-        <div className="min-w-0 flex items-center gap-2.5">
-          <span
-            className="w-3 h-3 rounded-full shrink-0 border border-white/30"
-            style={{ backgroundColor: org.color }}
-          />
+    <aside className="w-[452px] max-w-[95vw] cmd-drawer rounded-2xl overflow-hidden text-xs text-slate-200 flex flex-col max-h-[87vh] pointer-events-auto shadow-2xl border border-slate-700/70">
+      {/* Header with subtle organization crest band */}
+      <div
+        className="px-4 py-3 border-b border-slate-800/90 flex items-center justify-between gap-3 relative overflow-hidden"
+        style={{
+          background: `linear-gradient(125deg, ${org.color}24 0%, rgba(7,12,24,0.96) 52%, rgba(7,12,24,0.98) 100%)`,
+        }}
+      >
+        <div className="min-w-0 flex items-center gap-3">
+          <div
+            className="w-9 h-9 rounded-xl shrink-0 border border-white/20 flex items-center justify-center shadow-lg font-display font-bold text-sm text-white"
+            style={{ backgroundColor: `${org.color}cc` }}
+          >
+            {(org.name || 'Ö').slice(0, 1).toUpperCase()}
+          </div>
           <div className="min-w-0">
-            <div className="text-[10px] tracking-wide font-semibold text-amber-300/90 truncate">
+            <div className="text-[9.5px] uppercase tracking-[0.14em] font-semibold text-amber-300/90 truncate">
               {orientationText} · {isEn ? activeDoctrine.nameEN : activeDoctrine.nameTR}
             </div>
-            <div className="font-display text-sm font-bold text-white truncate">{org.name}</div>
+            <div className="font-display text-[15px] font-bold text-white tracking-wide truncate leading-tight">
+              {org.name}
+            </div>
           </div>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition"
+            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -323,23 +344,23 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
       </div>
 
       {/* Sub-navigation */}
-      <div className="grid grid-cols-6 border-b border-slate-800 bg-slate-950/60 text-[10px] font-semibold">
+      <div className="grid grid-cols-6 border-b border-slate-800/90 bg-slate-950/75 text-[10px] font-semibold">
         {([
           ['overview', isEn ? 'Home' : 'Genel'],
           ['profile', isEn ? 'Profile' : 'Profil'],
           ['centers', isEn ? 'Bases' : 'Merkez'],
           ['edicts', isEn ? 'Rules' : 'Kurallar'],
-          ['relations', isEn ? 'Allies' : 'İlişki'],
+          ['relations', isEn ? 'Diplomacy' : 'Diplomasi'],
           ['covert', isEn ? 'Covert' : 'Gizli'],
         ] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
             onClick={() => setSubTab(key)}
-            className={`py-2 px-1 border-b-2 transition whitespace-nowrap truncate ${
+            className={`py-2.5 px-1 border-b-2 transition whitespace-nowrap truncate ${
               subTab === key
-                ? 'border-amber-400 text-amber-200 bg-slate-900/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
+                ? 'border-amber-400 text-amber-200 bg-amber-500/8'
+                : 'border-transparent text-slate-400 hover:text-slate-100'
             }`}
           >
             {label}
@@ -347,13 +368,13 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
         ))}
       </div>
 
-      <div className="p-3 space-y-3 overflow-y-auto">
+      <div className="p-3.5 space-y-3.5 overflow-y-auto">
         {/* Founding CTA */}
         {org.canFoundNation && (
           <button
             type="button"
             onClick={onOpenFoundModal}
-            className="w-full py-2.5 px-3 rounded-lg bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition"
+            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition"
           >
             <Crown className="w-4 h-4" />
             {isEn ? 'Declare & Found Your Nation!' : 'Devletini İlan Et & Kur!'}
@@ -363,7 +384,7 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
         {/* Feedback */}
         {feedback && (
           <div
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] leading-snug ${
+            className={`px-3 py-2 rounded-xl border text-[10.5px] leading-snug ${
               feedback.ok
                 ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-200'
                 : 'bg-rose-950/60 border-rose-500/35 text-rose-200'
@@ -376,34 +397,34 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
         {/* ============ OVERVIEW ============ */}
         {subTab === 'overview' && (
           <>
-            <div className="grid grid-cols-3 gap-x-2 gap-y-2 pb-2.5 border-b border-slate-800/80 font-mono-num">
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Members' : 'Üye / Taraftar'}</div>
-                <div className="text-xs font-bold text-sky-300">{org.followers.toLocaleString('tr-TR')}</div>
+            <div className="grid grid-cols-3 gap-px bg-slate-800/70 rounded-xl overflow-hidden border border-slate-800/90 font-mono-num">
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Members' : 'Üye / Taraftar'}</div>
+                <div className="text-[13px] font-bold text-sky-300 mt-0.5">{org.followers.toLocaleString('tr-TR')}</div>
               </div>
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Eligible Left' : 'Savaşabilir'}</div>
-                <div className="text-xs font-bold text-rose-300">
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Fighters' : 'Savaşabilir'}</div>
+                <div className="text-[13px] font-bold text-rose-300 mt-0.5">
                   {pool.available.toLocaleString('tr-TR')}
                   <span className="text-[9px] text-slate-500 font-normal ml-0.5">(%{pool.ratioPct})</span>
                 </div>
               </div>
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Cash (USD)' : 'Kasa (USD)'}</div>
-                <div className="text-xs font-bold text-emerald-300">${org.funding.toLocaleString('tr-TR')}</div>
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Treasury' : 'Kasa (USD)'}</div>
+                <div className="text-[13px] font-bold text-emerald-300 mt-0.5">${org.funding.toLocaleString('tr-TR')}</div>
               </div>
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Recognition' : 'Tanınırlık'}</div>
-                <div className="text-xs font-bold text-amber-300">%{recognition}</div>
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Recognition' : 'Tanınırlık'}</div>
+                <div className="text-[13px] font-bold text-amber-300 mt-0.5">%{recognition}</div>
               </div>
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Org Power' : 'Örgüt Gücü'}</div>
-                <div className="text-xs font-bold text-purple-300">%{orgPower}</div>
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Org Power' : 'Örgüt Gücü'}</div>
+                <div className="text-[13px] font-bold text-purple-300 mt-0.5">%{orgPower}</div>
               </div>
-              <div>
-                <div className="text-[9px] text-slate-400">{isEn ? 'Heat / Secrecy' : 'Dikkat / Gizlilik'}</div>
-                <div className={`text-xs font-bold ${heat >= 65 ? 'text-rose-400' : heat >= 40 ? 'text-amber-300' : 'text-cyan-200'}`}>
-                  %{heat} <span className="text-slate-500">/</span> %{Math.round(org.covertPower)}
+              <div className="bg-slate-950/90 px-2.5 py-2">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Heat / Secrecy' : 'Dikkat / Gizlilik'}</div>
+                <div className={`text-[13px] font-bold mt-0.5 ${heat >= 65 ? 'text-rose-400' : heat >= 40 ? 'text-amber-300' : 'text-cyan-200'}`}>
+                  %{heat}<span className="text-slate-600 mx-0.5">/</span>%{Math.round(org.covertPower)}
                 </div>
               </div>
             </div>
@@ -1052,15 +1073,15 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
           </>
         )}
 
-        {/* ============ MEMBER RULES ============ */}
+        {/* ============ MEMBER RULES & BANS ============ */}
         {subTab === 'edicts' && (
           <div className="space-y-2.5">
             <div className="text-[10px] text-slate-400 leading-relaxed flex items-start gap-1.5">
               <Scale className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
               <span>
                 {isEn
-                  ? 'Enact expectations, restrictions, and prohibitions for male, female, and youth members. Active rules directly affect fighters, growth, secrecy, and monthly costs.'
-                  : 'Katılan erkek, kadın ve çocuk/genç üyeler için kurallar, yaptırımlar ve yasaklar belirleyin. Her kural savaşabilir üyeyi, büyümeyi, gizliliği ve giderleri etkiler.'}
+                  ? 'Enact expectations, rules, and strict bans for male, female, and youth members. Active edicts directly shape fighters, growth, secrecy, and monthly costs.'
+                  : 'Erkek, kadın ve çocuk/genç üyeler için kurallar, yaptırımlar ve yasaklar belirleyin. Her karar savaşabilir üyeyi, büyümeyi, gizliliği ve giderleri doğrudan etkiler.'}
               </span>
             </div>
 
@@ -1083,9 +1104,35 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
               ))}
             </div>
 
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+              {([
+                ['all', isEn ? 'All' : 'Tümü'],
+                ['rule', isEn ? 'Rules' : 'Kurallar'],
+                ['ban', isEn ? 'Bans' : 'Yasaklar'],
+              ] as const).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setEdictKindFilter(k)}
+                  className={`flex-1 py-1 rounded-lg border transition ${
+                    edictKindFilter === k
+                      ? k === 'ban'
+                        ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                        : 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <div className="space-y-1.5">
-              {ORG_EDICTS_CATALOG.filter((e) => e.group === edictGroup).map((edict) => {
+              {ORG_EDICTS_CATALOG.filter(
+                (e) => e.group === edictGroup && (edictKindFilter === 'all' || (e.kind || 'rule') === edictKindFilter)
+              ).map((edict) => {
                 const active = Boolean(org.edicts?.[edict.id]);
+                const isBan = edict.kind === 'ban';
                 const pc = getEdictProsCons(edict);
                 const pros = isEn ? pc.prosEN : pc.prosTR;
                 const cons = isEn ? pc.consEN : pc.consTR;
@@ -1094,16 +1141,34 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                     key={edict.id}
                     type="button"
                     onClick={() => runAction((d) => orgToggleEdict(d, edict.id))}
-                    className={`w-full p-2.5 rounded-lg border text-left transition flex items-start justify-between gap-2 ${
+                    className={`w-full p-2.5 rounded-xl border text-left transition flex items-start justify-between gap-2.5 ${
                       active
-                        ? 'bg-amber-500/12 border-amber-400/60 text-white'
-                        : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700'
+                        ? isBan
+                          ? 'bg-rose-500/10 border-rose-400/55 text-white'
+                          : 'bg-amber-500/12 border-amber-400/55 text-white'
+                        : 'bg-slate-950/60 border-slate-800/90 text-slate-300 hover:border-slate-700'
                     }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-[11px] font-semibold leading-snug">
-                        {isEn ? edict.titleEN : edict.titleTR}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-[8.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                            isBan
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-sky-500/15 text-sky-300'
+                          }`}
+                        >
+                          {isBan ? (isEn ? 'BAN' : 'YASAK') : isEn ? 'RULE' : 'KURAL'}
+                        </span>
+                        <span className="text-[11px] font-semibold leading-snug">
+                          {isEn ? edict.titleEN : edict.titleTR}
+                        </span>
                       </div>
+                      {(edict.descTR || edict.descEN) && (
+                        <div className="text-[9.5px] text-slate-400 leading-snug">
+                          {isEn ? edict.descEN : edict.descTR}
+                        </div>
+                      )}
                       {pros.length > 0 && (
                         <div className="text-[9.5px] text-emerald-400 leading-snug">
                           + {pros.join(' · ')}
@@ -1116,9 +1181,11 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                       )}
                     </div>
                     <span
-                      className={`w-5 h-5 rounded border shrink-0 flex items-center justify-center mt-0.5 ${
+                      className={`w-5 h-5 rounded-md border shrink-0 flex items-center justify-center mt-0.5 ${
                         active
-                          ? 'bg-amber-400 border-amber-400 text-slate-950'
+                          ? isBan
+                            ? 'bg-rose-400 border-rose-400 text-slate-950'
+                            : 'bg-amber-400 border-amber-400 text-slate-950'
                           : 'border-slate-600 text-transparent'
                       }`}
                     >
@@ -1274,21 +1341,21 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
               </div>
             )}
 
-            {/* Restricted State Backchannel Diplomacy */}
-            <div className="pt-3 border-t border-slate-800 space-y-2">
+            {/* Detailed Restricted State Backchannel Diplomacy (7 Ops) */}
+            <div className="pt-3 border-t border-slate-800 space-y-2.5">
               <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold text-amber-300">
                 <Lock className="w-3.5 h-3.5" />
-                {isEn ? 'Restricted State Backchannel' : 'Kısıtlı Gizli Devlet Teması'}
+                {isEn ? 'Covert State Backchannel' : 'Kısıtlı Gizli Devlet Teması'}
               </div>
               <p className="text-[9.5px] text-slate-400 leading-snug">
                 {isEn
-                  ? 'Formal embassies, UN seats & state treaties unlock after founding a nation. Until then, only secret intermediary signals are available.'
-                  : 'Resmi devlet diplomasisi, elçilikler ve antlaşmalar devlet kurunca açılır. Şimdilik yalnızca gizli aracılarla kısıtlı temas kurulabilir.'}
+                  ? 'Formal embassies & state treaties unlock after founding a nation. Until then, use 7 covert intermediary operations with foreign regimes.'
+                  : 'Resmî elçilikler ve antlaşmalar devlet kurunca açılır. Öncesinde yabancı devletlerle 7 farklı gizli aracı operasyonu yürütebilirsin.'}
               </p>
               <select
                 value={pickBackchannelId}
                 onChange={(e) => setBackchannelCountryId(e.target.value)}
-                className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-100 outline-none"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[10.5px] text-slate-100 outline-none"
               >
                 {backchannelStates.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1297,34 +1364,102 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                   </option>
                 ))}
               </select>
-              <div className="grid grid-cols-3 gap-1.5 text-[9.5px] font-semibold">
-                <button
-                  type="button"
-                  disabled={org.funding < 500}
-                  onClick={() => runAction((d) => orgBackchannelContact(d, pickBackchannelId, 'intel_feel'))}
-                  className="py-1.5 px-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 disabled:opacity-40 text-sky-200 transition text-center"
-                >
-                  <div>{isEn ? 'Probe' : 'Nabız Yokla'}</div>
-                  <div className="text-[8.5px] text-slate-400 font-mono-num">$500</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={org.funding < 800}
-                  onClick={() => runAction((d) => orgBackchannelContact(d, pickBackchannelId, 'secret_funding'))}
-                  className="py-1.5 px-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-700/50 disabled:opacity-40 text-emerald-200 transition text-center"
-                >
-                  <div>{isEn ? 'Ask Funds' : 'Gizli Fon'}</div>
-                  <div className="text-[8.5px] text-slate-400 font-mono-num">$800</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={org.funding < 1200}
-                  onClick={() => runAction((d) => orgBackchannelContact(d, pickBackchannelId, 'truce_whisper'))}
-                  className="py-1.5 px-1 rounded bg-purple-950/60 hover:bg-purple-900/70 border border-purple-700/50 disabled:opacity-40 text-purple-200 transition text-center"
-                >
-                  <div>{isEn ? 'Cool Down' : 'Yumuşama'}</div>
-                  <div className="text-[8.5px] text-slate-400 font-mono-num">$1.200</div>
-                </button>
+              <div className="space-y-1.5">
+                {ORG_BACKCHANNEL_CATALOG.map((op) => {
+                  const cdKey = `${pickBackchannelId}_${op.id}`;
+                  const wait = Math.max(0, op.cooldownDays - (state.day - (org.backchannelCooldownDay?.[cdKey] ?? -999)));
+                  return (
+                    <div
+                      key={op.id}
+                      className="p-2 rounded-xl bg-slate-950/70 border border-slate-800/90 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[10.5px] font-semibold text-slate-100 truncate">
+                          {isEn ? op.titleEN : op.titleTR}
+                        </div>
+                        <div className="text-[9px] text-slate-400 leading-snug">
+                          {isEn ? op.descEN : op.descTR}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={wait > 0 || org.funding < op.cost}
+                        onClick={() => runAction((d) => orgBackchannelContact(d, pickBackchannelId, op.id))}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-500 hover:text-slate-950 border border-slate-700 disabled:opacity-40 text-[9.5px] font-bold text-amber-300 font-mono-num whitespace-nowrap shrink-0 transition"
+                      >
+                        {wait > 0 ? `${wait}g` : `$${op.cost.toLocaleString('tr-TR')}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Foreign State Proxy Support Missions */}
+            <div className="pt-3 border-t border-slate-800 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold text-rose-300">
+                <Crosshair className="w-3.5 h-3.5" />
+                {isEn ? 'Proxy Support Requests' : 'Vekil Eylem & Destek Talepleri'}
+              </div>
+              <p className="text-[9.5px] text-slate-400 leading-snug">
+                {isEn
+                  ? 'Accept covert proxy assignments from a sponsor state against a rival country to earn cash, rifles, ammo, and organizational power.'
+                  : 'Sponsor devletlerin rakip ülkelere karşı gizli eylem taleplerini üstlenerek nakit fon, silah, mühimmat ve güç kazan.'}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="text-[9px] text-slate-400 space-y-0.5">
+                  <span>{isEn ? 'Sponsor State' : 'Sponsor Devlet'}</span>
+                  <select
+                    value={proxySponsorId || backchannelStates.find((c) => c.id !== org.hostCountryId)?.id || backchannelStates[0]?.id || ''}
+                    onChange={(e) => setProxySponsorId(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-100 outline-none"
+                  >
+                    {backchannelStates.map((c) => (
+                      <option key={c.id} value={c.id}>{isEn ? c.nameEN : c.nameTR}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[9px] text-slate-400 space-y-0.5">
+                  <span>{isEn ? 'Target State' : 'Hedef Ülke'}</span>
+                  <select
+                    value={proxyTargetId || org.hostCountryId}
+                    onChange={(e) => setProxyTargetId(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-100 outline-none"
+                  >
+                    {backchannelStates.map((c) => (
+                      <option key={c.id} value={c.id}>{isEn ? c.nameEN : c.nameTR}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="space-y-1.5">
+                {ORG_PROXY_MISSIONS.map((m) => {
+                  const sponsorVal = proxySponsorId || backchannelStates.find((c) => c.id !== org.hostCountryId)?.id || backchannelStates[0]?.id || '';
+                  const targetVal = proxyTargetId || org.hostCountryId;
+                  const wait = Math.max(0, m.cooldownDays - (state.day - (org.backchannelCooldownDay?.[`proxy_${m.id}`] ?? -999)));
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-2.5 rounded-xl bg-rose-950/20 border border-rose-900/45 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[10.5px] font-semibold text-rose-100">{isEn ? m.titleEN : m.titleTR}</div>
+                        <div className="text-[9px] text-slate-400 leading-snug">{isEn ? m.descEN : m.descTR}</div>
+                        <div className="text-[9px] text-emerald-300 font-mono-num">
+                          +${m.rewardUsd.toLocaleString('tr-TR')} · +{m.rewardRifles} {isEn ? 'Rifles' : 'Tüfek'} · +{m.rewardAmmo} {isEn ? 'Ammo' : 'Mühimmat'} · <span className="text-rose-400">{isEn ? 'Heat' : 'Dikkat'} +{m.heatGain}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={wait > 0 || !sponsorVal || !targetVal || sponsorVal === targetVal}
+                        onClick={() => runAction((d) => orgExecuteProxyMission(d, sponsorVal, targetVal, m.id))}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 disabled:opacity-35 text-[9.5px] font-bold text-white whitespace-nowrap shrink-0 transition"
+                      >
+                        {wait > 0 ? `${wait}g` : isEn ? 'Accept' : 'Üstlen'}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

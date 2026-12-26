@@ -111,35 +111,43 @@ export const WarDeclarationModal: React.FC<WarDeclarationModalProps> = ({
             </div>
           )}
 
-          {/* 8 Selectable War Justifications */}
-          <div className="space-y-2">
-            <div className="font-semibold text-slate-200">Savaş Gerekçesi Seçin (8)</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {WAR_JUSTIFICATIONS.map((j) => {
-                const active = j.id === justification;
-                return (
-                  <button
-                    key={j.id}
-                    type="button"
-                    onClick={() => setJustification(j.id)}
-                    className={`p-2.5 rounded border text-left transition ${
-                      active
-                        ? 'bg-rose-950/60 border-rose-500 text-rose-100'
-                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-semibold">
-                      <span>{j.nameTR}</span>
-                      <span className="font-mono-num text-[10px] text-amber-300">
-                        Küresel İlişki {j.globalRelationDelta > 0 ? `+${j.globalRelationDelta}` : j.globalRelationDelta}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{j.descTR}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Selectable War Justifications (water_drought appears only during active drought!) */}
+          {(() => {
+            const actorDrought = ((state.countries[state.playerCountryId] as unknown as { activeDroughtUntilDay?: number })?.activeDroughtUntilDay || 0) > state.day;
+            const targetDrought = ((state.countries[targetCountryId] as unknown as { activeDroughtUntilDay?: number })?.activeDroughtUntilDay || 0) > state.day;
+            const hasDrought = actorDrought || targetDrought;
+            const visibleJusts = WAR_JUSTIFICATIONS.filter((j) => j.id !== 'water_drought' || hasDrought);
+            return (
+              <div className="space-y-2">
+                <div className="font-semibold text-slate-200">Savaş Gerekçesi Seçin ({visibleJusts.length})</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {visibleJusts.map((j) => {
+                    const active = j.id === justification;
+                    return (
+                      <button
+                        key={j.id}
+                        type="button"
+                        onClick={() => setJustification(j.id)}
+                        className={`p-2.5 rounded border text-left transition ${
+                          active
+                            ? 'bg-rose-950/60 border-rose-500 text-rose-100'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>{j.nameTR}</span>
+                          <span className="font-mono-num text-[10px] text-amber-300">
+                            Küresel İlişki {j.globalRelationDelta > 0 ? `+${j.globalRelationDelta}` : j.globalRelationDelta}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{j.descTR}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Diplomatic Fallout Preview */}
           <div className="p-3 rounded bg-slate-900 border border-slate-800 space-y-1 text-[11px] text-slate-300">

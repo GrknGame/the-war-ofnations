@@ -1,4 +1,5 @@
 import { Country, GameState, Province } from '../types/game';
+import { computeConscriptionPoolBonus } from '../engine/globalBankingAndGovernance';
 
 export interface ProvincePopulationEntry {
   id: number;
@@ -162,7 +163,8 @@ export function getConscriptionLawShare(country?: Country): number {
   const base = tier === 0 ? 0.012 : tier === 1 ? 0.022 : tier === 2 ? 0.036 : 0.062;
   const mobBonus =
     country?.mobilization === 'general' ? 0.022 : country?.mobilization === 'partial' ? 0.01 : 0;
-  return base + mobBonus;
+  const durationMult = country ? Math.max(0.55, 1 + computeConscriptionPoolBonus(country) * 0.45) : 1;
+  return (base + mobBonus) * durationMult;
 }
 
 export function getCountryConscriptionStatus(state: GameState, countryId: string) {

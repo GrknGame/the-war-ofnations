@@ -72,6 +72,12 @@ const GUIDE_SECTIONS: GuideSection[] = [
         bodyTR: 'Birliklerin savaştan önce ikmal hattına bağlı olmalı ve morali yüksek tutulmalıdır. Askeri akademili/deneyimli generalleri ordulara atamak muharebe gücünü ciddi biçimde artırır.',
         bodyEN: 'Keep armies linked to supply lines with strong morale. Assigning skilled generals directly improves combat efficiency and breakthrough odds.',
       },
+      {
+        headingTR: 'Zorunlu Askerlik ve Savaşa Davet',
+        headingEN: 'Conscription & Inviting Allies',
+        bodyTR: 'Meclis sekmesinden zorunlu askerlik süresini (0/6/12/18 ay) ve sınır ötesi operasyon yetkisini oylayarak piyade havuzunu büyütebilirsin. Ordu sekmesinde aktif savaşların listelenir; müttefik veya rakip ülkeleri isteğe bağlı olarak savaşa davet edebilirsin.',
+        bodyEN: 'Vote on conscription duration (0/6/12/18 months) and cross-border mandates in Parliament to expand infantry pools. Active wars appear inside the Army tab where you can invite allies or rivals to join.',
+      },
     ],
   },
   {
@@ -118,6 +124,18 @@ const GUIDE_SECTIONS: GuideSection[] = [
         bodyTR: 'Faiz oranı ve para politikasıyla enflasyonu ve kur dengesini yönet. Ekonomi, Savunma, İçişleri, Dışişleri ve İstihbarat bakanlarını yeteneklerine göre atayarak ülke genelinde bonuslar kazan.',
         bodyEN: 'Balance interest rates to stabilize inflation and exchange rates. Appoint capable ministers across Economy, Defense, Interior, Foreign Affairs, and Intelligence for national bonuses.',
       },
+      {
+        headingTR: 'Dünya Bankaları & İkili Krediler',
+        headingEN: 'Global Banks & Bilateral Loans',
+        bodyTR: 'Merkez Bankası içindeki "Bankalar" sekmesinden IMF, Dünya Bankası (IBRD), EIB, ADB, IsDB, BRICS NDB ve AfDB kurumlarından veya diğer ülkelerden doğrudan kredi çekebilir ve aktif borçlarını taksitle ya da topluca kapatabilirsin.',
+        bodyEN: 'Inside the Central Bank "Banks" subtab, borrow from the IMF, World Bank (IBRD), EIB, ADB, IsDB, BRICS NDB, AfDB, or request bilateral country-to-country loans and repay them anytime.',
+      },
+      {
+        headingTR: 'Meclis Teklifleri & Bakanlar Kurulu Genelgeleri',
+        headingEN: 'Parliament Motions & Cabinet Directives',
+        bodyTR: 'Mecliste ek vergi, savunma ödeneği, dış borç yetkisi, boğaz yaptırım yasası ve sosyal refah reformu oylanabilir. Kabine sekmesindeki Bakanlar Kurulu Genelgeleriyle kamu hizmetleri, ekonomi, savunma ikmali ve güvenlik hızlıca güçlendirilir.',
+        bodyEN: 'Submit fiscal, defense, foreign credit, strait sovereignty, and welfare bills in Parliament. Execute Cabinet Directives to boost public services, economy, military readiness, diplomacy, or security.',
+      },
     ],
   },
   {
@@ -158,6 +176,12 @@ const GUIDE_SECTIONS: GuideSection[] = [
         bodyTR: 'Muharebe zaferleri ve vilayet işgalleri savaş skorunu artırır. Yeterli skora ulaşıldığında karşı taraftan toprak, tazminat veya ateşkes talep ederek savaşı sonlandırabilirsin.',
         bodyEN: 'Winning battles and occupying provinces raises war score. Once sufficient leverage is reached, negotiate territorial concessions, reparations, or peace.',
       },
+      {
+        headingTR: 'Boğaz Geçiş İhlalleri ve Yaptırımlar',
+        headingEN: 'Strait Violations & Sanctions',
+        bodyTR: 'Kısıtlı, kapalı veya ücretli boğazlardan izinsiz geçen donanmalar otomatik olarak tespit edilir; para cezası kesilir ve boğaz sahibi devletle diplomatik ilişki sert şekilde düşer.',
+        bodyEN: 'Naval fleets entering restricted, closed, or toll straits without permission trigger automatic fines and severe diplomatic penalties with the strait controller.',
+      },
     ],
   },
   {
@@ -195,14 +219,20 @@ const GUIDE_SECTIONS: GuideSection[] = [
       {
         headingTR: 'Kiralık ve Satılık Merkezler',
         headingEN: 'Rented vs Purchased Centers',
-        bodyTR: 'Ülkenin illerinde düşük ön ödemeli Kiralık Merkez ($1.200 + $450/ay kira) veya kirasız Satılık/Mülk Merkez ($4.200) açabilirsin. Kiralık merkezleri sonradan tapusunu alarak satın alabilirsin.',
-        bodyEN: 'Establish either low-upfront Rented Centers ($1,200 + $450/mo rent) or permanent Purchased Centers ($4,200, no rent). Rented centers can be bought out later.',
+        bodyTR: 'Şehrin büyüklüğüne göre fiyatlar değişir; kiralık merkezler düşük peşinatla aylık kira ödeyerek açılır ($650–$2.200 peşinat), satın alınan mülk merkezler ise çok daha yüksek bedelle ($6.500–$24.000) kirasız kalıcı üs sağlar.',
+        bodyEN: 'Pricing scales by province size: rented centers require a low upfront fee ($650–$2,200) plus monthly rent, while owning a permanent rent-free center costs significantly more ($6,500–$24,000).',
       },
       {
-        headingTR: 'Gelir/Gider, Kurallar ve Savaşabilir Üye Limiti',
-        headingEN: 'Ledger, Rules & Combat-Eligible Limit',
-        bodyTR: 'Finans & Bağış sekmesinde aylık aidat, bağış ve dış destek gelirleri ile kira ve bakım giderlerini net olarak görebilirsin. Erkek, kadın ve çocuk/genç üyeler için koyduğun kurallar savaşabilir üye oranını, büyümeyi ve gizliliği etkiler. Ordu kurma sayısı savaşabilir üye havuzunu aşamaz.',
-        bodyEN: 'Track monthly dues, donations, external backing, rents, and upkeep in the Finance ledger. Rules enacted for men, women, and youth adjust combat eligibility, growth, and secrecy. Recruitment cannot exceed your remaining combat-eligible member pool.',
+        headingTR: 'Gelir/Gider, Kurallar, Yasaklar ve Tarihi Örgütler',
+        headingEN: 'Ledger, Rules, Bans & Historical Eras',
+        bodyTR: 'Erkek, kadın ve çocuk/genç üyeler için 30 farklı kural ve yasak (dış evlilik, devlet görevi, telefon, devlet okulu boykotu vb.) belirleyebilirsin. 1914, 1920 ve 1939 senaryolarında döneme özgü tarihi örgütler (Kara El, Bolşevikler, Kuvâ-yi Milliye, IRA, Armia Krajowa vb.) yer alır.',
+        bodyEN: 'Enact 30 distinct rules and strict bans for men, women, and youth. The 1914, 1920, and 1939 scenarios feature era-authentic historical movements (Black Hand, Bolsheviks, Kuva-yi Milliye, IRA, Armia Krajowa, and more).',
+      },
+      {
+        headingTR: 'Örgüt Diplomasisi, Gizli Temas & Vekil Eylemler',
+        headingEN: 'Org Diplomacy, Backchannels & Proxy Missions',
+        bodyTR: 'Sol menüde Ordu sekmesinin hemen altındaki "Diplomasi" butonuyla diğer örgütlerle ittifak kurabilir, 7 farklı gizli devlet teması yürütebilir ve yabancı ülkelerin nakit/silah karşılığı vekil eylem taleplerini üstlenebilirsin.',
+        bodyEN: 'Open the dedicated Diplomacy tab right below Army in the sidebar to forge faction alliances, run 7 covert state backchannel operations, and accept foreign proxy missions for cash, rifles, and ammo.',
       },
       {
         headingTR: 'Silah/Teçhizat, Halk Tanınırlığı ve Ayaklanma',

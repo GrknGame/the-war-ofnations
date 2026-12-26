@@ -19,11 +19,11 @@ export const STATELESS_ORG_ID = 'ORG_PLR';
 
 export const STATELESS_ORG_ALLOWED_UNITS: UnitType[] = ['militia', 'infantry', 'mg_infantry'];
 
-// Center ownership & rent base pricing (scaled by province size via getCenterPricingForProvince)
-export const ORG_CENTER_RENT_COST = 1250;
-export const ORG_CENTER_OWN_COST = 4400;
-export const ORG_CENTER_BUYOUT_COST = 3300;
-export const ORG_CENTER_MONTHLY_RENT = 450;
+// Center ownership & rent base pricing (scaled by province size; owning is ~8.5x-10.9x rent)
+export const ORG_CENTER_RENT_COST = 950;
+export const ORG_CENTER_OWN_COST = 9800;
+export const ORG_CENTER_BUYOUT_COST = 8500;
+export const ORG_CENTER_MONTHLY_RENT = 390;
 export const ORG_CENTER_COST = ORG_CENTER_RENT_COST; // legacy alias
 
 export interface OrgCenterPricing {
@@ -49,39 +49,39 @@ export function getCenterPricingForProvince(prov?: Province | null): OrgCenterPr
   const pop = prov.population || 0;
   if (prov.isCapital || pop >= 6_000_000) {
     return {
-      rentCost: 2850,
-      ownCost: 9800,
-      buyoutCost: 7300,
-      monthlyRent: 1100,
+      rentCost: 2200,
+      ownCost: 24000,
+      buyoutCost: 21000,
+      monthlyRent: 980,
       tierLabelTR: 'Metropol / Başkent',
       tierLabelEN: 'Metro / Capital',
     };
   }
   if (pop >= 2_000_000) {
     return {
-      rentCost: 1950,
-      ownCost: 6900,
-      buyoutCost: 5150,
-      monthlyRent: 740,
+      rentCost: 1500,
+      ownCost: 15500,
+      buyoutCost: 13500,
+      monthlyRent: 650,
       tierLabelTR: 'Büyük İl',
       tierLabelEN: 'Large',
     };
   }
   if (pop >= 500_000) {
     return {
-      rentCost: 1250,
-      ownCost: 4400,
-      buyoutCost: 3300,
-      monthlyRent: 450,
+      rentCost: 950,
+      ownCost: 9800,
+      buyoutCost: 8500,
+      monthlyRent: 390,
       tierLabelTR: 'Orta İl',
       tierLabelEN: 'Medium',
     };
   }
   return {
-    rentCost: 850,
-    ownCost: 2900,
-    buyoutCost: 2150,
-    monthlyRent: 280,
+    rentCost: 650,
+    ownCost: 6500,
+    buyoutCost: 5600,
+    monthlyRent: 240,
     tierLabelTR: 'Küçük İl',
     tierLabelEN: 'Small',
   };
@@ -174,8 +174,11 @@ export type OrgEdictGroup = 'men' | 'women' | 'youth';
 export interface OrgEdictDef {
   id: string;
   group: OrgEdictGroup;
+  kind?: 'rule' | 'ban';
   titleTR: string;
   titleEN: string;
+  descTR?: string;
+  descEN?: string;
   effectTR: string;
   effectEN: string;
   combatRatioDelta: number; // e.g. +0.08 means +8% of followers can fight
@@ -192,8 +195,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_mandatory_training',
     group: 'men',
+    kind: 'rule',
     titleTR: 'Zorunlu Savunma & Disiplin Eğitimi',
     titleEN: 'Mandatory Defense & Drill',
+    descTR: 'Her erkek üye haftada iki gün fiziki eğitim, yakın savunma ve disiplin talimine katılır.',
+    descEN: 'Male members complete twice-weekly fitness, self-defense, and discipline drills.',
     effectTR: 'Savaşabilir Üye +%10 · Moral +4 · Aidat -%5',
     effectEN: 'Eligible Fighters +10% · Morale +4 · Dues -5%',
     combatRatioDelta: 0.10,
@@ -207,8 +213,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_work_contribution',
     group: 'men',
+    kind: 'rule',
     titleTR: 'Düzenli Çalışma & Aidat Yükümlülüğü',
     titleEN: 'Regular Work & Dues Mandate',
+    descTR: 'Gelir sahibi erkek üyeler kazançlarının sabit payını örgüt ortak kasasına aktarır.',
+    descEN: 'Working male members remit a fixed share of earnings to the common fund.',
     effectTR: 'Aidat Geliri +%24 · Moral -3',
     effectEN: 'Dues Income +24% · Morale -3',
     combatRatioDelta: 0,
@@ -222,8 +231,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_dress_discipline',
     group: 'men',
+    kind: 'rule',
     titleTR: 'Görünüm & Kıyafet Disiplini',
     titleEN: 'Dress & Conduct Code',
+    descTR: 'Sade, dikkat çekmeyen ve birlik duygusunu pekiştiren kıyafet düzeni uygulanır.',
+    descEN: 'Enforces modest, low-profile attire and unified public conduct.',
     effectTR: 'Tanınırlık +4 · Gizlilik +5 · Moral -2',
     effectEN: 'Recognition +4 · Secrecy +5 · Morale -2',
     combatRatioDelta: 0,
@@ -237,8 +249,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_night_curfew',
     group: 'men',
+    kind: 'ban',
     titleTR: 'Gece Hareket & Hücre Gizliliği Yasağı',
     titleEN: 'Night Curfew & Cell Silence',
+    descTR: 'İzinsiz gece çıkışı, kalabalık toplantı ve açık haberleşme kesinlikle yasaktır.',
+    descEN: 'Unauthorized night movement, public gatherings, and open comms are banned.',
     effectTR: 'Gizlilik +8 · Üye Büyümesi -%8',
     effectEN: 'Secrecy +8 · Member Growth -8%',
     combatRatioDelta: 0,
@@ -252,8 +267,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_guild_craft',
     group: 'men',
+    kind: 'rule',
     titleTR: 'Esnaf & Meslek Dayanışma Ağı',
     titleEN: 'Trade Guild & Craft Mandate',
+    descTR: 'Üyeler birbirinin işletmesini destekler; gelir ve topluluk bağlılığı yükselir.',
+    descEN: 'Members trade within a mutual guild network, boosting dues and legitimacy.',
     effectTR: 'Aidat +%16 · Tanınırlık +4 · Savaşabilir -%3',
     effectEN: 'Dues +16% · Recognition +4 · Eligible -3%',
     combatRatioDelta: -0.03,
@@ -267,8 +285,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_strict_oath',
     group: 'men',
+    kind: 'ban',
     titleTR: 'Sarsılmaz Sadakat & Ayrılış Yasağı',
     titleEN: 'Iron Oath & Defection Ban',
+    descTR: 'Yemin etmiş üyelerin izinsiz ayrılması veya başka yapıya geçmesi yasaktır.',
+    descEN: 'Sworn members are strictly barred from leaving or joining rival groups.',
     effectTR: 'Gizlilik +7 · Moral -4 · Büyüme -%6',
     effectEN: 'Secrecy +7 · Morale -4 · Growth -6%',
     combatRatioDelta: 0.04,
@@ -282,8 +303,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'men_vice_ban',
     group: 'men',
+    kind: 'ban',
     titleTR: 'Kumar, Alkol & Gösteriş Yasağı',
     titleEN: 'Vice & Luxury Ban',
+    descTR: 'Kumar, alkol, gece eğlencesi ve israf harcamaları örgüt içi yaptırımla yasaklanır.',
+    descEN: 'Gambling, alcohol, and luxury spending are banned under strict penalties.',
     effectTR: 'Tanınırlık +6 · Aidat +%10 · Moral -2',
     effectEN: 'Recognition +6 · Dues +10% · Morale -2',
     combatRatioDelta: 0,
@@ -294,13 +318,70 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
     recognitionDelta: 6,
     monthlyAidCost: 0,
   },
+  {
+    id: 'men_state_service_ban',
+    group: 'men',
+    kind: 'ban',
+    titleTR: 'Devlet Memuriyeti & Resmî Görev Yasağı',
+    titleEN: 'Ban on State Employment',
+    descTR: 'Üyelerin devlet bürokrasisi veya güvenlik kurumlarında görev alması yasaklanır; sızma riski düşer.',
+    descEN: 'Bars members from serving in state agencies to cut infiltration risk.',
+    effectTR: 'Gizlilik +10 · Aidat -%10 · Tanınırlık -4',
+    effectEN: 'Secrecy +10 · Dues -10% · Recognition -4',
+    combatRatioDelta: 0.03,
+    followerGrowthMultDelta: -0.07,
+    duesMultDelta: -0.10,
+    moraleDelta: -2,
+    covertDelta: 10,
+    recognitionDelta: -4,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_unapproved_marriage_ban',
+    group: 'men',
+    kind: 'ban',
+    titleTR: 'İzinsiz Dış Evlilik & Akrabalık Yasağı',
+    titleEN: 'Ban on Unapproved Marriages',
+    descTR: 'Liderlik onayı olmadan örgüt dışı evlilik yapılması yasaktır; iç güvenlik artar ama moral düşer.',
+    descEN: 'Requires leadership approval before marrying outside the organization.',
+    effectTR: 'Gizlilik +6 · Moral -5 · Büyüme -%9',
+    effectEN: 'Secrecy +6 · Morale -5 · Growth -9%',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: -0.09,
+    duesMultDelta: 0.04,
+    moraleDelta: -5,
+    covertDelta: 6,
+    recognitionDelta: -3,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'men_private_comms_ban',
+    group: 'men',
+    kind: 'ban',
+    titleTR: 'Kişisel Telefon & Konum Paylaşımı Yasağı',
+    titleEN: 'Personal Phone & GPS Ban',
+    descTR: 'Hücre evlerinde kişisel akıllı telefon, sosyal medya ve konum verisi taşımak yasaktır.',
+    descEN: 'Bans personal smartphones, social media, and GPS trackers inside safe houses.',
+    effectTR: 'Gizlilik +11 · Büyüme -%5 · Moral -3',
+    effectEN: 'Secrecy +11 · Growth -5% · Morale -3',
+    combatRatioDelta: 0.02,
+    followerGrowthMultDelta: -0.05,
+    duesMultDelta: 0,
+    moraleDelta: -3,
+    covertDelta: 11,
+    recognitionDelta: -1,
+    monthlyAidCost: 0,
+  },
 
   // KADINLAR
   {
     id: 'women_logistics_role',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Lojistik, Sağlık & İaşe Görevlendirmesi',
     titleEN: 'Logistics, Medical & Supply Role',
+    descTR: 'Kadın üyeler sahra sağlık, erzak yönetimi ve aile destek birimlerini yürütür.',
+    descEN: 'Organizes medical care, supply depots, and family logistics teams.',
     effectTR: 'Moral +5 · Tanınırlık +4 · Savaşabilir +%4',
     effectEN: 'Morale +5 · Recognition +4 · Eligible +4%',
     combatRatioDelta: 0.04,
@@ -314,8 +395,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_active_combat',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Kadın Savunma Birliklerine İzin',
     titleEN: 'Authorize Female Combat Units',
+    descTR: 'Gönüllü kadın üyelerin silahlı savunma ve operasyon timlerinde yer almasına izin verir.',
+    descEN: 'Allows volunteer female members to join armed defense and field squads.',
     effectTR: 'Savaşabilir Üye +%14 · Tanınırlık -2 · Gizlilik -3',
     effectEN: 'Eligible Fighters +14% · Recognition -2 · Secrecy -3',
     combatRatioDelta: 0.14,
@@ -329,8 +413,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_strict_seclusion',
     group: 'women',
+    kind: 'ban',
     titleTR: 'Katı Mahremiyet & Dış Temas Kısıtı',
     titleEN: 'Strict Seclusion & Contact Limit',
+    descTR: 'Yabancılarla sosyal temas ve örgüt dışı toplantılar sıkı şekilde sınırlandırılır.',
+    descEN: 'Severely restricts external social contact and outside gatherings.',
     effectTR: 'Gizlilik +8 · Savaşabilir -%6 · Büyüme -%12',
     effectEN: 'Secrecy +8 · Eligible -6% · Growth -12%',
     combatRatioDelta: -0.06,
@@ -344,8 +431,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_family_support',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Aile & Dayanışma Yardım Ağı',
     titleEN: 'Family & Solidarity Support Net',
+    descTR: 'Muhtaç ailelere aylık erzak, bakım ve kira desteği sağlayan düzenli yardım ağı kurulur.',
+    descEN: 'Runs monthly food, housing, and care stipends for member households.',
     effectTR: 'Üye Büyümesi +%18 · Tanınırlık +6 · Gider $220/ay',
     effectEN: 'Growth +18% · Recognition +6 · Cost $220/mo',
     combatRatioDelta: 0,
@@ -359,8 +449,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_education_council',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Kadın İlim & Toplum Meclisi',
     titleEN: 'Women Scholars & Civic Council',
+    descTR: 'Hukuk, sağlık ve eğitim alanında söz sahibi kadın temsilciler meclisi oluşturulur.',
+    descEN: 'Establishes a council of female educators, medics, and community leaders.',
     effectTR: 'Tanınırlık +7 · Büyüme +%12 · Gizlilik -2',
     effectEN: 'Recognition +7 · Growth +12% · Secrecy -2',
     combatRatioDelta: 0,
@@ -374,8 +467,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_artisan_coops',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Üretim, Dokuma & Ev Ekonomisi Kooperatifi',
     titleEN: 'Women Artisan & Craft Co-op',
+    descTR: 'Atölye ve el emeği üretimiyle örgüte düzenli ve meşru gelir kazandırılır.',
+    descEN: 'Generates steady licit income through workshops and craft cooperatives.',
     effectTR: 'Aidat +%18 · Moral +3 · Savaşabilir -%2',
     effectEN: 'Dues +18% · Morale +3 · Eligible -2%',
     combatRatioDelta: -0.02,
@@ -389,8 +485,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'women_intel_couriers',
     group: 'women',
+    kind: 'rule',
     titleTR: 'Gizli Haberleşme & Gözetleme Hücreleri',
     titleEN: 'Covert Courier & Watch Cells',
+    descTR: 'Düşük profilli kurye ve mahalle gözlem ağlarıyla istihbarat akışı sağlanır.',
+    descEN: 'Operates low-profile courier and neighborhood observation networks.',
     effectTR: 'Gizlilik +9 · Moral -1 · Tanınırlık -2',
     effectEN: 'Secrecy +9 · Morale -1 · Recognition -2',
     combatRatioDelta: 0.02,
@@ -401,13 +500,70 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
     recognitionDelta: -2,
     monthlyAidCost: 0,
   },
+  {
+    id: 'women_public_work_ban',
+    group: 'women',
+    kind: 'ban',
+    titleTR: 'Dış İşlerde & Karma Ortamlarda Çalışma Yasağı',
+    titleEN: 'Ban on External Mixed Workplaces',
+    descTR: 'Kadın üyelerin örgüt dışı işletmelerde çalışması yasaklanır; aidat düşer ama gizlilik artar.',
+    descEN: 'Prohibits women from working in outside workplaces, raising secrecy but hurting dues.',
+    effectTR: 'Gizlilik +7 · Aidat -%12 · Tanınırlık -5',
+    effectEN: 'Secrecy +7 · Dues -12% · Recognition -5',
+    combatRatioDelta: -0.04,
+    followerGrowthMultDelta: -0.10,
+    duesMultDelta: -0.12,
+    moraleDelta: -4,
+    covertDelta: 7,
+    recognitionDelta: -5,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_solo_travel_ban',
+    group: 'women',
+    kind: 'ban',
+    titleTR: 'Tek Başına Şehir Dışı Seyahat Yasağı',
+    titleEN: 'Ban on Unescorted Travel',
+    descTR: 'Onaylı refakatçi olmadan il dışı hareket etmek yasaktır.',
+    descEN: 'Bars inter-city travel without an approved organization escort.',
+    effectTR: 'Gizlilik +6 · Moral -4 · Büyüme -%6',
+    effectEN: 'Secrecy +6 · Morale -4 · Growth -6%',
+    combatRatioDelta: -0.02,
+    followerGrowthMultDelta: -0.06,
+    duesMultDelta: 0,
+    moraleDelta: -4,
+    covertDelta: 6,
+    recognitionDelta: -3,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'women_social_media_ban',
+    group: 'women',
+    kind: 'ban',
+    titleTR: 'Kamuya Açık Fotoğraf & Sosyal Medya Yasağı',
+    titleEN: 'Social Media & Photo Ban',
+    descTR: 'Üyelerin yüz, ev veya toplanma görüntülerini dijital ağlarda paylaşması kesinlikle yasaktır.',
+    descEN: 'Strictly bans sharing faces, homes, or meetings on social media.',
+    effectTR: 'Gizlilik +8 · Tanınırlık -2 · Moral -2',
+    effectEN: 'Secrecy +8 · Recognition -2 · Morale -2',
+    combatRatioDelta: 0,
+    followerGrowthMultDelta: -0.04,
+    duesMultDelta: 0,
+    moraleDelta: -2,
+    covertDelta: 8,
+    recognitionDelta: -2,
+    monthlyAidCost: 0,
+  },
 
   // ÇOCUKLAR & GENÇLER
   {
     id: 'youth_education',
     group: 'youth',
+    kind: 'rule',
     titleTR: 'Eğitim, Okuma & Maneviyat/Bilim Okulları',
     titleEN: 'Education & Study Circles',
+    descTR: 'Gençlere ücretsiz derslik, yabancı dil ve temel ilimler eğitimi sağlanır.',
+    descEN: 'Provides free tutoring, language classes, and core study circles.',
     effectTR: 'Tanınırlık +8 · Büyüme +%16 · Gider $250/ay',
     effectEN: 'Recognition +8 · Growth +16% · Cost $250/mo',
     combatRatioDelta: 0,
@@ -421,8 +577,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_strict_protection',
     group: 'youth',
+    kind: 'ban',
     titleTR: 'Çocuklara Çatışma Yasağı (Koruma İlkesi)',
     titleEN: 'Youth Combat Ban (Protection)',
+    descTR: 'Reşit olmayanların silahlı görev ve tehlikeli eylemlere katılması kesinlikle yasaktır.',
+    descEN: 'Strictly bans minors from armed roles or dangerous field operations.',
     effectTR: 'Tanınırlık +9 · Moral +4 · Savaşabilir -%4',
     effectEN: 'Recognition +9 · Morale +4 · Eligible -4%',
     combatRatioDelta: -0.04,
@@ -436,8 +595,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_scouts',
     group: 'youth',
+    kind: 'rule',
     titleTR: 'Gençlik İzci & Haberleşme Teşkilatı',
     titleEN: 'Youth Scouts & Courier Network',
+    descTR: 'Gençler doğa eğitimi, ilk yardım ve güvenli mesaj aktarımı görevleri üstlenir.',
+    descEN: 'Trains youth in scouting, first aid, and safe local courier work.',
     effectTR: 'Gizlilik +6 · Savaşabilir +%5 · Büyüme +%8',
     effectEN: 'Secrecy +6 · Eligible +5% · Growth +8%',
     combatRatioDelta: 0.05,
@@ -451,8 +613,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_media_ban',
     group: 'youth',
+    kind: 'ban',
     titleTR: 'Dış Medya, Sokak & Teknoloji Yasağı',
     titleEN: 'External Media & Street Restriction',
+    descTR: 'İnternet kafeler, kontrolsüz yayınlar ve örgüt dışı sokak grupları yasaklanır.',
+    descEN: 'Bans unmanaged broadcasts, internet cafes, and outside street gangs.',
     effectTR: 'Gizlilik +8 · Moral -4 · Büyüme -%6',
     effectEN: 'Secrecy +8 · Morale -4 · Growth -6%',
     combatRatioDelta: 0,
@@ -466,8 +631,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_vocational_apprentice',
     group: 'youth',
+    kind: 'rule',
     titleTR: 'Çıraklık, Zanaat & Teknik Eğitim',
     titleEN: 'Apprenticeship & Technical Guilds',
+    descTR: 'Gençler tamir, yazılım, elektrik ve marangozluk gibi mesleklere yönlendirilir.',
+    descEN: 'Trains youth in mechanics, trades, electronics, and workshop skills.',
     effectTR: 'Aidat +%14 · Büyüme +%10 · Gider $150/ay',
     effectEN: 'Dues +14% · Growth +10% · Cost $150/mo',
     combatRatioDelta: 0,
@@ -481,8 +649,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_orphan_shelter',
     group: 'youth',
+    kind: 'rule',
     titleTR: 'Yetimhane & Ücretsiz Aşevi Programı',
     titleEN: 'Orphan Shelter & Youth Kitchens',
+    descTR: 'Kimsesiz ve yoksul çocuklara barınma, sıcak yemek ve okul desteği verilir.',
+    descEN: 'Funds shelters, hot meals, and school supplies for vulnerable children.',
     effectTR: 'Tanınırlık +10 · Büyüme +%14 · Gider $280/ay',
     effectEN: 'Recognition +10 · Growth +14% · Cost $280/mo',
     combatRatioDelta: 0,
@@ -496,8 +667,11 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
   {
     id: 'youth_cadre_indoctrination',
     group: 'youth',
+    kind: 'rule',
     titleTR: 'Kadro Yetiştirme & Erken Disiplin Kampı',
     titleEN: 'Youth Cadre & Discipline Camps',
+    descTR: 'Seçilmiş gençlere yoğun ideolojik ve taktik disiplin eğitimi uygulanır.',
+    descEN: 'Runs intensive ideological and tactical camps for selected cadres.',
     effectTR: 'Savaşabilir +%8 · Tanınırlık -6 · Moral -3',
     effectEN: 'Eligible +8% · Recognition -6 · Morale -3',
     combatRatioDelta: 0.08,
@@ -507,6 +681,60 @@ export const ORG_EDICTS_CATALOG: OrgEdictDef[] = [
     covertDelta: 3,
     recognitionDelta: -6,
     monthlyAidCost: 120,
+  },
+  {
+    id: 'youth_state_school_ban',
+    group: 'youth',
+    kind: 'ban',
+    titleTR: 'Devlet Okullarına Gönderme Yasağı',
+    titleEN: 'State School Boycott',
+    descTR: 'Çocukların resmî müfredat okulları yerine yalnızca örgüt dersliklerine gitmesi şart koşulur.',
+    descEN: 'Forbids attending state schools in favor of internal study halls.',
+    effectTR: 'Gizlilik +9 · Tanınırlık -7 · Büyüme -%8',
+    effectEN: 'Secrecy +9 · Recognition -7 · Growth -8%',
+    combatRatioDelta: 0.03,
+    followerGrowthMultDelta: -0.08,
+    duesMultDelta: -0.05,
+    moraleDelta: -3,
+    covertDelta: 9,
+    recognitionDelta: -7,
+    monthlyAidCost: 160,
+  },
+  {
+    id: 'youth_street_gang_ban',
+    group: 'youth',
+    kind: 'ban',
+    titleTR: 'Dış Mahalle & Çete Temas Yasağı',
+    titleEN: 'Ban on Street Gang Contact',
+    descTR: 'Gençlerin yasa dışı sokak grupları ve rakip örgüt gençliğiyle görüşmesi yasaktır.',
+    descEN: 'Bars youth from associating with street gangs or rival youth wings.',
+    effectTR: 'Tanınırlık +5 · Gizlilik +5 · Moral -1',
+    effectEN: 'Recognition +5 · Secrecy +5 · Morale -1',
+    combatRatioDelta: -0.01,
+    followerGrowthMultDelta: 0.04,
+    duesMultDelta: 0,
+    moraleDelta: -1,
+    covertDelta: 5,
+    recognitionDelta: 5,
+    monthlyAidCost: 0,
+  },
+  {
+    id: 'youth_gambling_substance_ban',
+    group: 'youth',
+    kind: 'ban',
+    titleTR: 'Madde, Bahis & Gece Mekanı Yasağı',
+    titleEN: 'Substance, Betting & Nightlife Ban',
+    descTR: 'Tüm bağımlılık yapıcı maddeler, şans oyunları ve gece mekanları sıfır toleransla yasaktır.',
+    descEN: 'Zero-tolerance ban on substances, betting, and late-night venues.',
+    effectTR: 'Tanınırlık +7 · Moral +2 · Aidat +%4',
+    effectEN: 'Recognition +7 · Morale +2 · Dues +4%',
+    combatRatioDelta: 0.02,
+    followerGrowthMultDelta: 0.06,
+    duesMultDelta: 0.04,
+    moraleDelta: 2,
+    covertDelta: 2,
+    recognitionDelta: 7,
+    monthlyAidCost: 0,
   },
 ];
 
@@ -3799,10 +4027,103 @@ export function orgToggleBroker(
   return { ok: true, msgTR, msgEN };
 }
 
+export type OrgBackchannelAction =
+  | 'intel_feel'
+  | 'secret_funding'
+  | 'truce_whisper'
+  | 'bribe_official'
+  | 'safe_passage'
+  | 'arms_blackmarket'
+  | 'false_flag';
+
+export interface OrgBackchannelSpec {
+  id: OrgBackchannelAction;
+  titleTR: string;
+  titleEN: string;
+  descTR: string;
+  descEN: string;
+  cost: number;
+  cooldownDays: number;
+  heatDelta: number;
+}
+
+export const ORG_BACKCHANNEL_CATALOG: OrgBackchannelSpec[] = [
+  {
+    id: 'intel_feel',
+    titleTR: 'Gizli Nabız & İstihbarat Yoklaması',
+    titleEN: 'Intelligence Probe',
+    descTR: 'Aracı diplomatlarla güvenlik riskini ölçer (+4 Gizlilik, +2 Tanınırlık).',
+    descEN: 'Measures state security posture via backchannel envoys (+4 Secrecy, +2 Recognition).',
+    cost: 500,
+    cooldownDays: 16,
+    heatDelta: 0,
+  },
+  {
+    id: 'truce_whisper',
+    titleTR: 'Dolaylı Yumuşama & Ateşkes Sinyali',
+    titleEN: 'De-Escalation Signal',
+    descTR: 'Hedef devletle gerilimi düşürür (-10 Dikkat, +8 İlişki).',
+    descEN: 'Sends indirect calming signals (-10 Heat, +8 Relation).',
+    cost: 1200,
+    cooldownDays: 22,
+    heatDelta: -10,
+  },
+  {
+    id: 'bribe_official',
+    titleTR: 'Bürokrat & Emniyet Rüşvet Ağı',
+    titleEN: 'Bribe Local Officials',
+    descTR: 'Bölgesel operasyonları kolaylaştırır (+7 Gizlilik, -12 Dikkat, düşük ifşa riski).',
+    descEN: 'Smooths local cell operations (+7 Secrecy, -12 Heat, slight exposure risk).',
+    cost: 1600,
+    cooldownDays: 25,
+    heatDelta: -12,
+  },
+  {
+    id: 'safe_passage',
+    titleTR: 'Gizli Sınır Geçiş Koridoru Anlaşması',
+    titleEN: 'Border Safe-Passage Deal',
+    descTR: 'Sevkiyat ve kaçış hatlarını açar (+6 Güç, +5 Gizlilik, -6 Dikkat).',
+    descEN: 'Secures cross-border courier corridors (+6 Power, +5 Secrecy, -6 Heat).',
+    cost: 1450,
+    cooldownDays: 28,
+    heatDelta: -6,
+  },
+  {
+    id: 'secret_funding',
+    titleTR: 'Örtülü Dış Devlet Fonu Talebi',
+    titleEN: 'Request Covert Funding',
+    descTR: 'Yabancı istihbarattan gizli nakit desteği ister (+$2.800–$5.200 olasılığı).',
+    descEN: 'Requests hidden backing from a foreign intelligence channel ($2.8k–$5.2k chance).',
+    cost: 800,
+    cooldownDays: 24,
+    heatDelta: 6,
+  },
+  {
+    id: 'arms_blackmarket',
+    titleTR: 'Karanlık Silah & Mühimmat Temini',
+    titleEN: 'Covert Arms Transfer',
+    descTR: 'Devlet stoklarından gayriresmî piyade tüfeği ve cephane alır (+40 Tüfek, +15 Sandık).',
+    descEN: 'Acquires off-book rifles and ammo (+40 Rifles, +15 Ammo Crates).',
+    cost: 1950,
+    cooldownDays: 30,
+    heatDelta: 10,
+  },
+  {
+    id: 'false_flag',
+    titleTR: 'Provokasyon & Dezenformasyon Dosyası',
+    titleEN: 'False-Flag & Disinfo Leak',
+    descTR: 'Hedef devletin rakibine baskı oluşturur (+8 Güç, +6 Tanınırlık, yüksek dikkat).',
+    descEN: 'Leaks crafted dossier against a rival regime (+8 Power, +6 Recognition, high heat).',
+    cost: 1350,
+    cooldownDays: 32,
+    heatDelta: 14,
+  },
+];
+
 export function orgBackchannelContact(
   state: GameState,
   targetCountryId: string,
-  action: 'intel_feel' | 'secret_funding' | 'truce_whisper'
+  action: OrgBackchannelAction
 ): { ok: boolean; msgTR: string; msgEN: string } {
   const org = state.statelessOrg;
   if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
@@ -3811,9 +4132,10 @@ export function orgBackchannelContact(
   if (!targetC || targetC.id === org.orgId) {
     return { ok: false, msgTR: 'Geçerli bir devlet seç.', msgEN: 'Select a valid state.' };
   }
+  const spec = ORG_BACKCHANNEL_CATALOG.find((x) => x.id === action) || ORG_BACKCHANNEL_CATALOG[0];
   const cdKey = `${targetCountryId}_${action}`;
   const lastDay = org.backchannelCooldownDay![cdKey] ?? -999;
-  const wait = 20 - (state.day - lastDay);
+  const wait = spec.cooldownDays - (state.day - lastDay);
   if (wait > 0) {
     return {
       ok: false,
@@ -3821,23 +4143,23 @@ export function orgBackchannelContact(
       msgEN: `Wait ${wait} more day(s) for this backchannel.`,
     };
   }
-  const cost = action === 'intel_feel' ? 500 : action === 'truce_whisper' ? 1200 : 800;
-  if (org.funding < cost) {
+  if (org.funding < spec.cost) {
     return {
       ok: false,
-      msgTR: `Aracı masrafı için $${cost.toLocaleString('tr-TR')} gerekli.`,
-      msgEN: `$${cost.toLocaleString()} required for intermediary costs.`,
+      msgTR: `Aracı masrafı için $${spec.cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${spec.cost.toLocaleString()} required for intermediary costs.`,
     };
   }
-  org.funding -= cost;
+  org.funding -= spec.cost;
   org.backchannelCooldownDay![cdKey] = state.day;
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
 
   if (action === 'intel_feel') {
     org.covertPower = Math.min(100, org.covertPower + 4);
-    const msgTR = `${targetC.nameTR} diplomatik çevresiyle gizli nabız yoklaması yapıldı (-$${cost.toLocaleString('tr-TR')}): Gizlilik +4.`;
-    const msgEN = `Secret probe with ${targetC.nameEN} intermediaries (-$${cost.toLocaleString()}): Secrecy +4.`;
+    org.recognition = Math.min(100, (org.recognition ?? 12) + 2);
+    const msgTR = `${targetC.nameTR} diplomatik çevresiyle gizli nabız yoklaması yapıldı (-$${spec.cost.toLocaleString('tr-TR')}): Gizlilik +4, Tanınırlık +2.`;
+    const msgEN = `Secret probe with ${targetC.nameEN} intermediaries (-$${spec.cost.toLocaleString()}): Secrecy +4, Recognition +2.`;
     logOrg(org, state.day, msgTR, msgEN);
     return { ok: true, msgTR, msgEN };
   }
@@ -3846,28 +4168,198 @@ export function orgBackchannelContact(
     if (targetC.relations?.[org.orgId]) {
       targetC.relations[org.orgId].score = Math.min(100, targetC.relations[org.orgId].score + 8);
     }
-    const msgTR = `${targetC.nameTR} ile dolaylı yumuşama teması (-$${cost.toLocaleString('tr-TR')}): Dikkat -10.`;
-    const msgEN = `Indirect de-escalation signal sent to ${targetC.nameEN} (-$${cost.toLocaleString()}): Heat -10.`;
+    const msgTR = `${targetC.nameTR} ile dolaylı yumuşama teması (-$${spec.cost.toLocaleString('tr-TR')}): Dikkat -10, İlişki +8.`;
+    const msgEN = `Indirect de-escalation signal sent to ${targetC.nameEN} (-$${spec.cost.toLocaleString()}): Heat -10, Relation +8.`;
     logOrg(org, state.day, msgTR, msgEN);
     return { ok: true, msgTR, msgEN };
   }
-  // secret_funding (cannot ask host country easily)
+  if (action === 'bribe_official') {
+    org.covertPower = Math.min(100, org.covertPower + 7);
+    org.heat = Math.max(0, (org.heat ?? 10) - 12);
+    const exposed = Math.random() < 0.14;
+    if (exposed) {
+      org.heat = Math.min(100, (org.heat ?? 10) + 18);
+      const msgTR = `${targetC.nameTR} rüşvet girişimi kısmen sızdı (-$${spec.cost.toLocaleString('tr-TR')}): Gizlilik +7 ama Dikkat +18!`;
+      const msgEN = `Bribery attempt in ${targetC.nameEN} partially leaked: Secrecy +7, Heat +18!`;
+      logOrg(org, state.day, msgTR, msgEN);
+      return { ok: true, msgTR, msgEN };
+    }
+    const msgTR = `${targetC.nameTR} yerel bürokrasisiyle gizli anlaşma sağlandı (-$${spec.cost.toLocaleString('tr-TR')}): Gizlilik +7, Dikkat -12.`;
+    const msgEN = `Bribed officials in ${targetC.nameEN}: Secrecy +7, Heat -12.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (action === 'safe_passage') {
+    org.orgPower = Math.min(100, (org.orgPower ?? 15) + 6);
+    org.covertPower = Math.min(100, org.covertPower + 5);
+    org.heat = Math.max(0, (org.heat ?? 10) - 6);
+    const msgTR = `${targetC.nameTR} sınır hattında güvenli geçiş koridoru açıldı (-$${spec.cost.toLocaleString('tr-TR')}): Güç +6, Gizlilik +5, Dikkat -6.`;
+    const msgEN = `Safe-passage corridor opened via ${targetC.nameEN}: Power +6, Secrecy +5, Heat -6.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (action === 'arms_blackmarket') {
+    const stock = org.equipmentStock!;
+    stock.rifles = (stock.rifles || 0) + 40;
+    stock.ammoCrates = (stock.ammoCrates || 0) + 15;
+    stock.vests = (stock.vests || 0) + 12;
+    org.heat = Math.min(100, (org.heat ?? 10) + 10);
+    const msgTR = `${targetC.nameTR} karaborsa kanalından +40 Tüfek, +15 Mühimmat, +12 Yelek temin edildi (-$${spec.cost.toLocaleString('tr-TR')}, Dikkat +10).`;
+    const msgEN = `Received +40 Rifles, +15 Ammo, +12 Vests via ${targetC.nameEN} channel (-$${spec.cost.toLocaleString()}, Heat +10).`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  if (action === 'false_flag') {
+    org.orgPower = Math.min(100, (org.orgPower ?? 15) + 8);
+    org.recognition = Math.min(100, (org.recognition ?? 12) + 6);
+    org.heat = Math.min(100, (org.heat ?? 10) + 14);
+    targetC.stability = Math.max(5, targetC.stability - 4);
+    const msgTR = `${targetC.nameTR} üzerinde gizli dezenformasyon & provokasyon uygulandı: Güç +8, Tanınırlık +6, Dikkat +14.`;
+    const msgEN = `Covert disinfo campaign launched on ${targetC.nameEN}: Power +8, Recognition +6, Heat +14.`;
+    logOrg(org, state.day, msgTR, msgEN);
+    return { ok: true, msgTR, msgEN };
+  }
+  // secret_funding
   const isHost = targetCountryId === org.hostCountryId;
-  const okChance = isHost ? 20 : 62;
+  const okChance = isHost ? 20 : 65;
   if (Math.random() * 100 <= okChance) {
-    const grant = Math.round(2800 + Math.random() * 2400);
+    const grant = Math.round(2800 + Math.random() * 2600);
     org.funding += grant;
     if (orgC) orgC.economy.treasury = org.funding;
     org.heat = Math.min(100, (org.heat ?? 10) + 6);
-    const net = grant - cost;
+    const net = grant - spec.cost;
     const msgTR = `${targetC.nameTR} gizli fon sağladı: +$${grant.toLocaleString('tr-TR')} (Net +$${net.toLocaleString('tr-TR')}, Dikkat +6).`;
     const msgEN = `${targetC.nameEN} sent covert backing: +$${grant.toLocaleString()} (Net +$${net.toLocaleString()}, Heat +6).`;
     logOrg(org, state.day, msgTR, msgEN);
     return { ok: true, msgTR, msgEN };
   }
   org.heat = Math.min(100, (org.heat ?? 10) + 5);
-  const msgTR = `${targetC.nameTR} gizli destek talebini reddetti (-$${cost.toLocaleString('tr-TR')}, Dikkat +5).`;
-  const msgEN = `${targetC.nameEN} declined covert funding (-$${cost.toLocaleString()}, Heat +5).`;
+  const msgTR = `${targetC.nameTR} gizli destek talebini reddetti (-$${spec.cost.toLocaleString('tr-TR')}, Dikkat +5).`;
+  const msgEN = `${targetC.nameEN} declined covert funding (-$${spec.cost.toLocaleString()}, Heat +5).`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
+
+// =========================================================================
+// FOREIGN STATE PROXY SUPPORT REQUESTS (Vekil Eylem & Destek Talepleri)
+// =========================================================================
+export type OrgProxyMissionKind = 'intel_leak' | 'sabotage_depot' | 'border_pressure' | 'supply_disrupt';
+
+export interface OrgProxyMissionSpec {
+  id: OrgProxyMissionKind;
+  titleTR: string;
+  titleEN: string;
+  descTR: string;
+  descEN: string;
+  rewardUsd: number;
+  rewardRifles: number;
+  rewardAmmo: number;
+  heatGain: number;
+  cooldownDays: number;
+  powerGain: number;
+}
+
+export const ORG_PROXY_MISSIONS: OrgProxyMissionSpec[] = [
+  {
+    id: 'intel_leak',
+    titleTR: 'Hedef Ülke İstihbarat Sızdırma',
+    titleEN: 'Intel Exfiltration Mission',
+    descTR: 'Sponsor devlet adına karşı devletin askeri/siyasi dosyalarını sızdır.',
+    descEN: 'Leak military/political dossiers of a rival state for a foreign sponsor.',
+    rewardUsd: 4200,
+    rewardRifles: 10,
+    rewardAmmo: 5,
+    heatGain: 10,
+    cooldownDays: 25,
+    powerGain: 4,
+  },
+  {
+    id: 'sabotage_depot',
+    titleTR: 'Lojistik Depo & Altyapı Sabotajı',
+    titleEN: 'Depot & Infra Sabotage',
+    descTR: 'Yabancı devletin rakibine ait ikmal hatlarına gizli sabotaj düzenle.',
+    descEN: 'Conduct covert sabotage against a rival state logistics node.',
+    rewardUsd: 6800,
+    rewardRifles: 25,
+    rewardAmmo: 12,
+    heatGain: 18,
+    cooldownDays: 35,
+    powerGain: 7,
+  },
+  {
+    id: 'border_pressure',
+    titleTR: 'Sınır Hattı Vekil Baskı Eylemi',
+    titleEN: 'Cross-Border Proxy Pressure',
+    descTR: 'Sınır karakolları ve ticaret yolları üzerinde baskı oluştur.',
+    descEN: 'Apply irregular pressure along border crossings and trade arteries.',
+    rewardUsd: 5400,
+    rewardRifles: 20,
+    rewardAmmo: 10,
+    heatGain: 14,
+    cooldownDays: 30,
+    powerGain: 6,
+  },
+  {
+    id: 'supply_disrupt',
+    titleTR: 'Sevkiyat & Konvoy Engelleme',
+    titleEN: 'Convoy & Supply Disruption',
+    descTR: 'Hedef ülkenin enerji veya mühimmat sevkiyatlarını aksat.',
+    descEN: 'Disrupt enemy energy or munitions convoys for hefty sponsor payout.',
+    rewardUsd: 8200,
+    rewardRifles: 30,
+    rewardAmmo: 18,
+    heatGain: 22,
+    cooldownDays: 40,
+    powerGain: 9,
+  },
+];
+
+export function orgExecuteProxyMission(
+  state: GameState,
+  sponsorCountryId: string,
+  targetCountryId: string,
+  missionId: OrgProxyMissionKind
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const sponsor = state.countries[sponsorCountryId];
+  const target = state.countries[targetCountryId];
+  const spec = ORG_PROXY_MISSIONS.find((m) => m.id === missionId);
+  if (!sponsor || !target || !spec || sponsorCountryId === targetCountryId) {
+    return { ok: false, msgTR: 'Geçerli bir sponsor ve hedef ülke seç.', msgEN: 'Select valid sponsor and target countries.' };
+  }
+  const cdKey = `proxy_${missionId}`;
+  const lastDay = org.backchannelCooldownDay![cdKey] ?? -999;
+  const wait = spec.cooldownDays - (state.day - lastDay);
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `Bu vekil eylem için ${wait} gün beklemelisin.`,
+      msgEN: `Wait ${wait} day(s) for this proxy mission.`,
+    };
+  }
+  org.backchannelCooldownDay![cdKey] = state.day;
+  org.funding += spec.rewardUsd;
+  org.equipmentStock!.rifles = (org.equipmentStock!.rifles || 0) + spec.rewardRifles;
+  org.equipmentStock!.ammoCrates = (org.equipmentStock!.ammoCrates || 0) + spec.rewardAmmo;
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + spec.powerGain);
+  org.heat = Math.min(100, (org.heat ?? 10) + spec.heatGain);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  target.stability = Math.max(5, target.stability - 3);
+  target.unrest = Math.min(100, (target.unrest ?? 20) + 4);
+  if (sponsor.relations?.[targetCountryId]) {
+    sponsor.relations[targetCountryId].score = Math.max(-100, sponsor.relations[targetCountryId].score - 5);
+  }
+  if (sponsor.relations?.[org.orgId]) {
+    sponsor.relations[org.orgId].score = Math.min(100, sponsor.relations[org.orgId].score + 10);
+  }
+
+  const msgTR = `${sponsor.nameTR} adına ${target.nameTR} hedefinde "${spec.titleTR}" tamamlandı! +$${spec.rewardUsd.toLocaleString('tr-TR')}, +${spec.rewardRifles} Tüfek, +${spec.rewardAmmo} Mühimmat, Güç +${spec.powerGain}, Dikkat +${spec.heatGain}.`;
+  const msgEN = `Completed "${spec.titleEN}" against ${target.nameEN} for ${sponsor.nameEN}! +$${spec.rewardUsd.toLocaleString()}, +${spec.rewardRifles} Rifles, +${spec.rewardAmmo} Ammo, Power +${spec.powerGain}, Heat +${spec.heatGain}.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+

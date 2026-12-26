@@ -10,6 +10,7 @@ import {
   Ultimatum,
 } from '../types/game';
 import { formatGameDate } from './dynasty';
+import { formatCurrencyAmount } from './currency';
 import { generateRandomDNA } from '../visuals/portrait';
 import { getCountryModifiers, recomputeGlobalRanks } from './state';
 import { adjustCharacterRelation } from './relations';
@@ -391,7 +392,8 @@ export const WAR_JUSTIFICATIONS: Array<{
     | 'ideological'
     | 'defensive'
     | 'puppet'
-    | 'regime_change';
+    | 'regime_change'
+    | 'water_drought';
   nameTR: string;
   descTR: string;
   legitimacyDelta: number;
@@ -417,6 +419,13 @@ export const WAR_JUSTIFICATIONS: Array<{
     descTR: 'Petrol, altın ve kritik maden sahalarını kontrol altına almayı amaçlar.',
     legitimacyDelta: -6,
     globalRelationDelta: -12,
+  },
+  {
+    id: 'water_drought',
+    nameTR: 'Su Krizi & Kuraklık Çatışması',
+    descTR: 'Aktif kuraklık döneminde su kaynakları ve baraj havzalarını güvenceye almak için açılır.',
+    legitimacyDelta: -3,
+    globalRelationDelta: -6,
   },
   {
     id: 'independence',
@@ -467,7 +476,8 @@ export function declareWar(
     | 'ideological'
     | 'defensive'
     | 'puppet'
-    | 'regime_change' = 'territory_claim'
+    | 'regime_change'
+    | 'water_drought' = 'territory_claim'
 ): { ok: boolean; msg: string } {
   const atk = state.countries[attackerId];
   const def = state.countries[defenderId];
@@ -741,7 +751,11 @@ export function attemptForeignCoup(
   if (!owner || !target) return { ok: false, success: false, msg: 'Hedef ülke bulunamadı.' };
   const cost = Math.max(4000, budget);
   if (owner.economy.secretTreasury < cost && owner.economy.treasury < cost) {
-    return { ok: false, success: false, msg: `En az ${cost.toLocaleString()} bütçe gerekli.` };
+    return {
+      ok: false,
+      success: false,
+      msg: `En az ${formatCurrencyAmount(cost, owner, { lang: 'tr' })} bütçe gerekli.`,
+    };
   }
   if (owner.economy.secretTreasury >= cost) owner.economy.secretTreasury -= cost;
   else owner.economy.treasury -= cost;

@@ -185,56 +185,72 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({
     { id: 'stats', label: 'İstatistikler', icon: BarChart3 },
   ];
 
+  const globalPriceIndexPct = useMemo(() => {
+    let sumPct = 0;
+    let count = 0;
+    for (const def of COMMODITY_DEFS) {
+      const wp = worldPrices?.[def.id] ?? def.baseUsd;
+      const pp = prevPrices?.[def.id] ?? wp;
+      if (pp > 0) {
+        sumPct += ((wp - pp) / pp) * 100;
+        count++;
+      }
+    }
+    return count > 0 ? sumPct / count : 0;
+  }, [worldPrices, prevPrices]);
+
+  const nonCoreRationCount = getNonCoreProvincesForRationing(state, playerC.id).length;
+
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
-      <div className="w-full max-w-6xl h-[88vh] cmd-drawer rounded-xl flex flex-col overflow-hidden text-xs text-slate-200">
-        {/* Top Header */}
-        <div className="px-4 py-3 bg-slate-900/85 border-b border-slate-800/80 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-              <Ship className="w-4 h-4" />
+    <div className="pointer-events-auto fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-5">
+      <div className="w-full max-w-6xl h-[89vh] cmd-drawer rounded-2xl flex flex-col overflow-hidden text-xs text-slate-200 border border-slate-700/60 shadow-2xl shadow-black/60">
+        {/* Top Institutional Header */}
+        <div className="relative px-5 py-3.5 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950/40 border-b border-slate-800/90 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-amber-500/20 border border-emerald-400/35 flex items-center justify-center text-emerald-300 shrink-0 shadow-inner">
+              <Ship className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="font-display font-bold text-sm sm:text-base tracking-wide text-amber-400 uppercase truncate">
-                  Uluslararası Ticaret
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-display font-bold text-sm sm:text-base tracking-wider text-slate-50 uppercase truncate">
+                  Uluslararası Ticaret Merkezi
                 </h2>
-                <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap">
-                  · {eraProfile.titleTR}
+                <span className="text-[10px] font-mono-num uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                  {eraProfile.titleTR}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
                 {eraProfile.transportNoteTR}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
             {!safeInit && (
               <button
                 type="button"
                 onClick={() => runAction(() => 'Ticaret altyapısı başlatıldı.')}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-semibold whitespace-nowrap shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0 transition"
               >
                 Piyasayı Başlat
               </button>
             )}
-            <div className="hidden md:grid grid-cols-3 gap-1.5 font-mono-num text-[11px]">
-              <div className="cmd-kpi-cell py-1 px-2.5">
-                <div className="cmd-section-label">Bütçe</div>
-                <div className="text-emerald-400 font-bold text-[11px]">
+            <div className="hidden md:flex items-center divide-x divide-slate-800 rounded-xl bg-slate-950/70 border border-slate-800/80 font-mono-num text-[11px]">
+              <div className="py-1.5 px-3">
+                <div className="text-[9px] uppercase tracking-wider text-slate-500">Hazine</div>
+                <div className="text-emerald-400 font-bold tabular-nums">
                   {formatCurrencyAmount(playerC.economy.treasury, playerC, { compact: true })}
                 </div>
               </div>
-              <div className="cmd-kpi-cell py-1 px-2.5">
-                <div className="cmd-section-label">Döviz Rezervi</div>
-                <div className="text-sky-300 font-bold text-[11px]">
+              <div className="py-1.5 px-3">
+                <div className="text-[9px] uppercase tracking-wider text-slate-500">Döviz Rezervi</div>
+                <div className="text-sky-300 font-bold tabular-nums">
                   ${(tp?.fxReservesUsd ?? 0).toLocaleString('tr-TR')}
                 </div>
               </div>
-              <div className="cmd-kpi-cell py-1 px-2.5">
-                <div className="cmd-section-label">Güvenilirlik</div>
-                <div className="text-amber-300 font-bold text-[11px]">
+              <div className="py-1.5 px-3">
+                <div className="text-[9px] uppercase tracking-wider text-slate-500">Güvenilirlik</div>
+                <div className="text-amber-300 font-bold tabular-nums">
                   %{tp?.tradeReliability ?? 86}
                 </div>
               </div>
@@ -242,7 +258,7 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+              className="p-2 rounded-lg bg-slate-800/70 hover:bg-slate-700/90 text-slate-300 hover:text-white border border-slate-700/50 transition"
               title="Kapat"
             >
               <X className="w-4 h-4" />
@@ -250,25 +266,42 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({
           </div>
         </div>
 
-        {/* 7 Horizontal Navigation Tabs */}
-        <div className="px-3.5 py-2 bg-slate-900/50 border-b border-slate-800/80 shrink-0">
-          <div className="cmd-subtabs flex items-center gap-1 overflow-x-auto">
+        {/* Crisp Underline Navigation Tabs */}
+        <div className="px-4 bg-slate-950/70 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
             {tabs.map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
+              const badgeCount =
+                t.id === 'contracts'
+                  ? myContracts.length
+                  : t.id === 'companies'
+                  ? myCompanies.length
+                  : t.id === 'embargoes'
+                  ? myEmbargoes.length
+                  : 0;
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`flex-1 min-w-fit px-3 py-1.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition ${
+                  className={`relative px-3.5 py-2.5 flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition border-b-2 ${
                     active
-                      ? 'bg-amber-500 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                      ? 'border-amber-400 text-amber-300 bg-amber-500/5'
+                      : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.label}</span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`ml-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono-num tabular-nums ${
+                        active ? 'bg-amber-400/20 text-amber-200' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -276,187 +309,303 @@ export const TradeCenterPanel: React.FC<TradeCenterPanelProps> = ({
         </div>
 
         {localMsg && (
-          <div className="px-4 py-2 bg-slate-900/90 border-b border-emerald-500/40 text-emerald-300 text-[11px] flex items-center justify-between gap-2 shrink-0">
-            <span>{localMsg}</span>
-            <button type="button" onClick={() => setLocalMsg(null)} className="text-slate-400 hover:text-white">
+          <div className="px-5 py-2 bg-emerald-950/50 border-b border-emerald-500/35 text-emerald-200 text-[11px] flex items-center justify-between gap-2 shrink-0">
+            <span className="font-medium">{localMsg}</span>
+            <button type="button" onClick={() => setLocalMsg(null)} className="text-emerald-300/70 hover:text-white">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
         {/* Main Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 bg-slate-950/40">
           {/* TAB 1: DÜNYA PAZARI */}
           {tab === 'market' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
+              {/* 4-Cell Macro Trade KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Küresel Fiyat Endeksi</div>
+                  <div className="mt-1 flex items-baseline gap-2 font-mono-num tabular-nums">
+                    <span className={`text-lg font-bold ${globalPriceIndexPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {globalPriceIndexPct >= 0 ? '+' : ''}
+                      {globalPriceIndexPct.toFixed(2)}%
+                    </span>
+                    <span className="text-[10px] text-slate-500">aylık</span>
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Aktif Sözleşmeler</div>
+                  <div className="mt-1 flex items-baseline gap-2 font-mono-num tabular-nums">
+                    <span className="text-lg font-bold text-slate-100">{myContracts.length}</span>
+                    <span className="text-[10px] text-slate-500">
+                      {myContracts.filter((c) => c.fromCountryId === playerC.id).length} ihr. /{' '}
+                      {myContracts.filter((c) => c.toCountryId === playerC.id).length} ith.
+                    </span>
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Kişisel Kasa (Stokçuluk)</div>
+                  <div className="mt-1 flex items-baseline gap-2 font-mono-num tabular-nums">
+                    <span className="text-lg font-bold text-amber-300">
+                      {formatCurrencyAmount(playerC.economy.secretTreasury || 0, playerC, { compact: true })}
+                    </span>
+                    <span className="text-[10px] text-slate-500">özel hesap</span>
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Karne Uygulanan Bölge</div>
+                  <div className="mt-1 flex items-baseline gap-2 font-mono-num tabular-nums">
+                    <span className="text-lg font-bold text-sky-300">{nonCoreRationCount}</span>
+                    <span className="text-[10px] text-slate-500">
+                      {tp?.rationingCommodities.length || 0} kalem aktif
+                    </span>
+                  </div>
+                </div>
+              </div>
+
               {state.worldMarket && state.worldMarket.activeShocks.length > 0 && (
-                <div className="p-3 rounded bg-rose-950/40 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 rounded-xl bg-rose-950/35 border border-rose-500/35 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-rose-400">Aktif Piyasa Şoku</span>
                   {state.worldMarket.activeShocks.map((sh) => (
-                    <div key={sh.id} className="text-rose-200 font-medium">
-                      Aktif Piyasa Şoku: <b>{sh.title}</b> ({sh.pctDelta > 0 ? `+${sh.pctDelta}%` : `${sh.pctDelta}%`} · {Math.max(0, sh.expiresDay - state.day)} gün)
+                    <div key={sh.id} className="text-rose-200 text-[11px] font-medium">
+                      <span className="font-semibold text-white">{sh.title}</span>{' '}
+                      <span className="font-mono-num text-rose-300">
+                        ({sh.pctDelta > 0 ? `+${sh.pctDelta}%` : `${sh.pctDelta}%`} · {Math.max(0, sh.expiresDay - state.day)} gün)
+                      </span>
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* Quick One-Time Spot Deal Bar */}
-              <div className="p-3 rounded bg-slate-900 border border-slate-800 grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Ticaret Ortağı</label>
-                  <select
-                    value={partnerId}
-                    onChange={(e) => setPartnerId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
-                  >
-                    {tradeCountries.slice(0, 60).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        #{c.globalRank} {c.nameTR}
-                      </option>
-                    ))}
-                  </select>
+              {/* Institutional Spot Order Ticket */}
+              <div className="rounded-2xl bg-slate-900/85 border border-slate-800/90 overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800/80 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Coins className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-200">
+                      Spot İşlem Masası (Tek Seferlik Alım / Satım)
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono-num text-slate-400">
+                    Para Birimi: <b className="text-slate-200">{tp?.preferredCurrency || 'USD'}</b>
+                  </span>
                 </div>
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Emtia</label>
-                  <select
-                    value={spotCommodity}
-                    onChange={(e) => setSpotCommodity(e.target.value as MarketCommodityId)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
-                  >
-                    {COMMODITY_DEFS.map((cd) => {
-                      const pCap = getCountryCommodityTradeCapacity(state, partnerId, cd.id);
-                      const myCap = getCountryCommodityTradeCapacity(state, playerC.id, cd.id);
-                      return (
-                        <option key={cd.id} value={cd.id}>
-                          {cd.labelTR} (Satıcı: {pCap.availableSurplus} · Biz: {myCap.availableSurplus})
+
+                <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-3">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Ticaret Ortağı</label>
+                    <select
+                      value={partnerId}
+                      onChange={(e) => setPartnerId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700/80 focus:border-amber-500/70 rounded-lg px-2.5 py-2 text-slate-100 outline-none transition"
+                    >
+                      {tradeCountries.slice(0, 60).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          #{c.globalRank} {c.nameTR}
                         </option>
-                      );
-                    })}
-                  </select>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-4">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Emtia & Fazla Kapasite</label>
+                    <select
+                      value={spotCommodity}
+                      onChange={(e) => setSpotCommodity(e.target.value as MarketCommodityId)}
+                      className="w-full bg-slate-950 border border-slate-700/80 focus:border-amber-500/70 rounded-lg px-2.5 py-2 text-slate-100 outline-none transition"
+                    >
+                      {COMMODITY_DEFS.map((cd) => {
+                        const pCap = getCountryCommodityTradeCapacity(state, partnerId, cd.id);
+                        const myCap = getCountryCommodityTradeCapacity(state, playerC.id, cd.id);
+                        return (
+                          <option key={cd.id} value={cd.id}>
+                            {cd.labelTR} (Satıcı: {pCap.availableSurplus} · Biz: {myCap.availableSurplus})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Miktar</label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={500}
+                      value={spotQty}
+                      onChange={(e) => setSpotQty(Number(e.target.value))}
+                      className="w-full bg-slate-950 border border-slate-700/80 focus:border-amber-500/70 rounded-lg px-2.5 py-2 text-slate-100 font-mono-num tabular-nums outline-none transition"
+                    />
+                  </div>
+                  <div className="md:col-span-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction((d) =>
+                          executeOneTimeSale(d, playerC.id, partnerId, spotCommodity, spotQty, 'import', tp?.preferredCurrency || 'USD').msg
+                        )
+                      }
+                      className="py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0 transition shadow-sm"
+                    >
+                      Spot Al
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction((d) =>
+                          executeOneTimeSale(d, playerC.id, partnerId, spotCommodity, spotQty, 'export', tp?.preferredCurrency || 'USD').msg
+                        )
+                      }
+                      className="py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0 transition shadow-sm"
+                    >
+                      Spot Sat
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Miktar (Tek Seferlik)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={500}
-                    value={spotQty}
-                    onChange={(e) => setSpotQty(Number(e.target.value))}
-                    className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100 font-mono-num"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction((d) =>
-                      executeOneTimeSale(d, playerC.id, partnerId, spotCommodity, spotQty, 'import', tp?.preferredCurrency || 'USD').msg
-                    )
-                  }
-                  className="py-1.5 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap shrink-0"
-                >
-                  Spot Satın Al
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction((d) =>
-                      executeOneTimeSale(d, playerC.id, partnerId, spotCommodity, spotQty, 'export', tp?.preferredCurrency || 'USD').msg
-                    )
-                  }
-                  className="py-1.5 px-3 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0"
-                >
-                  Spot Mal Sat
-                </button>
-                <div className="md:col-span-5 text-[10px] font-mono-num text-amber-300/90 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
-                  <span>
-                    Tahmini İşlem Tutarı: {formatDualCurrencyPreview((worldPrices?.[spotCommodity] ?? 50) * spotQty, playerC)}
+
+                <div className="px-4 py-2 bg-slate-950/60 border-t border-slate-800/70 text-[10px] font-mono-num tabular-nums flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-emerald-300">
+                    Tahmini İşlem Tutarı: <b className="text-amber-300">{formatDualCurrencyPreview((worldPrices?.[spotCommodity] ?? 50) * spotQty, playerC)}</b>
                   </span>
                   <span className="text-slate-400">
-                    Karşı Taraf: {state.countries[partnerId] ? formatCurrencyAmount((worldPrices?.[spotCommodity] ?? 50) * spotQty, state.countries[partnerId]) : ''}
+                    Karşı Taraf Değeri:{' '}
+                    <b className="text-slate-200">
+                      {state.countries[partnerId] ? formatCurrencyAmount((worldPrices?.[spotCommodity] ?? 50) * spotQty, state.countries[partnerId]) : ''}
+                    </b>
                   </span>
                 </div>
               </div>
 
-              {/* Personal Vault & Occupied Rationing Info Strip */}
-              <div className="p-2.5 rounded bg-slate-900/90 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-amber-300 font-semibold">
-                    Kişisel Kasa: <b className="font-mono-num">{(playerC.economy.secretTreasury || 0).toLocaleString('tr-TR')}</b>
-                  </span>
-                  <span className="text-slate-400">
-                    Stokçuluk yalnızca kendi kişisel hesabınıza mal alıp fiyat yükselince kârla satmanızı sağlar.
-                  </span>
+              {/* World Commodity Exchange Desk */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-200">
+                      Emtia Kotasyonları ({COMMODITY_DEFS.length})
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      · Stokçuluk işlemleri yalnızca kişisel kasanızı kullanır ({formatCurrencyAmount(playerC.economy.secretTreasury || 0, playerC)})
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Yeşil: Dünya fiyatı yükseldi · Yerel fark gümrük & arz etkisini gösterir
+                  </div>
                 </div>
-                <span className="text-sky-300 font-mono-num">
-                  İşgal/Fetih Bölgesi (Karne): <b>{getNonCoreProvincesForRationing(state, playerC.id).length}</b> bölge
-                </span>
-              </div>
 
-              {/* 14 Commodities Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {COMMODITY_DEFS.map((def) => {
-                  const wp = worldPrices?.[def.id] ?? def.baseUsd;
-                  const pp = prevPrices?.[def.id] ?? wp;
-                  const delta = wp - pp;
-                  const lp = localPrices[def.id];
-                  const stock = getCommodityStock(playerC, def.id);
-                  const personalHeld = tp?.personalHoard?.[def.id] || 0;
-                  const isRationed = tp?.rationingCommodities.includes(def.id);
-                  const nonCoreCount = getNonCoreProvincesForRationing(state, playerC.id).length;
-                  return (
-                    <div key={def.id} className="p-3 rounded bg-slate-900 border border-slate-800 space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-semibold text-slate-100">{def.labelTR}</div>
-                          <div className="text-[10px] text-slate-400">
-                            Devlet: <b className="font-mono-num text-slate-200">{stock}</b> · Kişisel: <b className="font-mono-num text-amber-300">{personalHeld}</b> {def.unitTR}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {COMMODITY_DEFS.map((def) => {
+                    const wp = worldPrices?.[def.id] ?? def.baseUsd;
+                    const pp = prevPrices?.[def.id] ?? wp;
+                    const pct = pp > 0 ? ((wp - pp) / pp) * 100 : 0;
+                    const lp = localPrices[def.id];
+                    const localUsd = lp?.localUsd ?? wp;
+                    const spreadPct = wp > 0 ? ((localUsd - wp) / wp) * 100 : 0;
+                    const stock = getCommodityStock(playerC, def.id);
+                    const personalHeld = tp?.personalHoard?.[def.id] || 0;
+                    const isRationed = tp?.rationingCommodities.includes(def.id);
+                    const up = pct >= 0;
+                    return (
+                      <div
+                        key={def.id}
+                        className="group p-3.5 rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 hover:border-slate-700/90 transition flex flex-col gap-3"
+                      >
+                        {/* Top row: name & world quote */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${up ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                              <div className="font-semibold text-[12px] text-slate-100 truncate">{def.labelTR}</div>
+                            </div>
+                            <div className="mt-1 text-[10px] font-mono-num tabular-nums flex items-center gap-2 text-slate-400">
+                              <span>
+                                Devlet <b className="text-slate-200">{stock}</b>
+                              </span>
+                              <span className="text-slate-700">|</span>
+                              <span>
+                                Kişisel <b className="text-amber-300">{personalHeld}</b> {def.unitTR}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num tabular-nums shrink-0">
+                            <div className="text-[14px] font-bold text-slate-50 leading-none">${wp}</div>
+                            <div
+                              className={`mt-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                up ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+                              }`}
+                            >
+                              {up ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+                              <span>
+                                {up ? '+' : ''}
+                                {pct.toFixed(1)}%
+                              </span>
+                            </div>
                           </div>
                         </div>
-                        <div className="text-right font-mono-num">
-                          <div className="text-amber-300 font-bold">Dünya: ${wp}</div>
-                          <div className={`text-[10px] flex items-center justify-end gap-0.5 ${delta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {delta >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                            <span>Yerel: ${lp?.localUsd ?? wp}</span>
+
+                        {/* Middle row: Local vs World Spread Bar */}
+                        <div className="pt-2 border-t border-slate-800/70 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-mono-num tabular-nums">
+                            <span className="text-slate-400">
+                              Yerel Fiyat: <b className="text-slate-200">${localUsd}</b>
+                            </span>
+                            <span className={spreadPct > 2 ? 'text-amber-300' : spreadPct < -2 ? 'text-emerald-300' : 'text-slate-400'}>
+                              Fark: {spreadPct >= 0 ? '+' : ''}
+                              {spreadPct.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div className="h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                spreadPct > 5 ? 'bg-amber-400' : spreadPct < -5 ? 'bg-emerald-400' : 'bg-sky-400'
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(12, 50 + spreadPct * 1.4))}%` }}
+                            />
                           </div>
                         </div>
+
+                        {/* Bottom actions */}
+                        <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => runAction((d) => buyPersonalHoard(d, playerC.id, def.id, 15).msg)}
+                            className="py-1.5 px-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 bg-amber-500/10 border-amber-500/35 text-amber-200 hover:bg-amber-500/20 transition"
+                          >
+                            Al (+15)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={personalHeld <= 0}
+                            onClick={() => runAction((d) => sellPersonalHoard(d, playerC.id, def.id, 15).msg)}
+                            className={`py-1.5 px-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 transition ${
+                              personalHeld > 0
+                                ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200 hover:bg-emerald-500/25'
+                                : 'bg-slate-950/60 border-slate-800/70 text-slate-600 cursor-not-allowed'
+                            }`}
+                          >
+                            Kârla Sat
+                          </button>
+                          <button
+                            type="button"
+                            title={
+                              nonCoreRationCount === 0
+                                ? 'Yalnızca işgal veya fethedilmiş topraklarda karne uygulanabilir'
+                                : 'İşgal bölgelerinde karne'
+                            }
+                            onClick={() => runAction((d) => toggleRationing(d, playerC.id, def.id).msg)}
+                            className={`py-1.5 px-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 transition ${
+                              isRationed
+                                ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
+                                : nonCoreRationCount > 0
+                                ? 'bg-slate-950/70 border-slate-700/80 text-slate-300 hover:bg-slate-800'
+                                : 'bg-slate-950/60 border-slate-800/60 text-slate-500'
+                            }`}
+                          >
+                            {isRationed ? 'Karne Aktif' : `Karne (${nonCoreRationCount})`}
+                          </button>
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-1 text-[10px]">
-                        <button
-                          type="button"
-                          onClick={() => runAction((d) => buyPersonalHoard(d, playerC.id, def.id, 15).msg)}
-                          className="py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 bg-amber-950/50 border-amber-500/40 text-amber-200 hover:bg-amber-900/60"
-                        >
-                          Hesaba Al (+15)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={personalHeld <= 0}
-                          onClick={() => runAction((d) => sellPersonalHoard(d, playerC.id, def.id, 15).msg)}
-                          className={`py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
-                            personalHeld > 0
-                              ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200 hover:bg-emerald-900/60'
-                              : 'bg-slate-950 border-slate-800 text-slate-600 cursor-not-allowed'
-                          }`}
-                        >
-                          Kârla Sat
-                        </button>
-                        <button
-                          type="button"
-                          title={nonCoreCount === 0 ? 'Yalnızca işgal veya fethedilmiş topraklarda karne uygulanabilir' : 'İşgal bölgelerinde karne'}
-                          onClick={() => runAction((d) => toggleRationing(d, playerC.id, def.id).msg)}
-                          className={`py-1 px-1 rounded border font-semibold whitespace-nowrap shrink-0 ${
-                            isRationed
-                              ? 'bg-sky-500/20 border-sky-500 text-sky-300'
-                              : nonCoreCount > 0
-                              ? 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
-                              : 'bg-slate-950 border-slate-800/60 text-slate-500'
-                          }`}
-                        >
-                          {isRationed ? 'Karne Aktif' : `Karne (${nonCoreCount})`}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

@@ -8,6 +8,7 @@ import {
   PeaceOfferTerms,
   Province,
   ResourceType,
+  StrategicStraitId,
   UnitType,
   War,
   WeatherType,
@@ -22,6 +23,7 @@ import { handleBombingOnProvinceConstructions } from './construction';
 import { formatCurrencyAmount } from './currency';
 import { bumpVisibilityRevision } from './unitVisibility';
 import { orgRecruitUnitAtCenter } from './statelessOrg';
+import { checkAndApplyStraitViolation } from './globalBankingAndGovernance';
 import {
   awardBattleExperience,
   getArmyVeteranMultiplier,
@@ -2527,6 +2529,25 @@ export function processMilitaryDaily(state: GameState): NewsItem[] {
         army.targetProvinceId = null;
         if (isNavalUnit(army.unitType)) {
           needNavalPortRefresh = true;
+          if (targetProv.strait) {
+            const viol = checkAndApplyStraitViolation(
+              state,
+              army.ownerId,
+              army.id,
+              targetProv.strait as StrategicStraitId
+            );
+            if (viol.violated && (viol.msgTR || viol.msgEN)) {
+              news.push({
+                id: `STRAIT_VIOL_${state.day}_${army.id}`,
+                day: state.day,
+                dateStr: formatGameDate(state),
+                title: viol.msgTR || viol.msgEN || '',
+                body: viol.msgEN || viol.msgTR || '',
+                category: 'maritime',
+                countryId: army.ownerId,
+              });
+            }
+          }
         } else if (army.ownerId === state.playerCountryId) {
           checkBorderTroopBuildupDialogue(state, army.ownerId, targetProv.id);
         }

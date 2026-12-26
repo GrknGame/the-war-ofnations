@@ -46,6 +46,7 @@ import { processStockMarketMonthly } from './industrialEconomy';
 import {
   generateAiAgreementProposals,
   processAgreementsMonthly,
+  processAiOpenAgreementsMonthly,
   processWorldMarketAndTradeMonthly,
 } from './internationalTrade';
 import {
@@ -78,6 +79,11 @@ import {
   processDamProjectsMonthly,
   processMunicipalitiesMonthly,
 } from './municipalitiesAndAlliances';
+import {
+  processAiStateOrgsAndWarJoinsMonthly,
+  processExternalLoansMonthly,
+  processRandomDroughtMonthly,
+} from './globalBankingAndGovernance';
 import { processWeakStateOrgAidRequestsMonthly } from './orgAidAndPacts';
 import { processLeaderMeetingsDaily } from './leaderMeetings';
 import { processStatelessOrgDaily } from './statelessOrg';
@@ -393,9 +399,11 @@ export function advanceGameDay(
     measureSync('tick', 'runAiWaterAndStraitDecisions', () => runAiWaterAndStraitDecisions(state));
     dailyNews.push(...measureSync('tick', 'processAgreementsMonthly', () => processAgreementsMonthly(state)));
     measureSync('tick', 'generateAiAgreementProposals', () => generateAiAgreementProposals(state));
+    measureSync('tick', 'processAiOpenAgreementsMonthly', () => processAiOpenAgreementsMonthly(state));
     measureSync('tick', 'replenishWeaponInventoriesMonthly', () => replenishWeaponInventoriesMonthly(state));
     measureSync('tick', 'generateAiArmsOffers', () => generateAiArmsOffers(state));
     dailyNews.push(...measureSync('tick', 'processEconomyMonthly', () => processEconomyMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processExternalLoansMonthly', () => processExternalLoansMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processWorldCouncilMonthly', () => processWorldCouncilMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processMigrationMonthly', () => processMigrationMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processEraSpecificEventsMonthly', () => processEraSpecificEventsMonthly(state)));
@@ -450,6 +458,8 @@ export function advanceGameDay(
     });
     dailyNews.push(...measureSync('tick', 'processWeakStateOrgAidRequestsMonthly', () => processWeakStateOrgAidRequestsMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processArmedGroupsMonthly', () => processArmedGroupsMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processAiStateOrgsAndWarJoinsMonthly', () => processAiStateOrgsAndWarJoinsMonthly(state)));
+    dailyNews.push(...measureSync('tick', 'processRandomDroughtMonthly', () => processRandomDroughtMonthly(state)));
     dailyNews.push(...measureSync('tick', 'processAiCoupsAndCivilWarsMonthly', () => processAiCoupsAndCivilWarsMonthly(state)));
     measureSync('tick', 'processProvinceDemographicsMonthly', () => processProvinceDemographicsMonthly(state));
     measureSync('tick', 'runAiMonthlyDecisions', () => runAiMonthlyDecisions(state));

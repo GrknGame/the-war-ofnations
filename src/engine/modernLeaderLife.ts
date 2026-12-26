@@ -1,5 +1,6 @@
 import { Character, Country, GameState, LeaderPsychState, NewsItem } from '../types/game';
 import { formatGameDate } from './dynasty';
+import { formatCurrencyAmount } from './currency';
 import { addCharacterMemory, adjustCharacterRelation, computeCharacterRelation } from './relations';
 import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
 import { generateChildDNA } from '../visuals/portrait';
@@ -333,8 +334,9 @@ export function launchCyberAttack(state: GameState, actorId: string, targetId: s
   const actor = state.countries[actorId];
   const target = state.countries[targetId];
   if (!actor || !target) return { ok: false, msg: 'Ülke bulunamadı.' };
-  if (actor.economy.treasury < 3200) return { ok: false, msg: 'Siber operasyon için 3.200 hazine gerekiyor.' };
-  actor.economy.treasury -= 3200;
+  const cost = 3200;
+  if (actor.economy.treasury < cost) return { ok: false, msg: `Siber operasyon için ${formatCurrencyAmount(cost, actor, { lang: 'tr' })} hazine gerekiyor.` };
+  actor.economy.treasury -= cost;
 
   const mySkill = (state.characters[actor.leaderId]?.stats.intrigue || 25) + (actor.completedTechs.includes('res_int_2') ? 22 : 0);
   const def = target.cyberDefense ?? 40;
@@ -359,8 +361,9 @@ export function compileLeaderDossier(state: GameState, actorId: string, targetId
   const target = state.countries[targetId];
   const targetLeader = target ? state.characters[target.leaderId] : null;
   if (!actor || !target || !targetLeader) return { ok: false, msg: 'Hedef lider bulunamadı.' };
-  if (actor.economy.treasury < 2400) return { ok: false, msg: 'İstihbarat dosyası için 2.400 hazine gerekiyor.' };
-  actor.economy.treasury -= 2400;
+  const cost = 2400;
+  if (actor.economy.treasury < cost) return { ok: false, msg: `İstihbarat dosyası için ${formatCurrencyAmount(cost, actor, { lang: 'tr' })} hazine gerekiyor.` };
+  actor.economy.treasury -= cost;
 
   if (!actor.blackmailDossiers) actor.blackmailDossiers = {};
   const strength = Math.min(98, Math.round(42 + (state.characters[actor.leaderId]?.stats.intrigue || 25) * 0.9 + Math.random() * 20));
@@ -388,7 +391,7 @@ export function blackmailWithDossier(state: GameState, actorId: string, targetId
     } else {
       target.relations[actorId].nonAggressionUntilDay = Math.max(target.relations[actorId].nonAggressionUntilDay, state.day + 730);
     }
-    return { ok: true, msg: `Şantaj işe yaradı! ${target.nameTR} sızıntıyı önlemek için ${tribute} ödedi ve saldırmazlık imzaladı.` };
+    return { ok: true, msg: `Şantaj işe yaradı! ${target.nameTR} sızıntıyı önlemek için ${formatCurrencyAmount(tribute, actor, { lang: 'tr' })} ödedi ve saldırmazlık imzaladı.` };
   }
   if (actor.relations[targetId]) actor.relations[targetId].score = Math.max(-100, actor.relations[targetId].score - 25);
   return { ok: false, msg: `Şantaj dosyası yetersiz kaldı; ${target.nameTR} teklifi reddetti ve ilişkiler gerildi (-25).` };
@@ -398,8 +401,9 @@ export function plantAgencyMole(state: GameState, actorId: string, targetId: str
   const actor = state.countries[actorId];
   const target = state.countries[targetId];
   if (!actor || !target) return { ok: false, msg: 'Ülke bulunamadı.' };
-  if (actor.economy.treasury < 3500) return { ok: false, msg: 'Köstebek yerleştirmek için 3.500 hazine gerekiyor.' };
-  actor.economy.treasury -= 3500;
+  const cost = 3500;
+  if (actor.economy.treasury < cost) return { ok: false, msg: `Köstebek yerleştirmek için ${formatCurrencyAmount(cost, actor, { lang: 'tr' })} hazine gerekiyor.` };
+  actor.economy.treasury -= cost;
   if (!actor.foreignMoles) actor.foreignMoles = [];
   if (actor.foreignMoles.includes(targetId)) return { ok: false, msg: 'Bu ülkede zaten aktif köstebeğimiz var.' };
 
@@ -415,8 +419,9 @@ export function interfereForeignElection(state: GameState, actorId: string, targ
   const actor = state.countries[actorId];
   const target = state.countries[targetId];
   if (!actor || !target) return { ok: false, msg: 'Ülke bulunamadı.' };
-  if (actor.economy.treasury < 3000) return { ok: false, msg: 'Seçim müdahalesi için 3.000 hazine gerekiyor.' };
-  actor.economy.treasury -= 3000;
+  const cost = 3000;
+  if (actor.economy.treasury < cost) return { ok: false, msg: `Seçim müdahalesi için ${formatCurrencyAmount(cost, actor, { lang: 'tr' })} hazine gerekiyor.` };
+  actor.economy.treasury -= cost;
 
   if (Math.random() < 0.62) {
     target.legitimacy = Math.max(10, target.legitimacy - 12);

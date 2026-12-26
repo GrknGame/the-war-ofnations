@@ -367,7 +367,84 @@ export const AGREEMENT_TYPE_LABELS: Record<AgreementType, string> = {
   water_sharing: 'Su Paylaşım Anlaşması',
   transit_rights: 'Stratejik Geçiş Hakkı',
   military_base: 'Askeri Üs & Ortak Tatbikat',
+  defense_alliance: 'Çok Uluslu Savunma İttifakı',
+  military_coalition: 'Ortak Askeri Koalisyon',
+  non_aggression: 'Saldırmazlık & Barış Paktı',
+  economic_union: 'Ekonomik Birlik & Ortak Pazar',
+  customs_union: 'Gümrük Birliği Antlaşması',
+  research_pact: 'Bilim & Teknoloji Ortaklığı',
+  visa_free: 'Vizesiz Seyahat & Kültür Paktı',
+  counter_terror_pact: 'Terör & Örgüt Karşıtı Pakt',
+  arms_control: 'Silahların Kontrolü Antlaşması',
+  maritime_security: 'Deniz Güvenliği Koalisyonu',
+  mutual_aid_pact: 'Karşılıklı Yardımlaşma & Dayanışma Paktı',
+  intelligence_pact: 'Ortak İstihbarat & Güvenlik Ağı',
+  sanctions_shield: 'Ambargo Kalkanı & Serbest Takas Birliği',
+  arms_supply_alliance: 'Silah & Lojistik Tedarik İttifakı',
+  currency_union: 'Ortak Para & Finans Birliği',
+  regional_confederation: 'Bölgesel Konfederasyon & Ortak Cephe',
 };
+
+export const AGREEMENT_TYPE_LABELS_EN: Record<AgreementType, string> = {
+  trade_import: 'Import Agreement',
+  trade_export: 'Export Agreement',
+  barter: 'Barter Trade Pact',
+  free_trade: 'Free Trade Agreement',
+  energy: 'Energy Supply Corridor',
+  water_sharing: 'Water Basin Sharing Treaty',
+  transit_rights: 'Strategic Transit Rights',
+  military_base: 'Military Base & Joint Drills',
+  defense_alliance: 'Multilateral Defense Alliance',
+  military_coalition: 'Joint Military Coalition',
+  non_aggression: 'Non-Aggression & Peace Pact',
+  economic_union: 'Economic Union & Common Market',
+  customs_union: 'Customs Union Treaty',
+  research_pact: 'Science & Tech Research Pact',
+  visa_free: 'Visa-Free & Cultural Accord',
+  counter_terror_pact: 'Counter-Terror & Anti-Org Pact',
+  arms_control: 'Arms Control Treaty',
+  maritime_security: 'Maritime Security Coalition',
+  mutual_aid_pact: 'Mutual Aid & Solidarity Pact',
+  intelligence_pact: 'Joint Intelligence & Security Network',
+  sanctions_shield: 'Sanctions Shield & Clearing Union',
+  arms_supply_alliance: 'Arms & Logistics Supply Alliance',
+  currency_union: 'Common Currency & Monetary Union',
+  regional_confederation: 'Regional Confederation & Joint Front',
+};
+
+export const MULTILATERAL_AGREEMENT_TYPES = new Set<AgreementType>([
+  'defense_alliance',
+  'military_coalition',
+  'non_aggression',
+  'economic_union',
+  'customs_union',
+  'research_pact',
+  'visa_free',
+  'counter_terror_pact',
+  'arms_control',
+  'maritime_security',
+  'mutual_aid_pact',
+  'intelligence_pact',
+  'sanctions_shield',
+  'arms_supply_alliance',
+  'currency_union',
+  'regional_confederation',
+  'free_trade',
+  'energy',
+  'water_sharing',
+  'transit_rights',
+]);
+
+export function isMultilateralAgreementType(type: AgreementType): boolean {
+  return MULTILATERAL_AGREEMENT_TYPES.has(type);
+}
+
+export function getAgreementMembers(ag: TreatyAgreement): string[] {
+  if (ag.memberCountryIds && ag.memberCountryIds.length > 0) {
+    return Array.from(new Set(ag.memberCountryIds));
+  }
+  return Array.from(new Set([ag.fromCountryId, ag.toCountryId].filter(Boolean)));
+}
 
 export interface EraTradeRegime {
   scenarioId: ScenarioId;
@@ -544,6 +621,280 @@ export function initializeInternationalTrade(state: GameState): void {
     } else if (!c.economy.tradeProfile.personalHoard) {
       c.economy.tradeProfile.personalHoard = {};
     }
+  }
+
+  seedWorldMultilateralAgreements(state);
+}
+
+export function seedWorldMultilateralAgreements(state: GameState): void {
+  if (!state.agreements) state.agreements = [];
+  if (state.agreements.some((a) => a.isGlobalSeed)) return;
+
+  const valid = (ids: string[]) => ids.filter((id) => Boolean(state.countries[id]));
+  const addSeed = (spec: {
+    id: string;
+    type: AgreementType;
+    titleTR: string;
+    detailsTR: string;
+    members: string[];
+    openToJoin: boolean;
+    minJoinRelation?: number;
+    maxMembers?: number;
+    years?: number;
+  }) => {
+    const members = valid(spec.members);
+    if (members.length < 2) return;
+    if (state.agreements!.some((a) => a.id === spec.id)) return;
+    const years = spec.years ?? 10;
+    state.agreements!.push({
+      id: spec.id,
+      type: spec.type,
+      fromCountryId: members[0],
+      toCountryId: members[1],
+      memberCountryIds: members,
+      openToJoin: spec.openToJoin,
+      minJoinRelation: spec.minJoinRelation ?? (spec.type === 'defense_alliance' || spec.type === 'military_coalition' ? 10 : -15),
+      maxMembers: spec.maxMembers ?? (spec.openToJoin ? 16 : members.length),
+      durationYears: years,
+      durationMonths: years * 12,
+      remainingMonths: years * 12,
+      createdDay: state.day,
+      expiresDay: state.day + years * 365,
+      status: 'active',
+      titleTR: spec.titleTR,
+      detailsTR: spec.detailsTR,
+      tariffReductionPct: spec.type === 'free_trade' || spec.type === 'customs_union' || spec.type === 'economic_union' ? 60 : undefined,
+      isGlobalSeed: true,
+    });
+  };
+
+  if (state.scenarioId === '1914') {
+    addSeed({
+      id: 'SEED_TRIPLE_ENTENTE_1914',
+      type: 'defense_alliance',
+      titleTR: 'Üçlü İtilaf Savunma İttifakı',
+      detailsTR: 'Avrupa ve deniz güçleri arasında karşılıklı savunma ve seferberlik koordinasyonu.',
+      members: ['GBR', 'FRA', 'RUS'],
+      openToJoin: true,
+      minJoinRelation: 0,
+      maxMembers: 12,
+    });
+    addSeed({
+      id: 'SEED_CENTRAL_POWERS_1914',
+      type: 'defense_alliance',
+      titleTR: 'İttifak Devletleri Paktı',
+      detailsTR: 'Orta Avrupa ve Doğu ekseninde ortak savunma ve ikmal anlaşması.',
+      members: ['DEU', 'AUT', 'TUR'],
+      openToJoin: true,
+      minJoinRelation: 0,
+      maxMembers: 10,
+    });
+    addSeed({
+      id: 'SEED_HAGUE_ARMS_1914',
+      type: 'arms_control',
+      titleTR: 'Lahey Deniz & Barış Sözleşmesi',
+      detailsTR: 'Sivil deniz taşımacılığı ve uluslararası arabuluculuk ilkeleri.',
+      members: ['NLD', 'SWE', 'CHE', 'ESP'],
+      openToJoin: true,
+      minJoinRelation: -20,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_ANGLO_JAPAN_1914',
+      type: 'maritime_security',
+      titleTR: 'İngiliz-Japon Deniz Paktı (Özel)',
+      detailsTR: 'Pasifik ve Hint Okyanusu için kapalı ikili deniz güvenliği antlaşması.',
+      members: ['GBR', 'JPN'],
+      openToJoin: false,
+      maxMembers: 2,
+    });
+  } else if (state.scenarioId === '1920') {
+    addSeed({
+      id: 'SEED_LEAGUE_OF_NATIONS_1920',
+      type: 'non_aggression',
+      titleTR: 'Milletler Cemiyeti Barış Paktı',
+      detailsTR: 'Savaş sonrası ortak güvenlik, silahsızlanma ve diplomasi forumu.',
+      members: ['GBR', 'FRA', 'ITA', 'JPN', 'BEL', 'POL'],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 20,
+    });
+    addSeed({
+      id: 'SEED_LITTLE_ENTENTE_1920',
+      type: 'defense_alliance',
+      titleTR: 'Küçük İtilaf Savunma Paktı',
+      detailsTR: 'Orta Avrupa sınırlarını koruma amaçlı bölgesel savunma bloğu.',
+      members: ['CZE', 'ROU', 'SRB', 'YUG'],
+      openToJoin: false,
+      maxMembers: 4,
+    });
+    addSeed({
+      id: 'SEED_RECONSTRUCTION_TRADE_1920',
+      type: 'free_trade',
+      titleTR: 'Atlantik İmar & Ticaret Fonu',
+      detailsTR: 'Savaş sonrası tahıl, kömür ve liman onarımı için gümrük kolaylığı.',
+      members: ['USA', 'GBR', 'FRA', 'CAN'],
+      openToJoin: true,
+      minJoinRelation: -5,
+      maxMembers: 14,
+    });
+  } else if (state.scenarioId === '1939') {
+    addSeed({
+      id: 'SEED_ALLIES_1939',
+      type: 'military_coalition',
+      titleTR: 'Müttefikler Ortak Savunma Koalisyonu',
+      detailsTR: 'Çok cepheli ortak askeri harekât ve lojistik destek ittifakı.',
+      members: ['GBR', 'FRA', 'POL', 'CAN', 'AUS'],
+      openToJoin: true,
+      minJoinRelation: 5,
+      maxMembers: 18,
+    });
+    addSeed({
+      id: 'SEED_STEEL_PACT_1939',
+      type: 'defense_alliance',
+      titleTR: 'Çelik Paktı & Mihver Bloğu',
+      detailsTR: 'Ağır sanayi ve ortak askeri koordinasyon için kapalı eksen.',
+      members: ['DEU', 'ITA'],
+      openToJoin: false,
+      maxMembers: 4,
+    });
+    addSeed({
+      id: 'SEED_NEUTRAL_TRADE_1939',
+      type: 'customs_union',
+      titleTR: 'Tarafsız Ülkeler Ticaret & Barış Birliği',
+      detailsTR: 'Konvoy güvenliği ve temel emtia arzı için açık gümrük ortaklığı.',
+      members: ['CHE', 'SWE', 'ESP', 'PRT', 'TUR'],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 14,
+    });
+  } else {
+    // 2026 Modern Era rich global treaties (mix of open joinable and closed/exclusive)
+    addSeed({
+      id: 'SEED_NORTH_ATLANTIC_2026',
+      type: 'defense_alliance',
+      titleTR: 'Kuzey Atlantik Savunma Paktı',
+      detailsTR: 'Toplu savunma garantisi, ortak tatbikat ve hava/deniz istihbarat paylaşımı.',
+      members: ['USA', 'GBR', 'DEU', 'FRA', 'ITA', 'TUR', 'POL', 'ESP', 'CAN'],
+      openToJoin: true,
+      minJoinRelation: 10,
+      maxMembers: 20,
+    });
+    addSeed({
+      id: 'SEED_EURO_SINGLE_MARKET_2026',
+      type: 'economic_union',
+      titleTR: 'Avrupa Ortak Pazarı & Gümrük Birliği',
+      detailsTR: 'Üyeler arası düşük tarife, sermaye dolaşımı ve ticaret hacmi artışı.',
+      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'POL', 'SWE', 'GRC'],
+      openToJoin: true,
+      minJoinRelation: 5,
+      maxMembers: 20,
+    });
+    addSeed({
+      id: 'SEED_EURASIA_COOP_2026',
+      type: 'counter_terror_pact',
+      titleTR: 'Avrasya Güvenlik & Örgüt Karşıtı Paktı',
+      detailsTR: 'Sınır aşan örgütler, kaçakçılık ve terör ağlarına karşı ortak istihbarat paktı.',
+      members: ['CHN', 'RUS', 'IND', 'PAK', 'KAZ', 'IRN'],
+      openToJoin: true,
+      minJoinRelation: -5,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_GLOBAL_SCIENCE_2026',
+      type: 'research_pact',
+      titleTR: 'Küresel Bilim, Yapay Zekâ & Çip Ortaklığı',
+      detailsTR: 'Ortak Ar-Ge laboratuvarları, yarı iletken ve temiz enerji teknoloji paylaşımı.',
+      members: ['USA', 'JPN', 'KOR', 'DEU', 'GBR', 'SGP'],
+      openToJoin: true,
+      minJoinRelation: 0,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_MED_VISA_FREE_2026',
+      type: 'visa_free',
+      titleTR: 'Akdeniz & Orta Doğu Vizesiz Kültür Paktı',
+      detailsTR: 'Turizm, ticari dolaşım ve karşılıklı kültürel ilişkileri güçlendiren açık anlaşma.',
+      members: ['TUR', 'AZE', 'GEO', 'JOR', 'TUN'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 14,
+    });
+    addSeed({
+      id: 'SEED_MARITIME_SHIELD_2026',
+      type: 'maritime_security',
+      titleTR: 'Hint-Pasifik Deniz Güvenliği Koalisyonu',
+      detailsTR: 'Boğaz ve açık deniz ticaret hatlarında ortak devriye ve korsanlık karşıtı önlem.',
+      members: ['USA', 'AUS', 'JPN', 'IND', 'GBR'],
+      openToJoin: false,
+      maxMembers: 5,
+    });
+    addSeed({
+      id: 'SEED_QUAD_ARMS_2026',
+      type: 'arms_control',
+      titleTR: 'Stratejik Nükleer & Füze Sınırlama Sözleşmesi',
+      detailsTR: 'Büyük güçler arasında özel silahlanma tavanı ve şeffaflık anlaşması.',
+      members: ['USA', 'RUS'],
+      openToJoin: false,
+      maxMembers: 2,
+    });
+    addSeed({
+      id: 'SEED_GULF_ENERGY_CLOSED_2026',
+      type: 'energy',
+      titleTR: 'Körfez Özel Enerji İhracat Karteli',
+      detailsTR: 'Seçili enerji üreticileri arasında kapalı üretim ve fiyat koordinasyon anlaşması.',
+      members: ['SAU', 'ARE', 'QAT', 'KWT'],
+      openToJoin: false,
+      maxMembers: 4,
+    });
+    addSeed({
+      id: 'SEED_MUTUAL_AID_2026',
+      type: 'mutual_aid_pact',
+      titleTR: 'Küresel Dayanışma & Yardımlaşma Paktı',
+      detailsTR: 'Kriz dönemlerinde maddi yardım, lojistik destek ve istikrar paylaşımı sağlayan açık birlik.',
+      members: ['BRA', 'ZAF', 'IDN', 'EGY', 'ETH', 'MEX'],
+      openToJoin: true,
+      minJoinRelation: -20,
+      maxMembers: 22,
+    });
+    addSeed({
+      id: 'SEED_SANCTIONS_SHIELD_2026',
+      type: 'sanctions_shield',
+      titleTR: 'Ambargo Kalkanı & Serbest Takas Birliği',
+      detailsTR: 'Yaptırımlara karşı alternatif takas ve finansal dayanışma hattı oluşturan açık pakt.',
+      members: ['RUS', 'IRN', 'CHN', 'BLR', 'VEN'],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_INTEL_FIVE_EYES_2026',
+      type: 'intelligence_pact',
+      titleTR: 'Beş Gözler Özel İstihbarat Ağı',
+      detailsTR: 'Dış katılıma kapalı yüksek düzeyli istihbarat ve siber güvenlik paylaşım koalisyonu.',
+      members: ['USA', 'GBR', 'CAN', 'AUS', 'NZL'],
+      openToJoin: false,
+      maxMembers: 5,
+    });
+    addSeed({
+      id: 'SEED_REGIONAL_CONFED_2026',
+      type: 'regional_confederation',
+      titleTR: 'Türk & Avrasya İş Birliği Konfederasyonu',
+      detailsTR: 'Ortak savunma, ticaret ve diplomatik dayanışma hedefleyen genişlemeye açık konfederasyon.',
+      members: ['TUR', 'AZE', 'KAZ', 'UZB', 'KGZ'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_CURRENCY_UNION_CLOSED_2026',
+      type: 'currency_union',
+      titleTR: 'Avro Bölgesi Merkez Bankaları Birliği',
+      detailsTR: 'Sıkı mali kriterlere tabi kapalı ortak para ve merkez bankası koordinasyon anlaşması.',
+      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'AUT', 'BEL'],
+      openToJoin: false,
+      maxMembers: 7,
+    });
   }
 }
 
@@ -1898,6 +2249,8 @@ export function proposeNewAgreement(
     riverBasinId?: RiverBasinId;
     waterQuotaPct?: number;
     straitIds?: StrategicStraitId[];
+    openToJoin?: boolean;
+    maxMembers?: number;
   }
 ): { ok: boolean; msg: string; agreement?: TreatyAgreement } {
   initializeInternationalTrade(state);
@@ -1978,15 +2331,53 @@ export function proposeNewAgreement(
     detailsTR = `${b} Havzası için %${q} su akışı güvencesi (${years} yıl)`;
   } else if (payload.type === 'transit_rights') {
     detailsTR = `Boğaz, liman ve hava sahası öncelikli geçiş hakkı (${years} yıl)`;
+  } else if (payload.type === 'defense_alliance') {
+    detailsTR = `Çok uluslu karşılıklı savunma garantisi ve askeri koordinasyon (${years} yıl)`;
+  } else if (payload.type === 'military_coalition') {
+    detailsTR = `Ortak harekât ve lojistik destek sağlayan askeri koalisyon (${years} yıl)`;
+  } else if (payload.type === 'non_aggression') {
+    detailsTR = `Karşılıklı saldırmazlık ve diplomatik barış taahhüdü (${years} yıl)`;
+  } else if (payload.type === 'economic_union') {
+    detailsTR = `Ortak pazar, sermaye dolaşımı ve aylık hazine büyüme katkısı (${years} yıl)`;
+  } else if (payload.type === 'customs_union') {
+    detailsTR = `Dış gümrük uyumu ve üyeler arası düşük tarife avantajı (${years} yıl)`;
+  } else if (payload.type === 'research_pact') {
+    detailsTR = `Üyeler arası ortak Ar-Ge ve aylık bilim puanı katkısı (${years} yıl)`;
+  } else if (payload.type === 'visa_free') {
+    detailsTR = `Vizesiz seyahat, turizm ve istikrar artırıcı kültür paktı (${years} yıl)`;
+  } else if (payload.type === 'counter_terror_pact') {
+    detailsTR = `Silahlı örgüt ve kaçakçılığa karşı ortak istihbarat iş birliği (${years} yıl)`;
+  } else if (payload.type === 'arms_control') {
+    detailsTR = `Silahlanma kısıtlaması ve uluslararası gerilimi düşüren anlaşma (${years} yıl)`;
+  } else if (payload.type === 'maritime_security') {
+    detailsTR = `Deniz ticareti hatlarında ortak devriye ve güvenlik koalisyonu (${years} yıl)`;
+  } else if (payload.type === 'mutual_aid_pact') {
+    detailsTR = `Kriz anında karşılıklı maddi destek, ikmal ve dayanışma paktı (${years} yıl)`;
+  } else if (payload.type === 'intelligence_pact') {
+    detailsTR = `Üyeler arası istihbarat paylaşımı, erken uyarı ve güvenlik koordinasyonu (${years} yıl)`;
+  } else if (payload.type === 'sanctions_shield') {
+    detailsTR = `Ambargo ve yaptırımlara karşı ortak takas ve finansal kalkan anlaşması (${years} yıl)`;
+  } else if (payload.type === 'arms_supply_alliance') {
+    detailsTR = `Mühimmat, silah ve lojistik öncelik sağlayan çok uluslu tedarik ittifakı (${years} yıl)`;
+  } else if (payload.type === 'currency_union') {
+    detailsTR = `Ortak finansal istikrar, düşük kur riski ve aylık hazine getirisi (${years} yıl)`;
+  } else if (payload.type === 'regional_confederation') {
+    detailsTR = `Ortak savunma, siyasi uyum ve genişleme odaklı bölgesel konfederasyon (${years} yıl)`;
   } else {
     detailsTR = `Ortak askeri tatbikat ve üs lojistik erişimi (${years} yıl)`;
   }
 
+  const isMultiType = isMultilateralAgreementType(payload.type);
+  const openToJoin = Boolean(payload.openToJoin);
   const ag: TreatyAgreement = {
     id: `AG_${actorId}_${partner.id}_${state.day}_${Math.floor(Math.random() * 9999)}`,
     type: payload.type,
     fromCountryId: actorId,
     toCountryId: partner.id,
+    memberCountryIds: [actorId, partner.id],
+    openToJoin,
+    minJoinRelation: payload.type === 'defense_alliance' || payload.type === 'military_coalition' ? 10 : -15,
+    maxMembers: payload.maxMembers ?? (openToJoin || isMultiType ? 14 : 2),
     resource: res,
     amountPerMonth: qty,
     barterGiveResource: payload.barterGiveResource,
@@ -2015,7 +2406,10 @@ export function proposeNewAgreement(
     riverBasinId: payload.riverBasinId || 'firat',
     waterQuotaPct: payload.waterQuotaPct || 45,
     straitIds: payload.straitIds || ['istanbul_canakkale', 'suez'],
-    tariffReductionPct: payload.type === 'free_trade' ? 60 : undefined,
+    tariffReductionPct:
+      payload.type === 'free_trade' || payload.type === 'customs_union' || payload.type === 'economic_union'
+        ? 60
+        : undefined,
     militaryBaseMonthlyUsd: payload.type === 'military_base' ? 650 : undefined,
     transitFeeDiscountPct: payload.type === 'transit_rights' ? 50 : undefined,
   };
@@ -2024,20 +2418,44 @@ export function proposeNewAgreement(
   state.agreements.unshift(ag);
 
   // Diplomatic & immediate structural bonuses
-  const relGain = payload.type === 'free_trade' || payload.type === 'military_base' ? 8 : 5;
+  const relGain =
+    payload.type === 'defense_alliance' ||
+    payload.type === 'military_coalition' ||
+    payload.type === 'regional_confederation' ||
+    payload.type === 'arms_supply_alliance'
+      ? 14
+      : payload.type === 'free_trade' ||
+        payload.type === 'military_base' ||
+        payload.type === 'economic_union' ||
+        payload.type === 'currency_union'
+      ? 8
+      : 5;
+  const grantAlliance =
+    payload.type === 'defense_alliance' ||
+    payload.type === 'military_coalition' ||
+    payload.type === 'regional_confederation' ||
+    payload.type === 'arms_supply_alliance';
+  const grantNap = payload.type === 'non_aggression' || payload.type === 'arms_control';
+  const expiry = state.day + years * 365;
+  if (!actor.relations) actor.relations = {};
+  if (!partner.relations) partner.relations = {};
   actor.relations[partner.id] = {
     ...(actor.relations[partner.id] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
     score: Math.min(100, (actor.relations[partner.id]?.score ?? 0) + relGain),
-    militaryAccess: payload.type === 'military_base' ? true : Boolean(actor.relations[partner.id]?.militaryAccess),
+    militaryAccess: payload.type === 'military_base' || grantAlliance ? true : Boolean(actor.relations[partner.id]?.militaryAccess),
+    allianceUntilDay: grantAlliance ? Math.max(actor.relations[partner.id]?.allianceUntilDay || 0, expiry) : (actor.relations[partner.id]?.allianceUntilDay || 0),
+    nonAggressionUntilDay: grantNap ? Math.max(actor.relations[partner.id]?.nonAggressionUntilDay || 0, expiry) : (actor.relations[partner.id]?.nonAggressionUntilDay || 0),
   };
   partner.relations[actorId] = {
     ...(partner.relations[actorId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
     score: Math.min(100, (partner.relations[actorId]?.score ?? 0) + relGain),
-    militaryAccess: payload.type === 'military_base' ? true : Boolean(partner.relations[actorId]?.militaryAccess),
+    militaryAccess: payload.type === 'military_base' || grantAlliance ? true : Boolean(partner.relations[actorId]?.militaryAccess),
+    allianceUntilDay: grantAlliance ? Math.max(partner.relations[actorId]?.allianceUntilDay || 0, expiry) : (partner.relations[actorId]?.allianceUntilDay || 0),
+    nonAggressionUntilDay: grantNap ? Math.max(partner.relations[actorId]?.nonAggressionUntilDay || 0, expiry) : (partner.relations[actorId]?.nonAggressionUntilDay || 0),
   };
 
   state.news.unshift(
-    makeNews(state, actorId, 'diplomacy', `${baseTitle} İmzalandı`, `${detailsTR}.`, payload.type === 'free_trade' || payload.type === 'water_sharing')
+    makeNews(state, actorId, 'diplomacy', `${baseTitle} İmzalandı`, `${detailsTR}${openToJoin ? ' (Diğer ülkelerin katılımına açık).' : '.'}`, payload.type === 'free_trade' || payload.type === 'water_sharing' || grantAlliance)
   );
   return { ok: true, msg: `${partner.nameTR} ile ${AGREEMENT_TYPE_LABELS[payload.type]} imzalandı!`, agreement: ag };
 }
@@ -2438,13 +2856,82 @@ export function processAgreementsMonthly(state: GameState): NewsItem[] {
           actorA.economy.treasury -= payA;
           actorB.economy.treasury += convertUsdToCountryTreasury(rentUsd, actorB);
         }
+      } else if (ag.type === 'economic_union' || ag.type === 'customs_union') {
+        const members = getAgreementMembers(ag);
+        const perMemberUsd = ag.type === 'economic_union' ? 320 : 210;
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(perMemberUsd, mc);
+        }
+      } else if (ag.type === 'research_pact') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.researchPoints = (mc.researchPoints || 0) + 6;
+        }
+      } else if (ag.type === 'visa_free') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(95, mc);
+          mc.stability = Math.min(100, (mc.stability || 50) + 0.12);
+        }
+      } else if (ag.type === 'counter_terror_pact') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.stability = Math.min(100, (mc.stability || 50) + 0.18);
+        }
+      } else if (ag.type === 'maritime_security') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(130, mc);
+        }
+      } else if (ag.type === 'mutual_aid_pact' || ag.type === 'sanctions_shield') {
+        const members = getAgreementMembers(ag);
+        const perUsd = ag.type === 'sanctions_shield' ? 190 : 140;
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(perUsd, mc);
+          mc.stability = Math.min(100, (mc.stability || 50) + 0.14);
+        }
+      } else if (ag.type === 'currency_union') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(360, mc);
+        }
+      } else if (ag.type === 'intelligence_pact') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.stability = Math.min(100, (mc.stability || 50) + 0.2);
+          mc.researchPoints = (mc.researchPoints || 0) + 2;
+        }
+      } else if (ag.type === 'arms_supply_alliance' || ag.type === 'regional_confederation') {
+        const members = getAgreementMembers(ag);
+        for (const mId of members) {
+          const mc = state.countries[mId];
+          if (!mc || mc.isExileMode) continue;
+          mc.economy.treasury += convertUsdToCountryTreasury(160, mc);
+          mc.stability = Math.min(100, (mc.stability || 50) + 0.16);
+        }
       }
     }
 
     ag.remainingMonths = Math.max(0, ag.remainingMonths - 1);
     if (ag.remainingMonths <= 0 || ag.expiresDay <= state.day + 1) {
       pushAgreementHistory(state, ag, 'expired', 'Sözleşme süresi başarıyla tamamlandı.');
-      news.push(makeNews(state, actorA.id, 'economy', `Anlaşma Süresi Doldu: ${ag.titleTR}`, `${ag.detailsTR} vadesini tamamladı.`));
+      news.push(makeNews(state, actorA.id, 'diplomacy', `Anlaşma Süresi Doldu: ${ag.titleTR}`, `${ag.detailsTR} vadesini tamamladı.`));
     } else {
       kept.push(ag);
     }
@@ -2452,5 +2939,187 @@ export function processAgreementsMonthly(state: GameState): NewsItem[] {
 
   state.agreements = kept;
   return news;
+}
+
+export function canCountryJoinAgreement(
+  state: GameState,
+  ag: TreatyAgreement,
+  countryId: string
+): { ok: boolean; reasonTR: string; reasonEN: string } {
+  const c = state.countries[countryId];
+  if (!c || c.isExileMode) {
+    return { ok: false, reasonTR: 'Geçersiz ülke.', reasonEN: 'Invalid country.' };
+  }
+  if (ag.status !== 'active') {
+    return { ok: false, reasonTR: 'Anlaşma artık yürürlükte değil.', reasonEN: 'Treaty is no longer active.' };
+  }
+  if (!ag.openToJoin) {
+    return {
+      ok: false,
+      reasonTR: 'Kapalı anlaşma: Yeni ülke katılımına kapalı.',
+      reasonEN: 'Closed treaty: Not open to new members.',
+    };
+  }
+  const members = getAgreementMembers(ag);
+  if (members.includes(countryId)) {
+    return { ok: false, reasonTR: 'Zaten bu anlaşmanın üyesisiniz.', reasonEN: 'Already a member of this treaty.' };
+  }
+  const maxMembers = ag.maxMembers ?? 16;
+  if (members.length >= maxMembers) {
+    return {
+      ok: false,
+      reasonTR: `Üye kapasitesi dolu (${members.length}/${maxMembers}).`,
+      reasonEN: `Member cap reached (${members.length}/${maxMembers}).`,
+    };
+  }
+  for (const mId of members) {
+    const rel = c.relations[mId];
+    if (rel?.atWar || rel?.embargo) {
+      return {
+        ok: false,
+        reasonTR: `Üyelerden biriyle (${state.countries[mId]?.nameTR || mId}) savaş veya ambargo var.`,
+        reasonEN: `At war or embargoed with member ${state.countries[mId]?.nameEN || mId}.`,
+      };
+    }
+  }
+  const minRel = ag.minJoinRelation ?? -15;
+  const hostRel = c.relations[ag.fromCountryId]?.score ?? 0;
+  if (hostRel < minRel) {
+    return {
+      ok: false,
+      reasonTR: `Kurucu ülke ile en az ${minRel} ilişki gerekli (mevcut: ${Math.round(hostRel)}).`,
+      reasonEN: `Requires at least ${minRel} relation with founder (current: ${Math.round(hostRel)}).`,
+    };
+  }
+  return { ok: true, reasonTR: 'Katılım şartları sağlanıyor.', reasonEN: 'Eligible to join.' };
+}
+
+export function joinExistingAgreement(
+  state: GameState,
+  countryId: string,
+  agreementId: string
+): { ok: boolean; msg: string } {
+  if (!state.agreements) return { ok: false, msg: 'Anlaşma bulunamadı.' };
+  const ag = state.agreements.find((a) => a.id === agreementId);
+  const c = state.countries[countryId];
+  if (!ag || !c) return { ok: false, msg: 'Anlaşma veya ülke bulunamadı.' };
+  const check = canCountryJoinAgreement(state, ag, countryId);
+  if (!check.ok) return { ok: false, msg: check.reasonTR };
+
+  const members = getAgreementMembers(ag);
+  members.push(countryId);
+  ag.memberCountryIds = members;
+
+  const expiry = Math.max(state.day + 180, ag.expiresDay);
+  const grantAlliance =
+    ag.type === 'defense_alliance' ||
+    ag.type === 'military_coalition' ||
+    ag.type === 'regional_confederation' ||
+    ag.type === 'arms_supply_alliance';
+  const grantNap = ag.type === 'non_aggression' || ag.type === 'arms_control';
+  if (!c.relations) c.relations = {};
+
+  for (const mId of members) {
+    if (mId === countryId) continue;
+    const m = state.countries[mId];
+    if (!m) continue;
+    if (!m.relations) m.relations = {};
+    const relGain = grantAlliance ? 10 : 5;
+    c.relations[mId] = {
+      ...(c.relations[mId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+      score: Math.min(100, (c.relations[mId]?.score ?? 0) + relGain),
+      allianceUntilDay: grantAlliance ? Math.max(c.relations[mId]?.allianceUntilDay || 0, expiry) : (c.relations[mId]?.allianceUntilDay || 0),
+      nonAggressionUntilDay: grantNap ? Math.max(c.relations[mId]?.nonAggressionUntilDay || 0, expiry) : (c.relations[mId]?.nonAggressionUntilDay || 0),
+      militaryAccess: grantAlliance ? true : Boolean(c.relations[mId]?.militaryAccess),
+    };
+    m.relations[countryId] = {
+      ...(m.relations[countryId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+      score: Math.min(100, (m.relations[countryId]?.score ?? 0) + relGain),
+      allianceUntilDay: grantAlliance ? Math.max(m.relations[countryId]?.allianceUntilDay || 0, expiry) : (m.relations[countryId]?.allianceUntilDay || 0),
+      nonAggressionUntilDay: grantNap ? Math.max(m.relations[countryId]?.nonAggressionUntilDay || 0, expiry) : (m.relations[countryId]?.nonAggressionUntilDay || 0),
+      militaryAccess: grantAlliance ? true : Boolean(m.relations[countryId]?.militaryAccess),
+    };
+  }
+
+  state.news.unshift(
+    makeNews(state, countryId, 'diplomacy', `${c.nameTR}, "${ag.titleTR}" Anlaşmasına Katıldı`, `${ag.titleTR} artık ${members.length} üyeli çok uluslu yapıya ulaştı.`, grantAlliance)
+  );
+  return { ok: true, msg: `${c.nameTR}, "${ag.titleTR}" anlaşmasına katıldı (${members.length} üye)!` };
+}
+
+export function toggleAgreementOpenToJoin(
+  state: GameState,
+  actorId: string,
+  agreementId: string
+): { ok: boolean; msg: string } {
+  const ag = (state.agreements || []).find((a) => a.id === agreementId);
+  if (!ag) return { ok: false, msg: 'Anlaşma bulunamadı.' };
+  const members = getAgreementMembers(ag);
+  if (!members.includes(actorId)) {
+    return { ok: false, msg: 'Yalnızca üye taraflar katılım iznini değiştirebilir.' };
+  }
+  ag.openToJoin = !ag.openToJoin;
+  if (ag.openToJoin && (!ag.maxMembers || ag.maxMembers <= members.length)) {
+    ag.maxMembers = Math.max(12, members.length + 6);
+  }
+  return {
+    ok: true,
+    msg: ag.openToJoin
+      ? `"${ag.titleTR}" artık diğer ülke ve örgütlerin katılımına AÇIK.`
+      : `"${ag.titleTR}" yeni katılıma KAPATILDI.`,
+  };
+}
+
+export function processAiOpenAgreementsMonthly(state: GameState): void {
+  if (!state.agreements) return;
+  const openAgreements = state.agreements.filter((a) => a.status === 'active' && a.openToJoin);
+  const aiCountries = Object.values(state.countries).filter(
+    (c) => !c.isPlayer && !c.isExileMode && !c.isStatelessOrg && !c.id.startsWith('REB_') && c.globalRank <= 120
+  );
+  if (aiCountries.length === 0) return;
+
+  // 1. Up to 1 AI nation may join an existing open agreement per month
+  if (openAgreements.length > 0 && Math.random() < 0.72) {
+    const ag = openAgreements[Math.floor(Math.random() * openAgreements.length)];
+    const candidates = aiCountries.filter((c) => canCountryJoinAgreement(state, ag, c.id).ok);
+    if (candidates.length > 0) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      joinExistingAgreement(state, pick.id, ag.id);
+    }
+  }
+
+  // 2. Occasionally AI powers found a brand-new open multilateral pact (cap at 22 open pacts)
+  if (openAgreements.length < 22 && Math.random() < 0.25) {
+    const founder = aiCountries[Math.floor(Math.random() * Math.min(50, aiCountries.length))];
+    const partnerPool = aiCountries.filter(
+      (c) => c.id !== founder.id && !founder.relations[c.id]?.atWar && !founder.relations[c.id]?.embargo && (founder.relations[c.id]?.score ?? 0) >= 5
+    );
+    if (partnerPool.length > 0) {
+      const partner = partnerPool[Math.floor(Math.random() * partnerPool.length)];
+      const pTypes: AgreementType[] = [
+        'defense_alliance',
+        'military_coalition',
+        'economic_union',
+        'customs_union',
+        'research_pact',
+        'visa_free',
+        'counter_terror_pact',
+        'non_aggression',
+        'mutual_aid_pact',
+        'intelligence_pact',
+        'sanctions_shield',
+        'arms_supply_alliance',
+        'regional_confederation',
+      ];
+      const chosenType = pTypes[Math.floor(Math.random() * pTypes.length)];
+      proposeNewAgreement(state, founder.id, {
+        partnerId: partner.id,
+        type: chosenType,
+        durationYears: 5,
+        openToJoin: true,
+        maxMembers: 16,
+      });
+    }
+  }
 }
 

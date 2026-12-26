@@ -6,14 +6,17 @@ import {
   Check,
   ChevronRight,
   FileSignature,
+  Globe,
   History,
   Inbox,
+  Lock,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   ShieldAlert,
   TrendingUp,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -29,11 +32,17 @@ import {
 } from '../types/game';
 import {
   AGREEMENT_TYPE_LABELS,
+  AGREEMENT_TYPE_LABELS_EN,
+  canCountryJoinAgreement,
   counterAgreementProposal,
+  getAgreementMembers,
   getCountryCommodityTradeCapacity,
+  isMultilateralAgreementType,
+  joinExistingAgreement,
   proposeNewAgreement,
   respondAgreementProposal,
   terminateAgreement,
+  toggleAgreementOpenToJoin,
 } from '../engine/internationalTrade';
 import { cancelTradeContract } from '../engine/economy';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
@@ -42,7 +51,8 @@ import { getCountryNameIntl, useTranslation } from '../i18n/translations';
 import { ActionButton, PanelCard, PillTabs, StatusBadge, StatusTone } from './ui/DesignPrimitives';
 import { DiplomacyActionsBar } from './DiplomacyActionsBar';
 
-type SubTabId = 'active' | 'new' | 'proposals' | 'history';
+type SubTabId = 'active' | 'world' | 'new' | 'proposals' | 'history';
+type WorldSubTabId = 'joinable' | 'closed';
 type SortMode = 'expiring' | 'impact' | 'partner';
 
 interface AgreementsPanelProps {
@@ -146,6 +156,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
 }) => {
   const t = useTranslation(lang);
   const [subTab, setSubTab] = useState<SubTabId>('active');
+  const [worldSubTab, setWorldSubTab] = useState<WorldSubTabId>('joinable');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   // Active filters & detail drawer
@@ -183,6 +194,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const [waterQuotaPct, setWaterQuotaPct] = useState<number>(45);
   const [selectedStrait, setSelectedStrait] = useState<StrategicStraitId>('istanbul_canakkale');
   const [settlementCurrency, setSettlementCurrency] = useState<'USD' | 'EUR' | 'SELLER' | 'BUYER'>('USD');
+  const [openToJoin, setOpenToJoin] = useState<boolean>(true);
 
   // Counter-offer state for incoming proposals
   const [counterId, setCounterId] = useState<string | null>(null);
@@ -190,12 +202,20 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const [counterPriceUsd, setCounterPriceUsd] = useState<number>(75);
   const [counterYears, setCounterYears] = useState<number>(3);
 
+  const typeLabel = (tp: AgreementType) => (lang === 'en' ? AGREEMENT_TYPE_LABELS_EN[tp] : AGREEMENT_TYPE_LABELS[tp]);
+
   const myAgreements = useMemo(
     () =>
-      (state.agreements || []).filter(
-        (a) => a.fromCountryId === state.playerCountryId || a.toCountryId === state.playerCountryId
-      ),
+      (state.agreements || []).filter((a) => getAgreementMembers(a).includes(state.playerCountryId)),
     [state.agreements, state.playerCountryId]
+  );
+  const worldJoinableAgreements = useMemo(
+    () => (state.agreements || []).filter((a) => a.status === 'active' && Boolean(a.openToJoin)),
+    [state.agreements]
+  );
+  const worldClosedAgreements = useMemo(
+    () => (state.agreements || []).filter((a) => a.status === 'active' && !a.openToJoin),
+    [state.agreements]
   );
   const myProposals = useMemo(
     () =>
@@ -356,6 +376,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
 
   const tabItems = [
     { id: 'active' as const, label: t('agTabActive'), count: myAgreements.length + legacyContracts.length, icon: FileSignature },
+    { id: 'world' as const, label: lang === 'en' ? 'World' : 'Dünya', count: worldJoinableAgreements.length + worldClosedAgreements.length, icon: Globe },
     { id: 'new' as const, label: t('agTabNew'), icon: Plus },
     { id: 'proposals' as const, label: t('agTabOffers'), count: myProposals.length, icon: Inbox },
     { id: 'history' as const, label: t('agTabHistory'), count: myHistory.length, icon: History },
@@ -651,14 +672,27 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                   );
                   const isConfirming = confirmTerminateId === ag.id;
 
+                  const members = getAgreementMembers(ag);
+                  const memberNames = members
+                    .map((id) => state.countries[id]?.iso2 || id)
+                    .slice(0, 6)
+                    .join(' · ');
+
                   return (
                     <PanelCard key={ag.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-100 truncate">
-                            {otherC ? getCountryNameIntl(otherC, lang) : otherId} · {AGREEMENT_TYPE_LABELS[ag.type]}
+                            {members.length > 2 ? ag.titleTR : `${otherC ? getCountryNameIntl(otherC, lang) : otherId} · ${typeLabel(ag.type)}`}
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{ag.detailsTR}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500 font-mono-num">
+                            <span className="text-sky-300/90">{members.length} {lang === 'en' ? 'members' : 'üye'} ({memberNames}{members.length > 6 ? '…' : ''})</span>
+                            <span>·</span>
+                            <span className={ag.openToJoin ? 'text-emerald-400' : 'text-slate-400'}>
+                              {ag.openToJoin ? (lang === 'en' ? 'Open to Join' : 'Katılıma Açık') : (lang === 'en' ? 'Closed' : 'Kapalı')}
+                            </span>
+                          </div>
                         </div>
                         <StatusBadge tone={sm.tone}>{sm.label}</StatusBadge>
                       </div>
@@ -749,6 +783,165 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
           </>
         )}
 
+        {/* === WORLD AGREEMENTS TAB (JOINABLE / CLOSED) === */}
+        {subTab === 'world' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0b1220] border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setWorldSubTab('joinable')}
+                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                  worldSubTab === 'joinable'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lang === 'en'
+                  ? `Joinable Treaties (${worldJoinableAgreements.length})`
+                  : `Katılınabilir (${worldJoinableAgreements.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorldSubTab('closed')}
+                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                  worldSubTab === 'closed'
+                    ? 'bg-slate-700 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lang === 'en'
+                  ? `Closed / Exclusive (${worldClosedAgreements.length})`
+                  : `Katılınamaz (${worldClosedAgreements.length})`}
+              </button>
+            </div>
+
+            {worldSubTab === 'joinable' ? (
+              worldJoinableAgreements.length === 0 ? (
+                <PanelCard className="p-6 text-center text-slate-400">
+                  {lang === 'en'
+                    ? 'No open-to-join agreements exist in the world right now.'
+                    : 'Dünyada şu anda katılıma açık anlaşma bulunmuyor.'}
+                </PanelCard>
+              ) : (
+                <div className="space-y-2.5">
+                  {worldJoinableAgreements.map((ag) => {
+                    const members = getAgreementMembers(ag);
+                    const isMember = members.includes(playerC.id);
+                    const check = canCountryJoinAgreement(state, ag, playerC.id);
+                    const memberLabels = members
+                      .slice(0, 8)
+                      .map((id) => state.countries[id]?.nameTR || id)
+                      .join(', ');
+                    return (
+                      <PanelCard key={ag.id} className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-100 leading-snug">{ag.titleTR}</div>
+                            <div className="text-[10px] text-amber-300/90 mt-0.5">
+                              {typeLabel(ag.type)} · {ag.remainingMonths} {lang === 'en' ? 'mo left' : 'ay kaldı'}
+                            </div>
+                          </div>
+                          <span className="font-mono-num tabular-nums text-[10px] text-emerald-300 shrink-0 flex items-center gap-1">
+                            <Users className="w-3 h-3" /> {members.length}/{ag.maxMembers || 16}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{ag.detailsTR}</p>
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="text-[10px] text-slate-400">
+                            <b className="text-slate-300">{t('agMembersLabel')}:</b> {memberLabels}
+                            {members.length > 8 ? ` +${members.length - 8}` : ''}
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-[10px] ${isMember ? 'text-sky-300' : check.ok ? 'text-emerald-400' : 'text-rose-300'}`}>
+                              {isMember
+                                ? (lang === 'en' ? 'You are a member' : 'Bu anlaşmanın üyesisiniz')
+                                : lang === 'en'
+                                ? check.reasonEN
+                                : check.reasonTR}
+                            </span>
+                            {isMember ? (
+                              <ActionButton
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => runAction((d) => toggleAgreementOpenToJoin(d, playerC.id, ag.id).msg)}
+                              >
+                                {lang === 'en' ? 'Close Entry' : 'Katılıma Kapat'}
+                              </ActionButton>
+                            ) : (
+                              <ActionButton
+                                size="xs"
+                                variant="success"
+                                disabled={!check.ok}
+                                onClick={() => runAction((d) => joinExistingAgreement(d, playerC.id, ag.id).msg)}
+                              >
+                                {t('agJoinBtn')}
+                              </ActionButton>
+                            )}
+                          </div>
+                        </div>
+                      </PanelCard>
+                    );
+                  })}
+                </div>
+              )
+            ) : worldClosedAgreements.length === 0 ? (
+              <PanelCard className="p-6 text-center text-slate-400">
+                {lang === 'en'
+                  ? 'No closed/exclusive agreements found.'
+                  : 'Kapalı veya özel anlaşma bulunmuyor.'}
+              </PanelCard>
+            ) : (
+              <div className="space-y-2.5">
+                {worldClosedAgreements.map((ag) => {
+                  const members = getAgreementMembers(ag);
+                  const isMember = members.includes(playerC.id);
+                  const memberLabels = members
+                    .slice(0, 8)
+                    .map((id) => state.countries[id]?.nameTR || id)
+                    .join(', ');
+                  return (
+                    <PanelCard key={ag.id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 flex items-center gap-1.5 leading-snug">
+                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span className="truncate">{ag.titleTR}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {typeLabel(ag.type)} · {ag.remainingMonths} {lang === 'en' ? 'mo left' : 'ay kaldı'}
+                          </div>
+                        </div>
+                        <span className="font-mono-num tabular-nums text-[10px] text-slate-400 shrink-0">
+                          {members.length} {lang === 'en' ? 'members' : 'üye'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">{ag.detailsTR}</p>
+                      <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-slate-500 truncate">
+                          {memberLabels}
+                        </span>
+                        {isMember ? (
+                          <ActionButton
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => runAction((d) => toggleAgreementOpenToJoin(d, playerC.id, ag.id).msg)}
+                          >
+                            {lang === 'en' ? 'Open Entry' : 'Katılıma Aç'}
+                          </ActionButton>
+                        ) : (
+                          <span className="text-[10px] text-rose-300/80 shrink-0">
+                            {lang === 'en' ? 'Closed to join' : 'Katılım kapalı'}
+                          </span>
+                        )}
+                      </div>
+                    </PanelCard>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* === NEW AGREEMENT 4-STEP WIZARD === */}
         {subTab === 'new' && (
           <div className="space-y-3">
@@ -785,14 +978,22 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                     <button
                       key={k}
                       type="button"
-                      onClick={() => setAgType(k)}
+                      onClick={() => {
+                        setAgType(k);
+                        setOpenToJoin(isMultilateralAgreementType(k));
+                      }}
                       className={`p-2.5 rounded-lg border text-left transition-colors ${
                         agType === k
                           ? 'bg-amber-500/15 border-amber-400 text-amber-200'
                           : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-600'
                       }`}
                     >
-                      <div className="font-semibold text-[11px]">{AGREEMENT_TYPE_LABELS[k]}</div>
+                      <div className="font-semibold text-[11px]">{typeLabel(k)}</div>
+                      {isMultilateralAgreementType(k) && (
+                        <div className="text-[9px] text-slate-400 mt-0.5">
+                          {lang === 'en' ? 'Supports multiple nations' : 'Çok uluslu ittifak destekler'}
+                        </div>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1041,6 +1242,23 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                   </div>
                 </div>
 
+                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-emerald-500/50 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={openToJoin}
+                    onChange={(e) => setOpenToJoin(e.target.checked)}
+                    className="mt-0.5 accent-emerald-500"
+                  />
+                  <div className="text-[11px]">
+                    <div className="font-semibold text-slate-100">{t('agOpenToggleLabel')}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {lang === 'en'
+                        ? 'Appears in World Treaties → Joinable so AI and player nations can join.'
+                        : 'Dünyadaki Anlaşmalar → Katılınabilir listesinde görünür; oyuncu ve yapay zeka katılabilir.'}
+                    </div>
+                  </div>
+                </label>
+
                 {supplyBlockedMsg && (
                   <div className="p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-[11px]">
                     {supplyBlockedMsg}
@@ -1064,7 +1282,13 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 <div className="p-3 rounded-lg bg-[#0b1220] border border-slate-800 space-y-1.5 text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-slate-400">Tür</span>
-                    <span className="font-semibold text-slate-100">{AGREEMENT_TYPE_LABELS[agType]}</span>
+                    <span className="font-semibold text-slate-100">{typeLabel(agType)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">{lang === 'en' ? 'Open to Join' : 'Diğer Ülkeler Katılımı'}</span>
+                    <span className={`font-semibold ${openToJoin ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {openToJoin ? (lang === 'en' ? 'Open' : 'Açık') : (lang === 'en' ? 'Closed' : 'Kapalı')}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Muhatap</span>
@@ -1119,6 +1343,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                           waterQuotaPct,
                           straitIds: [selectedStrait],
                           settlementCurrency,
+                          openToJoin,
                         });
                         if (res.ok) {
                           setWizardStep(1);
@@ -1211,6 +1436,27 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                 <div>
                   <span className="text-slate-400 block text-[10px]">Ödeme Birimi</span>
                   <b className="text-slate-100">{selectedAgreement.settlementCode || selectedAgreement.settlementCurrency || 'USD'}</b>
+                </div>
+              </div>
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-400">
+                    {t('agMembersLabel')} ({getAgreementMembers(selectedAgreement).length}/{selectedAgreement.maxMembers || 16})
+                  </span>
+                  <ActionButton
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => runAction((d) => toggleAgreementOpenToJoin(d, playerC.id, selectedAgreement.id).msg)}
+                  >
+                    {selectedAgreement.openToJoin
+                      ? (lang === 'en' ? 'Close to New Members' : 'Yeni Katılıma Kapat')
+                      : (lang === 'en' ? 'Open to New Members' : 'Diğer Ülkelere Aç')}
+                  </ActionButton>
+                </div>
+                <div className="text-[10px] text-slate-300 leading-relaxed">
+                  {getAgreementMembers(selectedAgreement)
+                    .map((id) => state.countries[id]?.nameTR || id)
+                    .join(' · ')}
                 </div>
               </div>
             </PanelCard>

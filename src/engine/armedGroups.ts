@@ -8,7 +8,7 @@ import {
   NewsItem,
   Province,
 } from '../types/game';
-import { ARMED_GROUPS_CATALOG_2026, instantiateArmedGroupFromTemplate } from '../data/armedGroupsCatalog';
+import { getArmedGroupsCatalogForScenario, instantiateArmedGroupFromTemplate } from '../data/armedGroupsCatalog';
 import { getCountryNewspaperProfile } from '../data/worldWaterAndDams';
 import { formatGameDate } from './dynasty';
 import { convertUsdToCountryTreasury } from './internationalTrade';
@@ -84,7 +84,8 @@ export function initializeArmedGroups(state: GameState): void {
   if (!Array.isArray(state.armedGroupAttackMarkers)) state.armedGroupAttackMarkers = [];
   if (!state.countryIntelOnGroups) state.countryIntelOnGroups = {};
 
-  for (const tpl of ARMED_GROUPS_CATALOG_2026) {
+  const catalog = getArmedGroupsCatalogForScenario(state.scenarioId);
+  for (const tpl of catalog) {
     if (!state.armedGroups[tpl.id]) {
       const grp = instantiateArmedGroupFromTemplate(tpl);
       // Seed provinceInfluence onto primary countries' border/rural provinces

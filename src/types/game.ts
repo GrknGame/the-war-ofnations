@@ -585,7 +585,23 @@ export type AgreementType =
   | 'energy'
   | 'water_sharing'
   | 'transit_rights'
-  | 'military_base';
+  | 'military_base'
+  | 'defense_alliance'
+  | 'military_coalition'
+  | 'non_aggression'
+  | 'economic_union'
+  | 'customs_union'
+  | 'research_pact'
+  | 'visa_free'
+  | 'counter_terror_pact'
+  | 'arms_control'
+  | 'maritime_security'
+  | 'mutual_aid_pact'
+  | 'intelligence_pact'
+  | 'sanctions_shield'
+  | 'arms_supply_alliance'
+  | 'currency_union'
+  | 'regional_confederation';
 
 export type AgreementStatus = 'active' | 'expired' | 'breached' | 'cancelled' | 'rejected' | 'suspended' | 'terminated' | 'cancelled_war';
 
@@ -682,6 +698,12 @@ export interface TreatyAgreement {
   tariffReductionPct?: number;
   militaryBaseMonthlyUsd?: number;
   transitFeeDiscountPct?: number;
+  /** Multilateral membership & open-join settings */
+  memberCountryIds?: string[];
+  openToJoin?: boolean;
+  minJoinRelation?: number;
+  maxMembers?: number;
+  isGlobalSeed?: boolean;
 }
 
 export interface AgreementProposal {
@@ -698,6 +720,7 @@ export interface AgreementProposal {
   pricePerUnitUsd?: number;
   durationYears: number;
   riverBasinId?: RiverBasinId;
+  openToJoin?: boolean;
   waterQuotaPct?: number;
   straitIds?: StrategicStraitId[];
   createdDay: number;
@@ -974,7 +997,8 @@ export type WarJustificationId =
   | 'ideological'
   | 'defensive'
   | 'puppet'
-  | 'regime_change';
+  | 'regime_change'
+  | 'water_drought';
 
 export type WeatherType = 'clear' | 'rain' | 'snow' | 'sandstorm' | 'storm';
 

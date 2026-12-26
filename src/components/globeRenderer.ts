@@ -1185,7 +1185,7 @@ export function drawOrthographicGlobe(
   const uz = -sinLat * cosLon;
 
   const showProvinces = zoom >= 1.0 && !(isDragging && zoom < 1.3);
-  const showProvLabels = zoom >= 1.25 && !isDragging;
+  const showProvLabels = zoom >= 2.75 && !isDragging;
   const showProvSubInfo = zoom >= 3.8 && !isDragging;
   const showRivers = zoom >= 1.5 && !isDragging;
   const showCanals = zoom >= 1.8;
@@ -1282,30 +1282,29 @@ export function drawOrthographicGlobe(
   ctx.fillStyle = oceanGrad;
   ctx.fillRect(0, 0, cw, ch);
 
-  // 4b. Animated 3D Ocean Swells & Wave Crests (drawn before continents so land cleanly occludes them)
+  // 4b. Animated 3D Ocean Swells & Wave Crests (batched paths for smooth 60 FPS)
   if (showWaves && !isDragging) {
     const t = wavePhase;
-    // Soft drifting oceanic specular current bands across the sunlit hemisphere
     ctx.save();
     ctx.lineCap = 'round';
-    for (let band = 0; band < 4; band++) {
-      const bandLat = -38 + band * 26 + Math.sin(t * 0.45 + band * 1.7) * 2.5;
+    // Soft drifting oceanic specular current bands (coarse longitude step for low CPU)
+    ctx.beginPath();
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(0.032 + 0.018 * Math.sin(t * 0.7)).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.2, (1.4 + Math.min(2.0, zoom * 0.38)) * effDpr);
+    for (let band = 0; band < 3; band++) {
+      const bandLat = -32 + band * 32 + Math.sin(t * 0.4 + band * 1.7) * 2.2;
       const latRad = bandLat * DEG2RAD;
       const cosB = Math.cos(latRad);
       const sinB = Math.sin(latRad);
-      const bandAlpha = 0.035 + 0.025 * Math.sin(t * 0.8 + band * 1.4);
-      ctx.strokeStyle = `rgba(125, 211, 252, ${bandAlpha.toFixed(3)})`;
-      ctx.lineWidth = Math.max(1.2, (1.4 + Math.min(2.2, zoom * 0.45)) * effDpr);
-      ctx.beginPath();
       let started = false;
-      for (let lon = -180; lon <= 180; lon += 8) {
+      for (let lon = -180; lon <= 180; lon += 16) {
         const lonRad = lon * DEG2RAD;
-        const wobLat = Math.sin(lonRad * 5 + t * 1.15 + band * 2.1) * 0.024;
+        const wobLat = Math.sin(lonRad * 4 + t * 1.05 + band * 2.1) * 0.02;
         const sx0 = cosB * Math.sin(lonRad);
         const sy0 = sinB + wobLat;
         const sz0 = cosB * Math.cos(lonRad);
         const vz = sx0 * fx + sy0 * fy + sz0 * fz;
-        if (vz > 0.08) {
+        if (vz > 0.1) {
           const px = cx + (sx0 * rx + sy0 * ry + sz0 * rz) * radius;
           const py = cy - (sx0 * ux + sy0 * uy + sz0 * uz) * radius;
           if (!started) {
@@ -1318,39 +1317,43 @@ export function drawOrthographicGlobe(
           started = false;
         }
       }
-      ctx.stroke();
     }
+    ctx.stroke();
 
-    // Individual 3D ocean wave-crest arcs & gentle sun glints (attached to planet sphere)
-    const waveLenScale = Math.min(2.1, Math.max(0.75, 0.55 + zoom * 0.34)) * effDpr;
-    const waveW = Math.max(0.75, 1.05 * effDpr);
-    ctx.lineWidth = waveW;
-    for (let i = 0; i < cache.oceanWaves.length; i++) {
-      const w = cache.oceanWaves[i];
-      const vz = w.x * fx + w.y * fy + w.z * fz;
-      if (vz < 0.14) continue;
-      const pulse = 0.5 + 0.5 * Math.sin(t * 1.65 + w.phase);
-      if (pulse < 0.18) continue;
+    // Batched wave crests & sun glints (2 draw calls instead of 280!)
+    const waveLenScale = Math.min(2.0, Math.max(0.75, 0.55 + zoom * 0.32)) * effDpr;
+    ctx.lineWidth = Math.max(0.75, 1.0 * effDpr);
+    const maxWaves = Math.min(cache.oceanWaves.length, zoom < 1.3 ? 110 : 180);
 
-      const baseX = cx + (w.x * rx + w.y * ry + w.z * rz) * radius;
-      const baseY = cy - (w.x * ux + w.y * uy + w.z * uz) * radius;
-      if (baseX < -40 || baseX > cw + 40 || baseY < -40 || baseY > ch + 40) continue;
-
-      const driftX = Math.sin(t * 1.15 + w.phase) * 3.8 * waveLenScale;
-      const driftY = Math.cos(t * 0.9 + w.phase) * 0.8 * waveLenScale;
-      const px = baseX + driftX;
-      const py = baseY + driftY;
-      const hw = (w.isGlint ? 4.2 : 6.4) * w.size * waveLenScale * (0.45 + 0.55 * vz);
-      const crestH = (1.6 + pulse * 1.1) * w.amp * waveLenScale * 0.72;
-      const alpha = (w.isGlint ? 0.2 : 0.13) * pulse * Math.min(1, vz * 1.6);
-
-      ctx.strokeStyle = w.isGlint
-        ? `rgba(186, 230, 253, ${alpha.toFixed(3)})`
-        : `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+    for (let pass = 0; pass < 2; pass++) {
+      const isGlintPass = pass === 1;
       ctx.beginPath();
-      ctx.moveTo(px - hw, py);
-      ctx.quadraticCurveTo(px - hw * 0.48, py - crestH, px, py);
-      ctx.quadraticCurveTo(px + hw * 0.48, py + crestH * 0.65, px + hw, py);
+      ctx.strokeStyle = isGlintPass
+        ? 'rgba(186, 230, 253, 0.17)'
+        : 'rgba(125, 211, 252, 0.11)';
+      for (let i = 0; i < maxWaves; i++) {
+        const w = cache.oceanWaves[i];
+        if (w.isGlint !== isGlintPass) continue;
+        const vz = w.x * fx + w.y * fy + w.z * fz;
+        if (vz < 0.2) continue;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 1.45 + w.phase);
+        if (pulse < 0.3) continue;
+
+        const baseX = cx + (w.x * rx + w.y * ry + w.z * rz) * radius;
+        const baseY = cy - (w.x * ux + w.y * uy + w.z * uz) * radius;
+        if (baseX < -30 || baseX > cw + 30 || baseY < -30 || baseY > ch + 30) continue;
+
+        const driftX = Math.sin(t * 1.05 + w.phase) * 3.4 * waveLenScale;
+        const driftY = Math.cos(t * 0.8 + w.phase) * 0.7 * waveLenScale;
+        const px = baseX + driftX;
+        const py = baseY + driftY;
+        const hw = (isGlintPass ? 4.2 : 6.4) * w.size * waveLenScale * (0.5 + 0.5 * vz);
+        const crestH = (1.4 + pulse * 0.9) * w.amp * waveLenScale * 0.68;
+
+        ctx.moveTo(px - hw, py);
+        ctx.quadraticCurveTo(px - hw * 0.48, py - crestH, px, py);
+        ctx.quadraticCurveTo(px + hw * 0.48, py + crestH * 0.6, px + hw, py);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -1652,7 +1655,7 @@ export function drawOrthographicGlobe(
       ctx.stroke();
     }
 
-    if (showProvLabels && cvz > 0.16 && (zoom >= 1.7 || isSelProv || isHovProv || liveP.owner === playerIso)) {
+    if (showProvLabels && cvz > 0.16 && (zoom >= 2.95 || isSelProv || isHovProv)) {
       visibleProvLabels.push({
         x: scx,
         y: scy,
@@ -2215,7 +2218,7 @@ export function drawOrthographicGlobe(
     const baseFont = zoom >= 6 ? 12.2 : zoom >= 3.5 ? 11.2 : zoom >= 2.2 ? 9.8 : 8.7;
     const pFont = Math.round(baseFont * effDpr);
     const subFont = Math.max(7, Math.round(baseFont * 0.74 * effDpr));
-    const maxLabels = zoom >= 5.0 ? 360 : zoom >= 3.2 ? 240 : zoom >= 2.2 ? 155 : 95;
+    const maxLabels = zoom >= 5.5 ? 240 : zoom >= 4.0 ? 150 : 80;
     let drawn = 0;
 
     for (let i = 0; i < visibleProvLabels.length && drawn < maxLabels; i++) {

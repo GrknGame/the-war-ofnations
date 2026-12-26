@@ -2246,16 +2246,105 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ctx.restore();
       }
 
-      // Coastal shoreline surf & shallow shelf glow (seaward half visible around landmasses)
+      // Realistic ocean bathymetry, polar glacial coolness, sunlight sheen & drifting ripples
+      const ocGrad = ctx.createRadialGradient(
+        curMap.width * 0.48,
+        curMap.height * 0.46,
+        curMap.width * 0.06,
+        curMap.width * 0.5,
+        curMap.height * 0.5,
+        curMap.width * 0.78
+      );
+      ocGrad.addColorStop(0, 'rgba(14, 74, 122, 0.34)');
+      ocGrad.addColorStop(0.45, 'rgba(9, 50, 89, 0.28)');
+      ocGrad.addColorStop(0.82, 'rgba(5, 29, 58, 0.34)');
+      ocGrad.addColorStop(1, 'rgba(4, 21, 42, 0.44)');
+      ctx.fillStyle = ocGrad;
+      ctx.fillRect(vMinX, vMinY, vMaxX - vMinX, vMaxY - vMinY);
+
+      // Subtle polar glacial tint at extreme northern and southern latitudes
+      const polarGrad = ctx.createLinearGradient(0, 0, 0, curMap.height);
+      polarGrad.addColorStop(0, 'rgba(186, 230, 253, 0.14)');
+      polarGrad.addColorStop(0.12, 'rgba(125, 211, 252, 0.04)');
+      polarGrad.addColorStop(0.5, 'rgba(14, 165, 233, 0)');
+      polarGrad.addColorStop(0.88, 'rgba(125, 211, 252, 0.04)');
+      polarGrad.addColorStop(1, 'rgba(186, 230, 253, 0.15)');
+      ctx.fillStyle = polarGrad;
+      ctx.fillRect(vMinX, vMinY, vMaxX - vMinX, vMaxY - vMinY);
+
+      // Soft drifting diagonal sunlight reflection & caustic sheen
+      const sunShift = Math.sin(wavePhase * 0.42) * curMap.width * 0.06;
+      const sunGrad = ctx.createLinearGradient(
+        curMap.width * 0.15 + sunShift,
+        curMap.height * 0.08,
+        curMap.width * 0.72 + sunShift,
+        curMap.height * 0.88
+      );
+      sunGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      sunGrad.addColorStop(0.42, 'rgba(125, 211, 252, 0.055)');
+      sunGrad.addColorStop(0.52, 'rgba(224, 242, 254, 0.095)');
+      sunGrad.addColorStop(0.64, 'rgba(56, 189, 248, 0.035)');
+      sunGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(vMinX, vMinY, vMaxX - vMinX, vMaxY - vMinY);
+
+      // Batched translucent ocean glint ripples across visible water (single draw call)
+      ctx.save();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.11)';
+      ctx.lineWidth = px(0.9);
+      ctx.lineCap = 'round';
+      const rippleStepX = Math.max(46, 72 / Math.max(0.5, Math.min(2.2, zoom)));
+      const rippleStepY = Math.max(30, 48 / Math.max(0.5, Math.min(2.2, zoom)));
+      const rStartX = Math.floor(vMinX / rippleStepX) * rippleStepX;
+      const rStartY = Math.floor(vMinY / rippleStepY) * rippleStepY;
+      const rDrift = (wavePhase * 7.5) % rippleStepX;
+      ctx.beginPath();
+      let rowIdx = 0;
+      for (let ry = rStartY; ry <= vMaxY + rippleStepY; ry += rippleStepY) {
+        rowIdx++;
+        const xOff = (rowIdx % 2) * (rippleStepX * 0.5) + (rowIdx % 2 === 0 ? rDrift : -rDrift * 0.6);
+        for (let rx = rStartX - rippleStepX; rx <= vMaxX + rippleStepX; rx += rippleStepX) {
+          const sx = rx + xOff;
+          const phase = Math.sin((sx * 0.017) + (ry * 0.023) + wavePhase * 1.15);
+          if (phase < -0.15) continue;
+          const segLen = (6 + 7 * phase) * (1 / Math.max(0.65, Math.min(2.4, zoom)));
+          const sy = ry + Math.cos((sx * 0.013) + wavePhase * 0.8) * (1.8 / Math.max(0.7, Math.min(2.0, zoom)));
+          ctx.moveTo(sx - segLen, sy);
+          ctx.quadraticCurveTo(sx, sy - segLen * 0.18, sx + segLen, sy);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Coastal shallow turquoise continental shelf + pulsing shoreline surf glow
       const foamPulse = 0.5 + 0.5 * Math.sin(wavePhase * 1.35);
       const foamAlpha =
         WAVE_CONFIG.coastalFoamAlphaMin +
         (WAVE_CONFIG.coastalFoamAlphaMax - WAVE_CONFIG.coastalFoamAlphaMin) * foamPulse;
       ctx.save();
-      ctx.globalAlpha = foamAlpha;
-      ctx.strokeStyle = '#7dd3fc';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = px(WAVE_CONFIG.coastalFoamWidthPx * (1 + foamPulse * 0.22));
+      // Outer deep-shelf turquoise halo
+      ctx.globalAlpha = 0.2;
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = px(WAVE_CONFIG.coastalFoamWidthPx * 3.1);
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+        ctx.stroke(cGeo.path);
+      }
+      // Mid-shelf lagoon cyan blend
+      ctx.globalAlpha = 0.14;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = px(WAVE_CONFIG.coastalFoamWidthPx * 1.9);
+      for (const cGeo of vc.countryEntries) {
+        const [bx1, by1, bx2, by2] = cGeo.bbox;
+        if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
+        ctx.stroke(cGeo.path);
+      }
+      // Inner pulsing surf crest
+      ctx.globalAlpha = foamAlpha;
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = px(WAVE_CONFIG.coastalFoamWidthPx * (1.05 + foamPulse * 0.25));
       for (const cGeo of vc.countryEntries) {
         const [bx1, by1, bx2, by2] = cGeo.bbox;
         if (bx2 < vMinX || bx1 > vMaxX || by2 < vMinY || by1 > vMaxY) continue;
@@ -6224,8 +6313,24 @@ export const WorldMapCanvas: React.FC<Props> = ({
                     </span>
                     <span>
                       {lang === 'en'
-                        ? 'Zoomed in: Port · Air · Factory · Fort'
-                        : 'Yakında: Liman · Hava · Fabrika · Kale'}
+                        ? `Zoomed in: Port · Air · Factory · ${
+                            state.scenarioId === '2026'
+                              ? 'HQ'
+                              : state.scenarioId === '1939'
+                                ? 'Bunker'
+                                : state.scenarioId === '1920'
+                                  ? 'Garrison'
+                                  : 'Fort'
+                          }`
+                        : `Yakında: Liman · Hava · Fabrika · ${
+                            state.scenarioId === '2026'
+                              ? 'İl Merkezi'
+                              : state.scenarioId === '1939'
+                                ? 'Müstahkem'
+                                : state.scenarioId === '1920'
+                                  ? 'Garnizon'
+                                  : 'İstihkam'
+                          }`}
                     </span>
                   </div>
                 </div>

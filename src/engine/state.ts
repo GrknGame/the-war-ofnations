@@ -20,6 +20,7 @@ import { initializeWeaponInventories } from './warfareAdvanced';
 import { applyProvincePopulationCatalog } from '../data/provincePopulation';
 import {
   ArmyUnit,
+  BuildingType,
   Character,
   Country,
   Faction,
@@ -927,10 +928,17 @@ export function createInitialGameState(opts: GameSetupOptions, mapData: WorldMap
   // Ensure every genuinely sea-adjacent country starts with a military port and realistic starting fleet
   const SUPER_NAVY_ISOS = new Set(['USA', 'CHN', 'RUS', 'GBR', 'FRA', 'JPN', 'IND', 'ITA', 'KOR']);
   const REGIONAL_NAVY_ISOS = new Set(['TUR', 'DEU', 'ESP', 'GRC', 'BRA', 'AUS', 'CAN', 'NLD', 'NOR', 'SWE', 'EGY', 'SAU', 'IRN', 'ISR', 'IDN', 'SGP', 'PRT', 'ARG', 'CHL', 'PAK', 'AUT']);
+  const seaProvsByOwner = new Map<string, Province[]>();
+  for (const p of Object.values(state.provinces)) {
+    if (!p.occupiedBy && p.portAnchor?.waterKind === 'sea') {
+      const arr = seaProvsByOwner.get(p.owner);
+      if (arr) arr.push(p);
+      else seaProvsByOwner.set(p.owner, [p]);
+    }
+  }
   for (const country of Object.values(state.countries)) {
     if (country.isExileMode) continue;
-    const seaProvs = Object.values(state.provinces)
-      .filter((p) => p.owner === country.id && !p.occupiedBy && p.portAnchor?.waterKind === 'sea')
+    const seaProvs = (seaProvsByOwner.get(country.id) || [])
       .sort((a, b) => (b.strait ? 1000 : 0) + (b.buildings?.port || 0) * 500 + (b.population || 0) / 100000 - ((a.strait ? 1000 : 0) + (a.buildings?.port || 0) * 500 + (a.population || 0) / 100000));
     if (seaProvs.length === 0) continue;
 
@@ -2157,6 +2165,119 @@ function populateRealisticStartingBuildings(state: GameState): void {
       const targetProv = sorted[idx % sorted.length];
       targetProv.buildings[fType] = (targetProv.buildings[fType] || 0) + 1;
       added++;
+    }
+  }
+
+  // Complete every province (including special/exile microstates) to EXACTLY 14 context- and era-appropriate starting buildings
+  const TARGET_START_BUILDINGS = 14;
+  const isEraAllowed = (id: BuildingType): boolean => {
+    if (id === 'solar_microgrid' || id === 'renewable_plant') return scenarioYear >= 1975;
+    if (id === 'telecom_tower') return scenarioYear >= 1985;
+    if (id === 'technopark' || id === 'tech_academy') return scenarioYear >= 1995;
+    if (id === 'nuclear_plant') return scenarioYear >= 1954;
+    if (id === 'chip_fab') return scenarioYear >= 1965;
+    if (id === 'highway') return scenarioYear >= 1935;
+    if (id === 'airport') return scenarioYear >= 1920;
+    if (id === 'tourism_resort') return scenarioYear >= 1925;
+    return true;
+  };
+  const balancedPool: BuildingType[] = [
+    'market_bazaar',
+    'bakery_coop',
+    'artisan_workshop',
+    'railway',
+    'highway',
+    'logistics_warehouse',
+    'trade_chamber',
+    'customs_gate',
+    'housing_complex',
+    'courthouse',
+    'hospital',
+    'rural_clinic',
+    'bank',
+    'happiness_center',
+    'park_plaza',
+    'police_station',
+    'religious_site',
+    'grain_silo',
+    'weather_observatory',
+    'cement_plant',
+    'textile_factory',
+    'logistics_hub',
+    'solar_microgrid',
+    'tourism_resort',
+    'telecom_tower',
+    'tech_academy',
+    'barracks',
+    'ammo_depot',
+    'outpost_tower',
+    'border_watch',
+    'science_center',
+    'university',
+    'quarry_mine',
+    'bridge_tunnel',
+    'agro_processing',
+    'highland_dairy',
+    'timber_mill',
+    'farm',
+    'fortress',
+    'research_lab',
+  ];
+  for (const prov of Object.values(state.provinces)) {
+    if (!prov.buildings) prov.buildings = {};
+    const existingKeys = (Object.keys(prov.buildings) as BuildingType[]).filter((k) => (prov.buildings[k] || 0) > 0);
+    const chosen = new Set<BuildingType>(existingKeys);
+    if (chosen.size >= TARGET_START_BUILDINGS) continue;
+
+    const add = (id: BuildingType) => {
+      if (chosen.size >= TARGET_START_BUILDINGS || chosen.has(id) || !isEraAllowed(id)) return;
+      chosen.add(id);
+      prov.buildings[id] = 1;
+    };
+
+    const hasWaterPort = hasWaterPortCapability(prov);
+    const hasFreshWater = Boolean(prov.riverNearId || prov.lakeNearId || prov.riverRole || prov.damName);
+    const isCap = Boolean(prov.isCapital);
+    const isUrban = isCap || prov.terrain === 'urban' || (prov.population || 0) >= 600_000;
+
+    // Resource-specific priority
+    if (prov.resource === 'oil') { add('oil_refinery'); add('pipeline'); }
+    else if (prov.resource === 'coal') { add('coal_mine'); add('thermal_plant'); }
+    else if (prov.resource === 'iron') { add('iron_mine'); add('steel_mill'); }
+    else if (prov.resource === 'gold') { add('gold_mine'); add('market_bazaar'); }
+    else if (prov.resource === 'silver') { add('silver_mine'); add('quarry_mine'); }
+    else if (prov.resource === 'uranium') { add(scenarioYear >= 1954 ? 'nuclear_plant' : 'research_lab'); add('quarry_mine'); }
+    else if (prov.resource === 'lithium') { add('lithium_mine'); add('chip_fab'); }
+    else if (prov.resource === 'timber') { add('timber_mill'); add('artisan_workshop'); }
+    else if (prov.resource === 'food') { if (prov.terrain !== 'desert' || hasFreshWater) add('farm'); add('grain_silo'); add('agro_processing'); }
+    else if (prov.resource === 'industry') { add('textile_factory'); add('cement_plant'); add('machinery_plant'); }
+
+    // Geography & water priority
+    if (hasWaterPort) { add('trade_port'); add('fishery'); add('port'); }
+    if (hasFreshWater) {
+      if (prov.damName || prov.riverRole === 'up') add('dam');
+      add('irrigation_canal');
+      if (prov.lakeNearId && !hasWaterPort) add('fishery');
+      add('bridge_tunnel');
+    }
+    if (prov.terrain === 'mountain') { add('highland_dairy'); add('quarry_mine'); }
+    else if (prov.terrain === 'forest') { add('timber_mill'); add('highland_dairy'); }
+    else if (prov.terrain === 'desert') { add('solar_microgrid'); add('renewable_plant'); }
+    else if (prov.terrain === 'plains') { add('farm'); add('bakery_coop'); }
+
+    // Capital / urban priority
+    if (isCap) {
+      add('bank'); add('university'); add('courthouse'); add('hospital');
+      add('airport'); add('stock_exchange'); add('telecom_tower'); add('technopark');
+    } else if (isUrban) {
+      add('hospital'); add('housing_complex'); add('courthouse'); add('trade_chamber');
+      add('bank'); add('telecom_tower');
+    }
+
+    // Balanced civic & economy completion pool (keeps monthly budget healthy across all nations)
+    for (const candidate of balancedPool) {
+      if (chosen.size >= TARGET_START_BUILDINGS) break;
+      add(candidate);
     }
   }
 }

@@ -2,6 +2,7 @@ import { Character, GameState, IntriguePlot, NewsItem } from '../types/game';
 import { formatGameDate, getCurrentYear } from './dynasty';
 import { addCharacterMemory, exposeForeignAffairScandal } from './relations';
 import { generateChildDNA, generateRandomDNA } from '../visuals/portrait';
+import { formatCurrencyAmount } from './currency';
 
 export function launchIntriguePlot(
   state: GameState,
@@ -14,7 +15,7 @@ export function launchIntriguePlot(
   const c = state.countries[ownerCountryId];
   if (!c) return { ok: false, msg: 'Ülke yok.' };
   if (c.economy.secretTreasury < budget && c.economy.treasury < budget) {
-    return { ok: false, msg: `${budget.toLocaleString()} bütçe gerekli.` };
+    return { ok: false, msg: `${formatCurrencyAmount(budget, c, { lang: 'tr' })} bütçe gerekli.` };
   }
   if (c.economy.secretTreasury >= budget) c.economy.secretTreasury -= budget;
   else c.economy.treasury -= budget;
@@ -166,9 +167,10 @@ export function processIntriguesDaily(state: GameState): NewsItem[] {
         }
       } else if (plot.type === 'blackmail_marriage') {
         title = 'Şantaj & Gizli Dosya Ele Geçirildi!';
-        desc = `Gizli kaset ve belgelerle 25.000 sus payı tahsil edildi.`;
+        const payoutStr = formatCurrencyAmount(25000, owner, { lang: 'tr' });
+        desc = `Gizli kaset ve belgelerle ${payoutStr} sus payı tahsil edildi.`;
         owner.economy.secretTreasury += 25000;
-        effects.push({ label: 'Gizli Kasa', value: '+25.000', positive: true });
+        effects.push({ label: 'Gizli Kasa', value: `+${payoutStr}`, positive: true });
       }
     } else {
       // Counter-intelligence caught the plot! Trap reversal!
