@@ -704,6 +704,9 @@ export interface TreatyAgreement {
   minJoinRelation?: number;
   maxMembers?: number;
   isGlobalSeed?: boolean;
+  /** True when this treaty belongs to Tarikat / Örgüt underground factions rather than sovereign states */
+  isOrgAgreement?: boolean;
+  orgNames?: string[];
   expulsionVotes?: Record<
     string,
     {
@@ -2026,7 +2029,40 @@ export interface StatelessOrgState {
   doctrine?: 'orthodox' | 'reformist' | 'militant' | 'secretive' | 'humanitarian';
   orgTraits?: string[];
   heat?: number; // 0-100 security attention / wanted risk
-  baseDetails?: Record<number, { ownership: 'rent' | 'own'; rentMonthly: number; establishedDay: number }>;
+  baseDetails?: Record<
+    number,
+    {
+      ownership: 'rent' | 'own';
+      rentMonthly: number;
+      establishedDay: number;
+      readyDay?: number;
+      localSupport?: number;
+      lastCenterOpDay?: number;
+    }
+  >;
+  mainHqProvinceIds?: number[];
+  mainHqDetails?: Record<
+    number,
+    {
+      builtDay: number;
+      readyDay: number;
+      level: number;
+      commanderCapacity: number;
+      compromised?: boolean;
+    }
+  >;
+  leaderLocationProvinceId?: number | null;
+  designatedTerrorBy?: Record<string, number>;
+  worldTerrorIncidents?: Array<{
+    id: string;
+    countryId: string;
+    city: string;
+    day: number;
+    severity: 'low' | 'medium' | 'high';
+    titleTR: string;
+    titleEN: string;
+    claimedByOrg?: boolean;
+  }>;
   equipmentStock?: {
     rifles: number;
     machineGuns: number;

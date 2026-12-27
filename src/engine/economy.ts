@@ -229,6 +229,7 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
 
   // Base tax from provinces * Laffer effectiveTaxFactor * leader/civ/tech modifiers
   let baseTax = 0;
+  let muniPopBonusTax = 0;
   let buildingRev = 0;
   let buildingUpkeep = 0;
   let tradeBuildingBonusPct = 0;
@@ -254,17 +255,23 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     const floodMult = p.floodUntilDay && p.floodUntilDay > state.day ? 0.58 : 1.0;
     const logMult = getProvinceLogisticsBonus(state, p);
 
-    // Nüfus ve il gelişmişliği tabanlı Laffer-dengeli vergi formülü (tüm ülkelerde aynı kural)
-    const popFactor = Math.pow(Math.max(15000, p.population || 50000) / 350000, 0.35);
+    // Nüfus ve il gelişmişliği tabanlı Laffer-dengeli vergi formülü + belediye gelişim katkısı
+    const popMillions = Math.max(15000, p.population || 50000) / 1_000_000;
+    const popFactor = Math.pow(Math.max(15000, p.population || 50000) / 350000, 0.37);
     const devFactor = Math.pow(Math.max(10, p.taxIncome || 20), 0.46) * 0.95;
-    const provTax =
+    const muniProjects = Math.max(0, p.municipalBuiltCount || 0);
+    const muniLevelBonus = Math.min(0.32, muniProjects * 0.035);
+    const coreProvTax =
       (devFactor + popFactor * 5.2) *
       taxMetrics.effectiveTaxFactor *
       loyaltyFactor *
       unrestPenalty *
       floodMult *
       (1 + (logMult - 1) * 0.22);
-    baseTax += provTax;
+    // Modest additional income as municipalities upgrade and population grows
+    const muniAndPopExtra = coreProvTax * muniLevelBonus + popMillions * 1.15 * taxMetrics.effectiveTaxFactor * loyaltyFactor * floodMult;
+    baseTax += coreProvTax;
+    muniPopBonusTax += muniAndPopExtra;
 
     // Raw province resource output + freshwater/river agriculture & fishing boosts
     const nearLake = p.lakeNearId ? LAKE_BY_ID.get(p.lakeNearId) : undefined;
@@ -347,8 +354,7 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
       : 1.0;
 
   // Tax income is the primary revenue pillar; tight near-break-even baseline rewards growth, trade, and smart budgeting
-  const rawTaxIncome =
-    baseTax *
+  const taxMultAll =
     2.12 *
     polyScale *
     mods.taxMult *
@@ -359,13 +365,24 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     sanctionFactor *
     armedDragFactor *
     classFactor;
-  const scaledBuildingAndStrait =
-    (buildingRev * BUILDING_REV_SCALE * polyScale * taxSectorFx.corpActivityMult + straitBonus * 0.52) *
+  const baseTaxIncomeOnly = baseTax * taxMultAll;
+  const muniPopBonusIncome = muniPopBonusTax * taxMultAll;
+  const rawTaxIncome = baseTaxIncomeOnly + muniPopBonusIncome;
+  const buildingRevOnly =
+    buildingRev * BUILDING_REV_SCALE * polyScale * taxSectorFx.corpActivityMult *
     warEconomyDrag *
     sanctionFactor *
     armedDragFactor *
     classFactor *
     taxMetrics.taxActivityDrag;
+  const straitTollRevOnly =
+    straitBonus * 0.52 *
+    warEconomyDrag *
+    sanctionFactor *
+    armedDragFactor *
+    classFactor *
+    taxMetrics.taxActivityDrag;
+  const scaledBuildingAndStrait = buildingRevOnly + straitTollRevOnly;
   buildingUpkeep = buildingUpkeep * BUILDING_UPKEEP_SCALE * polyScale;
   const taxIncome = rawTaxIncome + scaledBuildingAndStrait;
 
@@ -451,14 +468,27 @@ export function computeMonthlyBudget(state: GameState, country: Country, preInde
     collectionEfficiencyPct: taxMetrics.collectionEfficiencyPct,
     breakdown: {
       taxIncome: Math.round(rawTaxIncome),
+      baseTaxOnly: Math.round(baseTaxIncomeOnly),
+      muniPopBonusIncome: Math.round(muniPopBonusIncome),
       buildingAndStraitRev: Math.round(scaledBuildingAndStrait),
+      buildingRevOnly: Math.round(buildingRevOnly),
+      straitTollRevOnly: Math.round(straitTollRevOnly),
       tradeIncome: Math.round(armsExportIncome + tradeTariffAndCanal + stockAndChainRev),
+      armsExportIncome: Math.round(armsExportIncome),
+      tariffAndCanalIncome: Math.round(tradeTariffAndCanal),
+      stockAndChainIncome: Math.round(stockAndChainRev),
       personnelCost,
       milCost,
       fuelCost,
       buildingUpkeep: Math.round(buildingUpkeep),
       stateSpendingCost: Math.round(welfareCost + researchCost + intelCost + mediaCost),
+      welfareCost: Math.round(welfareCost),
+      researchCost: Math.round(researchCost),
+      intelCost: Math.round(intelCost),
+      mediaCost: Math.round(mediaCost),
       interestAndVetCost: Math.round(interestPayment + veteranCost),
+      interestPayment: Math.round(interestPayment),
+      veteranCost: Math.round(veteranCost),
       armedGroupDragCost,
     },
   };

@@ -436,6 +436,134 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   },
 };
 
+export interface EraUnitInfo {
+  available: boolean;
+  nameTR: string;
+  nameEN: string;
+  descTR: string;
+  descEN: string;
+  reasonTR?: string;
+  reasonEN?: string;
+}
+
+export function getEraAndCountryUnitInfo(
+  state: GameState,
+  country: Country | undefined,
+  uType: UnitType
+): EraUnitInfo {
+  const base = UNIT_COSTS[uType];
+  const scen = state.scenarioId || '2026';
+  const baseYr = scen === '1914' ? 1914 : scen === '1920' ? 1920 : scen === '1939' ? 1939 : 2026;
+  const yr = baseYr + Math.floor((state.day || 0) / 365);
+  const cid = country?.id || '';
+  const isTurkic = cid === 'TUR' || cid === 'OTT' || cid === 'AZE' || cid === 'KAZ' || cid === 'UZB' || cid === 'TKM' || cid === 'KGZ';
+  const isEarlyEra = scen === '1914' || scen === '1920' || yr <= 1926;
+  const isWw2Era = scen === '1939' || (yr > 1926 && yr <= 1955);
+
+  let nameTR = base.nameTR;
+  let nameEN = base.nameEN;
+  let descTR = base.descTR;
+  let descEN = base.descTR;
+  let available = true;
+  let reasonTR: string | undefined;
+  let reasonEN: string | undefined;
+
+  // Era availability rules
+  if (isEarlyEra) {
+    if (uType === 'uav' || uType === 'helicopter' || uType === 'air_transport_heavy' || uType === 'carrier') {
+      available = false;
+      reasonTR = 'Bu dönem teknolojisiyle henüz üretilemez.';
+      reasonEN = 'Not available in this historical era.';
+    } else if (uType === 'armor' || uType === 'mechanized') {
+      const hasTank = Boolean(
+        country?.completedTechs?.includes('res_tank_1915') ||
+          country?.completedTechs?.includes('res_tank_1920') ||
+          yr >= 1917
+      );
+      if (scen === '1914' && !hasTank) {
+        available = false;
+        reasonTR = '1915+ İlk Tank Ar-Ge teknolojisi gerekir.';
+        reasonEN = 'Requires 1915+ early tank research.';
+      }
+    }
+  } else if (isWw2Era) {
+    if (uType === 'uav' || uType === 'helicopter') {
+      available = false;
+      reasonTR = 'Modern İHA/helikopter teknolojisi bu dönemde yok.';
+      reasonEN = 'Drones and attack helicopters are unavailable in this era.';
+    }
+  }
+
+  // Country & Era-specific naming
+  if (uType === 'infantry') {
+    if (isEarlyEra) {
+      nameTR = isTurkic ? 'Nizamî Piyade Alayı' : cid === 'DEU' ? 'İmparatorluk Piyade Alayı' : cid === 'GBR' ? 'Piyade Taburu' : cid === 'RUS' ? 'Çarlık Piyade Alayı' : 'Siper Piyadesi';
+      nameEN = isTurkic ? 'Regular Infantry Regiment' : cid === 'DEU' ? 'Imperial Infantry Regiment' : 'Trench Infantry';
+      descTR = 'Hat ve siper savunma piyadesi (Yakıt tüketmez)';
+      descEN = 'Frontline & trench infantry (No fuel required)';
+    } else if (isWw2Era) {
+      nameTR = cid === 'DEU' ? 'Wehrmacht Piyade Tümeni' : cid === 'RUS' || cid === 'SOV' ? 'Kızıl Ordu Tümeni' : cid === 'USA' ? 'ABD Piyade Tümeni' : isTurkic ? 'Millî Piyade Tümeni' : 'Hat Piyade Tümeni';
+      nameEN = cid === 'DEU' ? 'Infantry Division' : cid === 'RUS' || cid === 'SOV' ? 'Rifle Division' : 'Line Infantry Division';
+      descTR = 'Çok yönlü taarruz ve savunma tümeni (Yakıt tüketmez)';
+      descEN = 'All-purpose line infantry division (No fuel)';
+    } else {
+      nameTR = cid === 'TUR' ? 'Motorlu Piyade & Komando Tugayı' : cid === 'USA' ? 'ABD Muharebe Tugayı' : cid === 'RUS' ? 'Atıcı Tugayı' : cid === 'CHN' ? 'Halk Kurtuluş Tugayı' : cid === 'GBR' ? 'Kraliyet Piyade Tugayı' : 'Modern Piyade Tugayı';
+      nameEN = cid === 'USA' ? 'US Infantry Brigade' : 'Modern Infantry Brigade';
+      descTR = 'Modern teçhizatlı standart piyade tugayı (Yakıt tüketmez)';
+      descEN = 'Modern equipped infantry brigade (No fuel)';
+    }
+  } else if (uType === 'mg_infantry') {
+    nameTR = isEarlyEra ? 'Ağır Makineli Tüfek Birliği' : isWw2Era ? 'Ateş Destek Piyadesi' : 'Ağır Silah & Tanksavar Tugayı';
+    nameEN = isEarlyEra ? 'Heavy MG Detachment' : isWw2Era ? 'Support Weapons Infantry' : 'Heavy Weapons & AT Brigade';
+    descTR = isEarlyEra ? 'Siper savunmasında etkili Maxim/MG ateş desteği' : isWw2Era ? 'Ağır makineli ve havan destekli savunma gücü' : 'Tanksavar füzeli ve ağır ateş destekli piyade';
+    descEN = descTR;
+  } else if (uType === 'militia') {
+    nameTR = isEarlyEra ? (isTurkic ? 'Redif & Kuva-yı Milliye Birliği' : 'Gönüllü Milis Birliği') : isWw2Era ? 'Halk Savunma Milisi' : 'Yedek & Yerel Muhafız Birliği';
+    nameEN = isEarlyEra ? (isTurkic ? 'Volunteer Reserve Militia' : 'Volunteer Militia') : isWw2Era ? 'Home Guard Militia' : 'Reserve Local Guard';
+    descTR = 'Düşük maliyetli yerel savunma ve garnizon birliği';
+    descEN = 'Low-cost local defense and garrison force';
+  } else if (uType === 'mechanized') {
+    nameTR = isEarlyEra ? 'Zırhlı Otomobil Bölüğü' : isWw2Era ? (cid === 'DEU' ? 'Panzergrenadier Tümeni' : 'Mekanize Piyade Tümeni') : 'Zırhlı Mekanize Tugay (ZMA)';
+    nameEN = isEarlyEra ? 'Armored Car Squadron' : isWw2Era ? 'Mechanized Infantry Division' : 'Mechanized IFV Brigade';
+    descTR = isEarlyEra ? 'Yüksek hareketli erken dönem zırhlı araç birliği' : 'Zırhlı personel taşıyıcılı hızlı taarruz birliği';
+    descEN = descTR;
+  } else if (uType === 'armor') {
+    nameTR = isEarlyEra ? 'İlk Nesil Tank Bölüğü' : isWw2Era ? (cid === 'DEU' ? 'Panzer Tümeni' : cid === 'RUS' || cid === 'SOV' ? 'T-34 Tank Kolordusu' : 'Zırhlı Tank Tümeni') : cid === 'TUR' ? 'Altay / M60 Zırhlı Tugayı' : cid === 'USA' ? 'Abrams Zırhlı Tugayı' : cid === 'RUS' ? 'Tank Muhafız Tugayı' : 'Ana Muharebe Tank Tugayı';
+    nameEN = isEarlyEra ? 'Early Tank Company' : isWw2Era ? 'Armored Tank Division' : 'Main Battle Tank Brigade';
+  } else if (uType === 'artillery') {
+    nameTR = isEarlyEra ? 'Sahra & Ağır Obüs Bataryası' : isWw2Era ? 'Motorize Obüs Alayı' : 'Kundağı Motorlu Topçu & ÇNRA';
+    nameEN = isEarlyEra ? 'Field & Siege Artillery' : isWw2Era ? 'Motorized Artillery Regiment' : 'Self-Propelled Artillery & MLRS';
+  } else if (uType === 'paratrooper') {
+    nameTR = isEarlyEra ? 'Hücum & Dağ Komando Taburu' : isWw2Era ? 'Paraşütçü Komando Tugayı' : cid === 'TUR' ? 'Bordo Bereli / Komando Tugayı' : 'Hava İndirme & Özel Kuvvetler';
+    nameEN = isEarlyEra ? 'Assault & Mountain Commandos' : 'Airborne & Special Forces';
+  } else if (uType === 'air') {
+    nameTR = isEarlyEra ? 'Çift Kanatlı Avcı Filosu' : isWw2Era ? 'Pervaneli Avcı Filosu' : cid === 'TUR' ? 'F-16 / KAAN Avcı Filosu' : cid === 'USA' ? 'F-35 / F-22 Avcı Filosu' : 'Jet Avcı Filosu';
+    nameEN = isEarlyEra ? 'Biplane Fighter Squadron' : isWw2Era ? 'Prop Fighter Squadron' : 'Fighter Jet Wing';
+    descTR = isEarlyEra ? 'Erken dönem hava keşif ve avcı filosu' : isWw2Era ? 'Hava üstünlüğü ve pike bombardıman desteği' : 'Hava üstünlüğü ve taktik yakın hava desteği';
+    descEN = descTR;
+  } else if (uType === 'bomber') {
+    nameTR = isEarlyEra ? 'Zeplin & Hafif Bombardıman' : isWw2Era ? 'Ağır Bombardıman Filosu' : 'Stratejik Bombardıman Filosu';
+    nameEN = isEarlyEra ? 'Airship & Light Bomber' : isWw2Era ? 'Heavy Bomber Wing' : 'Strategic Bomber Wing';
+  } else if (uType === 'uav') {
+    nameTR = cid === 'TUR' ? 'SİHA Filosu (TB2 / Akıncı)' : cid === 'USA' ? 'MQ-9 Reaper SİHA Filosu' : cid === 'IRN' ? 'Taarruz İHA Filosu' : 'SİHA Taarruz Filosu';
+    nameEN = cid === 'TUR' ? 'TB2 / Akıncı UCAV Squadron' : 'Armed Drone Squadron';
+  } else if (uType === 'navy') {
+    nameTR = isEarlyEra ? 'Zırhlı & Kruvazör Filosu' : isWw2Era ? 'Muhrip & Kruvazör Filosu' : 'Fırkateyn & Muhrip Filosu';
+    nameEN = isEarlyEra ? 'Battleship & Cruiser Fleet' : isWw2Era ? 'Destroyer & Cruiser Fleet' : 'Frigate & Destroyer Fleet';
+  } else if (uType === 'submarine') {
+    nameTR = isEarlyEra ? 'Erken Dönem Denizaltı Filotillası' : isWw2Era ? (cid === 'DEU' ? 'U-Boot Denizaltı Filosu' : 'Denizaltı Filosu') : 'Taarruz Denizaltı Filosu';
+    nameEN = isEarlyEra ? 'Early Submarine Flotilla' : 'Attack Submarine Flotilla';
+  } else if (uType === 'carrier') {
+    nameTR = isWw2Era ? 'Filo Uçak Gemisi Grubu' : cid === 'TUR' ? 'LHD / SİHA Gemisi Grubu' : 'Uçak Gemisi Taarruz Grubu';
+    nameEN = isWw2Era ? 'Fleet Carrier Group' : 'Aircraft Carrier Strike Group';
+  } else if (uType === 'air_transport_light') {
+    nameTR = isEarlyEra ? 'Askerî Keşif & Nakliye Filosu' : 'Hafif Nakliye Uçağı Filosu';
+    nameEN = isEarlyEra ? 'Military Transport Flight' : 'Light Airlift Wing';
+  }
+
+  return { available, nameTR, nameEN, descTR, descEN, reasonTR, reasonEN };
+}
+
 export function isNavalUnit(uType: UnitType): boolean {
   return UNIT_COSTS[uType]?.category === 'navy';
 }
@@ -859,7 +987,13 @@ export function recruitUnit(
   if (c.economy.treasury < unitCost) {
     return { ok: false, msg: `Yetersiz hazine (${formatCurrencyAmount(unitCost, c)} gerekli).` };
   }
-  // TRL 8-9 / Historical Tech & Production readiness gating for 1914 Armor & 2026 UCAV / Helicopter
+  const eraInfo = getEraAndCountryUnitInfo(state, c, unitType);
+  if (!eraInfo.available && (unitType === 'uav' || unitType === 'helicopter' || unitType === 'carrier' || unitType === 'air_transport_heavy')) {
+    return {
+      ok: false,
+      msg: eraInfo.reasonTR || `${eraInfo.nameTR} bu senaryo döneminde üretilemez.`,
+    };
+  }
   if ((unitType === 'armor' || unitType === 'mechanized') && state.scenarioId === '1914') {
     const rs = ensureCountryResearchSystem(state, c);
     const hasTank =
@@ -872,13 +1006,6 @@ export function recruitUnit(
         ok: false,
         msg: '1914 başlangıcında zırhlı/mekanize teknolojisi henüz hazır değil! 1915+ yılında İlk Muharebe Tankı Ar-Ge ve Prototip (TRL 8) tamamlanmalıdır.',
       };
-    }
-  }
-  if ((unitType === 'uav' || unitType === 'helicopter') && (state.scenarioId === '1914' || state.scenarioId === '1920')) {
-    const rs = ensureCountryResearchSystem(state, c);
-    const hasAirTech = (rs.techStates['res_mil_2']?.trl || 0) >= 8 || c.completedTechs.includes('res_mil_2');
-    if (!hasAirTech) {
-      return { ok: false, msg: `${spec.nameTR} üretimi için modern hava teknolojisi (TRL 8) tamamlanmalıdır.` };
     }
   }
 

@@ -682,116 +682,178 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
     );
   }
 
+  const isOrgActor = Boolean(state.statelessOrg?.active && myC?.isStatelessOrg);
+  const scorePctNormalized = Math.max(0, Math.min(100, (perspectiveScore + 100) / 2));
+  const offerRatioPct = evaluation.aiWillingness > 0
+    ? Math.min(150, Math.round((evaluation.offerCost / evaluation.aiWillingness) * 100))
+    : evaluation.offerCost > 0
+      ? 150
+      : 0;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-      <div className="bg-slate-950 border border-amber-500/60 rounded-lg max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-        {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
-          <div>
-            <h3 className="font-display font-bold text-base text-amber-400 flex items-center gap-2">
-              <Flag className="w-4 h-4" />
-              Barış Konferansı — {war.name}
-            </h3>
-            <div className="text-[11px] font-mono-num text-slate-400 mt-0.5">
-              Muhatap: {enemyMain?.nameTR} · Savaş Skorunuz: <b className={perspectiveScore >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{perspectiveScore}%</b> · Süre: {formatWarDuration(state.day - war.startDay)}
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="cmd-drawer border border-slate-700/80 rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Modern Header */}
+        <div className="px-5 py-4 border-b border-slate-800/90 bg-slate-900/90 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              isOrgActor
+                ? 'bg-purple-500/15 border-purple-500/40 text-purple-300'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+            }`}>
+              <Scale className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-display font-bold text-base text-amber-400 tracking-wide truncate">
+                  {isOrgActor ? 'Örgüt Barış & Ateşkes Konferansı' : 'Barış Konferansı'}
+                </h3>
+                <span className="text-[10px] font-mono-num px-2 py-0.5 rounded bg-slate-800/90 border border-slate-700 text-slate-300 shrink-0">
+                  {formatWarDuration(state.day - war.startDay)}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                {war.name} · Muhatap: <span className="text-slate-200 font-semibold">{enemyMain?.nameTR || enemyIds[0]}</span>
+              </div>
             </div>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0"
+            aria-label="Kapat"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Victory Notice if 80% reached */}
         {victoryNotice && (
-          <div className="px-5 py-2.5 bg-emerald-950/70 border-b border-emerald-600/50 text-emerald-200 text-xs font-medium flex items-center gap-2">
+          <div className="px-5 py-2.5 bg-emerald-950/75 border-b border-emerald-500/40 text-emerald-200 text-xs font-medium flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{victoryNotice}</span>
           </div>
         )}
 
-        {/* AI Acceptance & World Acceptance Gauge */}
-        <div className="px-5 py-2.5 bg-slate-900/70 border-b border-slate-800 space-y-1 text-xs font-mono-num">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-4">
-              <span>
-                Teklif Ağırlığı: <b className="text-amber-300">{evaluation.offerCost}</b>
+        {/* Tug-of-War Score + 3 KPI Strip */}
+        <div className="px-5 py-3.5 bg-slate-950/60 border-b border-slate-800/90 space-y-3">
+          {/* War Score Tug-of-War */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-mono-num">
+              <span className="text-slate-300 font-sans font-semibold flex items-center gap-1.5">
+                <Swords className="w-3.5 h-3.5 text-amber-400" />
+                {myC?.nameTR || 'Tarafınız'}
               </span>
-              <span>
-                Düşman Kabul İsteği: <b className="text-sky-300">{evaluation.aiWillingness}</b>
+              <span className={`font-bold text-sm ${perspectiveScore >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {perspectiveScore >= 0 ? '+' : ''}{perspectiveScore}%
               </span>
-              <span>
-                Dünya Kabul Edilebilirliği:{' '}
-                <b className={evaluation.worldAcceptancePct > 100 ? 'text-rose-400' : 'text-emerald-400'}>
-                  %{evaluation.worldAcceptancePct}
-                </b>
+              <span className="text-slate-400 font-sans truncate max-w-[35%]">
+                {enemyMain?.nameTR || enemyIds[0]}
               </span>
             </div>
-            <span
-              className={`font-semibold flex items-center gap-1 ${
-                evaluation.accepted ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {evaluation.accepted ? (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Kabul Edilecek
-                </>
-              ) : (
-                <>
-                  <XCircle className="w-3.5 h-3.5" /> Reddedilme Riski Yüksek
-                </>
-              )}
-            </span>
+            <div className="relative h-2.5 rounded-full bg-rose-950/80 border border-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 transition-all duration-300"
+                style={{ width: `${scorePctNormalized}%` }}
+              />
+              <span className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-white/80 pointer-events-none" />
+            </div>
           </div>
+
+          {/* 3 Modern KPI Cells */}
+          <div className="grid grid-cols-3 gap-2 font-mono-num">
+            <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+              <div className="text-[9.5px] font-sans uppercase tracking-wider text-slate-400">Teklif Ağırlığı</div>
+              <div className="text-sm font-bold text-amber-300 mt-0.5">{evaluation.offerCost}</div>
+              <div className="h-1 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
+                <div
+                  className={`h-full transition-all ${evaluation.accepted ? 'bg-emerald-400' : 'bg-rose-400'}`}
+                  style={{ width: `${Math.min(100, offerRatioPct)}%` }}
+                />
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+              <div className="text-[9.5px] font-sans uppercase tracking-wider text-slate-400">Kabul Eşiği</div>
+              <div className="text-sm font-bold text-sky-300 mt-0.5">{evaluation.aiWillingness}</div>
+              <div className={`text-[9.5px] font-sans font-semibold mt-1 flex items-center gap-1 ${evaluation.accepted ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {evaluation.accepted ? <><CheckCircle2 className="w-3 h-3" /> Kabul Edilecek</> : <><XCircle className="w-3 h-3" /> Red Riski</>}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+              <div className="text-[9.5px] font-sans uppercase tracking-wider text-slate-400">Dünya Kabulü</div>
+              <div className={`text-sm font-bold mt-0.5 ${evaluation.worldAcceptancePct > 100 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                %{evaluation.worldAcceptancePct}
+              </div>
+              <div className="text-[9.5px] font-sans text-slate-400 mt-1">
+                {evaluation.worldAcceptancePct > 100 ? 'Koalisyon riski!' : 'Dengeli'}
+              </div>
+            </div>
+          </div>
+
           {evaluation.worldAcceptancePct > 100 && (
-            <div className="text-[11px] font-sans text-rose-300 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <div className="px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-500/45 text-[11px] font-sans text-rose-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
               <span>
-                Dünya Kabul Edilebilirliği %100 sınırını aştı! Antlaşma imzalanırsa dünyadaki ilk 15 gücün size savaş açma olasılığı çok yüksek.
+                Dünya Kabul Edilebilirliği %100 sınırını aştı! Aşırı talepler büyük güçlerin müdahalesine yol açabilir.
               </span>
             </div>
           )}
         </div>
 
-        {/* Tab Bar */}
-        <div className="px-5 pt-3 flex gap-2 border-b border-slate-800 pb-2 text-xs">
-          <button
-            onClick={() => setTab('annex')}
-            className={`px-3 py-1.5 rounded font-semibold ${
-              tab === 'annex' ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            1. Toprak Devri ({annexProvinceIds.length})
-          </button>
-          <button
-            onClick={() => setTab('return')}
-            className={`px-3 py-1.5 rounded font-semibold ${
-              tab === 'return' ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            2. Toprak İadesi ({returnProvinceIds.length})
-          </button>
-          <button
-            onClick={() => setTab('treaty')}
-            className={`px-3 py-1.5 rounded font-semibold ${
-              tab === 'treaty' ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            3. Tazminat & Rejim Şartları (8)
-          </button>
+        {/* Modern Sub-Tabs */}
+        <div className="px-5 pt-3 pb-2.5 border-b border-slate-800/90 bg-slate-950/35">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setTab('annex')}
+              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+                tab === 'annex'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800/80'
+              }`}
+            >
+              <Flag className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Toprak Devri ({annexProvinceIds.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('return')}
+              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+                tab === 'return'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800/80'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">İade ({returnProvinceIds.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('treaty')}
+              className={`py-2 px-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+                tab === 'treaty'
+                  ? 'bg-sky-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800/80'
+              }`}
+            >
+              <Scale className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Şartlar & Rejim</span>
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="p-5 flex-1 overflow-y-auto text-xs space-y-3">
           {tab === 'annex' && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap justify-between items-center gap-2 text-slate-400">
-                <span>İşgal ettiğiniz veya talep ettiğiniz düşman illerini seçin:</span>
+                <span className="text-[11px]">İşgal ettiğiniz veya talep ettiğiniz illeri seçin:</span>
                 <div className="flex items-center gap-2 shrink-0">
                   {onToggleMapPickMode && (
                     <button
                       type="button"
                       onClick={() => onToggleMapPickMode(true)}
-                      className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                      className="px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                     >
                       <MapPin className="w-3.5 h-3.5" />
                       Haritada Boyayarak Seç
@@ -801,9 +863,9 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                     <button
                       type="button"
                       onClick={() => updateAnnexIds(occupiedByMeProvs.map((p) => p.id))}
-                      className="text-amber-400 hover:underline whitespace-nowrap shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-semibold whitespace-nowrap shrink-0 transition"
                     >
-                      Tüm İşgal Edilenleri Seç ({occupiedByMeProvs.length})
+                      İşgal Edilenleri Seç ({occupiedByMeProvs.length})
                     </button>
                   )}
                 </div>
@@ -815,10 +877,10 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                   return (
                     <label
                       key={p.id}
-                      className={`flex items-center justify-between p-2 rounded border cursor-pointer ${
+                      className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${
                         checked
-                          ? 'bg-amber-500/15 border-amber-500 text-amber-100'
-                          : 'bg-slate-900 border-slate-800 text-slate-300'
+                          ? 'bg-amber-500/15 border-amber-400/80 text-amber-100'
+                          : 'bg-slate-900/75 border-slate-800 text-slate-300 hover:border-slate-700'
                       }`}
                     >
                       <span className="flex items-center gap-2 truncate">
@@ -831,16 +893,17 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                               prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
                             );
                           }}
+                          className="accent-amber-500"
                         />
-                        <span className="truncate">
+                        <span className="truncate font-medium">
                           {p.isCapital ? '★ ' : ''}
                           {p.name}
                         </span>
                         {isOcc && (
-                          <span className="text-[10px] text-emerald-400 font-semibold">[İşgalde]</span>
+                          <span className="text-[9.5px] text-emerald-400 font-semibold shrink-0">İşgalde</span>
                         )}
                       </span>
-                      <span className="font-mono-num text-[11px] text-slate-400 shrink-0 ml-1">{p.victoryPoints} VP</span>
+                      <span className="font-mono-num text-[10.5px] text-slate-400 shrink-0 ml-1">{p.victoryPoints} VP</span>
                     </label>
                   );
                 })}
@@ -849,28 +912,28 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
           )}
 
           {tab === 'return' && (
-            <div className="space-y-2">
-              <div className="text-slate-400">
-                İyi niyet göstergesi olarak işgal altındaki toprakları sahibine iade edebilirsiniz (barış şansını artırır):
+            <div className="space-y-2.5">
+              <div className="text-[11px] text-slate-400">
+                İyi niyet göstergesi olarak işgal altındaki toprakları iade etmek anlaşma maliyetini düşürür:
               </div>
               {occupiedByMeProvs.length === 0 ? (
-                <div className="p-4 rounded bg-slate-900 border border-slate-800 text-slate-500 text-center">
+                <div className="p-6 rounded-xl bg-slate-900/70 border border-slate-800 text-slate-500 text-center">
                   Şu an işgaliniz altında iade edilecek düşman ili bulunmuyor.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[280px] overflow-y-auto">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[280px] overflow-y-auto pr-1">
                   {occupiedByMeProvs.map((p) => {
                     const checked = returnProvinceIds.includes(p.id);
                     return (
                       <label
                         key={p.id}
-                        className={`flex items-center justify-between p-2 rounded border cursor-pointer ${
+                        className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition ${
                           checked
-                            ? 'bg-emerald-500/15 border-emerald-500 text-emerald-100'
-                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                            ? 'bg-emerald-500/15 border-emerald-400/80 text-emerald-100'
+                            : 'bg-slate-900/75 border-slate-800 text-slate-300 hover:border-slate-700'
                         }`}
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2 truncate">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -880,10 +943,11 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                                 prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]
                               );
                             }}
+                            className="accent-emerald-500"
                           />
-                          {p.name}
+                          <span className="truncate font-medium">{p.name}</span>
                         </span>
-                        <span className="font-mono-num text-[11px] text-emerald-400">-10 Maliyet</span>
+                        <span className="font-mono-num text-[10.5px] text-emerald-400 shrink-0">-10 Maliyet</span>
                       </label>
                     );
                   })}
@@ -894,124 +958,125 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
 
           {tab === 'treaty' && (
             <div className="space-y-3">
-              {/* 3. War Reparations */}
-              <div className="p-3 rounded bg-slate-900 border border-slate-800 space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="font-medium text-slate-200">3. Savaş Tazminatı (Bütçe Ödemesi)</span>
-                  <span className="font-mono-num text-amber-400">{reparations.toLocaleString('tr-TR')}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={50000}
-                  step={2500}
-                  value={reparations}
-                  onChange={(e) => setReparations(Number(e.target.value))}
-                  className="w-full accent-amber-500"
-                />
-              </div>
-
-              {/* 4. Resource Payment */}
-              <div className="p-3 rounded bg-slate-900 border border-slate-800 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="font-medium text-slate-200">4. Stratejik Kaynak Ödemesi</span>
-                  <span className="font-mono-num text-amber-400">
-                    {payResourceAmount} {payResource.toUpperCase()}
-                  </span>
-                </div>
-                <div className="flex gap-2 items-center">
-                  <select
-                    value={payResource}
-                    onChange={(e) => setPayResource(e.target.value as Exclude<ResourceType, 'industry'>)}
-                    className="bg-slate-950 border border-slate-700 rounded px-2 py-1"
-                  >
-                    {['oil', 'gold', 'iron', 'coal', 'food', 'uranium', 'lithium'].map((r) => (
-                      <option key={r} value={r}>
-                        {r.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
+              {/* War Reparations & Resource Payment */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold text-slate-200">Savaş Tazminatı</span>
+                    <span className="font-mono-num text-amber-300 font-bold">{reparations.toLocaleString('tr-TR')}</span>
+                  </div>
                   <input
                     type="range"
                     min={0}
-                    max={250}
-                    step={25}
-                    value={payResourceAmount}
-                    onChange={(e) => setPayResourceAmount(Number(e.target.value))}
-                    className="flex-1 accent-amber-500"
+                    max={50000}
+                    step={2500}
+                    value={reparations}
+                    onChange={(e) => setReparations(Number(e.target.value))}
+                    className="w-full accent-amber-500"
                   />
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold text-slate-200">Kaynak Ödemesi</span>
+                    <span className="font-mono-num text-amber-300 font-bold">
+                      {payResourceAmount} {payResource.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex gap-2 items-center">
+                    <select
+                      value={payResource}
+                      onChange={(e) => setPayResource(e.target.value as Exclude<ResourceType, 'industry'>)}
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[10.5px]"
+                    >
+                      {['oil', 'gold', 'iron', 'coal', 'food', 'uranium', 'lithium'].map((r) => (
+                        <option key={r} value={r}>
+                          {r.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="range"
+                      min={0}
+                      max={250}
+                      step={25}
+                      value={payResourceAmount}
+                      onChange={(e) => setPayResourceAmount(Number(e.target.value))}
+                      className="flex-1 accent-amber-500"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* 5–10 Checkbox Terms */}
+              {/* Checkbox Clause Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label className="flex items-start gap-2 p-2.5 rounded bg-slate-900 border border-slate-800 cursor-pointer">
-                  <input type="checkbox" checked={vassalize} onChange={(e) => setVassalize(e.target.checked)} className="mt-0.5" />
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${vassalize ? 'bg-amber-500/10 border-amber-400/60' : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'}`}>
+                  <input type="checkbox" checked={vassalize} onChange={(e) => setVassalize(e.target.checked)} className="mt-0.5 accent-amber-500" />
                   <div>
-                    <div className="font-semibold text-slate-100">5. Kukla Devlet Kurulması</div>
-                    <div className="text-[11px] text-slate-400">Yenilen devleti özerk vasalınız yapar.</div>
+                    <div className="font-semibold text-slate-100">Kukla / Vasal Devlet</div>
+                    <div className="text-[10.5px] text-slate-400">Yenilen devleti özerk vasalınız yapar.</div>
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 p-2.5 rounded bg-slate-900 border border-slate-800 cursor-pointer">
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${recognizeIndependence ? 'bg-emerald-500/10 border-emerald-400/60' : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'}`}>
                   <input
                     type="checkbox"
                     checked={recognizeIndependence}
                     onChange={(e) => setRecognizeIndependence(e.target.checked)}
-                    className="mt-0.5"
+                    className="mt-0.5 accent-emerald-500"
                   />
                   <div>
-                    <div className="font-semibold text-slate-100">6. Bağımsızlığın Tanınması</div>
-                    <div className="text-[11px] text-slate-400">Vasal statüsünü kaldırır, meşruiyeti artırır.</div>
+                    <div className="font-semibold text-slate-100">Bağımsızlığın Tanınması</div>
+                    <div className="text-[10.5px] text-slate-400">Vasal statüsünü kaldırır, meşruiyeti artırır.</div>
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 p-2.5 rounded bg-slate-900 border border-slate-800 cursor-pointer">
-                  <input type="checkbox" checked={demilitarize} onChange={(e) => setDemilitarize(e.target.checked)} className="mt-0.5" />
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${demilitarize ? 'bg-sky-500/10 border-sky-400/60' : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'}`}>
+                  <input type="checkbox" checked={demilitarize} onChange={(e) => setDemilitarize(e.target.checked)} className="mt-0.5 accent-sky-500" />
                   <div>
-                    <div className="font-semibold text-slate-100">7. Silahsızlandırma (3 Yıl)</div>
-                    <div className="text-[11px] text-slate-400">Rakip orduların %60'ını terhis eder ve yeni orduyu kısıtlar.</div>
+                    <div className="font-semibold text-slate-100">Silahsızlandırma (3 Yıl)</div>
+                    <div className="text-[10.5px] text-slate-400">Rakip orduların %60'ını terhis eder.</div>
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 p-2.5 rounded bg-slate-900 border border-slate-800 cursor-pointer">
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${nonAggressionPact ? 'bg-emerald-500/10 border-emerald-400/60' : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'}`}>
                   <input
                     type="checkbox"
                     checked={nonAggressionPact}
                     onChange={(e) => setNonAggressionPact(e.target.checked)}
-                    className="mt-0.5"
+                    className="mt-0.5 accent-emerald-500"
                   />
                   <div>
-                    <div className="font-semibold text-slate-100">8. Saldırmazlık Anlaşması (5 Yıl)</div>
-                    <div className="text-[11px] text-slate-400">Antlaşma ihlali ağır diplomatik ceza doğurur.</div>
+                    <div className="font-semibold text-slate-100">Saldırmazlık Paktı (5 Yıl)</div>
+                    <div className="text-[10.5px] text-slate-400">İhlal edilirse ağır diplomatik ceza doğurur.</div>
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 p-2.5 rounded bg-slate-900 border border-slate-800 cursor-pointer">
-                  <input type="checkbox" checked={regimeChange} onChange={(e) => setRegimeChange(e.target.checked)} className="mt-0.5" />
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${regimeChange ? 'bg-purple-500/10 border-purple-400/60' : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'}`}>
+                  <input type="checkbox" checked={regimeChange} onChange={(e) => setRegimeChange(e.target.checked)} className="mt-0.5 accent-purple-500" />
                   <div>
-                    <div className="font-semibold text-slate-100">9. Rejim Değişikliği</div>
-                    <div className="text-[11px] text-slate-400">Düşman devletin yönetim biçimini sizin rejiminize çevirir.</div>
+                    <div className="font-semibold text-slate-100">Rejim Değişikliği</div>
+                    <div className="text-[10.5px] text-slate-400">Düşman yönetim biçimini rejiminize çevirir.</div>
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 p-2.5 rounded bg-rose-950/40 border border-rose-700/60 cursor-pointer">
+                <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${unconditionalSurrender ? 'bg-rose-500/15 border-rose-400/70' : 'bg-rose-950/30 border-rose-800/60 hover:border-rose-600/70'}`}>
                   <input
                     type="checkbox"
                     checked={unconditionalSurrender}
                     onChange={(e) => setUnconditionalSurrender(e.target.checked)}
-                    className="mt-0.5"
+                    className="mt-0.5 accent-rose-500"
                   />
                   <div>
-                    <div className="font-semibold text-rose-300">10. Koşulsuz Teslimiyet</div>
-                    <div className="text-[11px] text-slate-400">%75-80+ savaş skorunda tüm talepleri zorunlu kılar.</div>
+                    <div className="font-semibold text-rose-300">Koşulsuz Teslimiyet</div>
+                    <div className="text-[10.5px] text-slate-400">%75-80+ skorla tüm şartları zorunlu kılar.</div>
                   </div>
                 </label>
               </div>
 
-              {/* 11. Split Defeated Country in Two & Install Relative/Dynasty Ruler */}
-              <div className="p-3 rounded bg-indigo-950/35 border border-indigo-500/45 space-y-2">
-                <label className="flex items-start gap-2 cursor-pointer">
+              {/* Split Defeated Country */}
+              <div className="p-3.5 rounded-xl bg-indigo-950/35 border border-indigo-500/45 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={splitCountryEnabled}
@@ -1020,10 +1085,10 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                   />
                   <div>
                     <div className="font-semibold text-indigo-300">
-                      11. Savaştan Sonra Ülkeyi İkiye Böl (Yeni Kukla Devlet Kur)
+                      Ülkeyi İkiye Böl (Yeni Kukla Devlet Kur)
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      Düşman topraklarının yarısından yeni bir uydu devlet çıkarır ve başına hayattaki akrabalarınızdan (Amca, Dayı, Çocuk vb.) birini atayabilirsiniz.
+                    <div className="text-[10.5px] text-slate-400">
+                      Düşman topraklarının yarısından yeni bir uydu devlet çıkarır ve başına akrabalarınızdan birini atar.
                     </div>
                   </div>
                 </label>
@@ -1034,7 +1099,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                       value={splitCountryName}
                       onChange={(e) => setSplitCountryName(e.target.value)}
                       placeholder="Yeni Devletin Adı"
-                      className="bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                     />
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-slate-400 shrink-0">Harita Rengi:</span>
@@ -1042,13 +1107,13 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                         type="color"
                         value={splitColor}
                         onChange={(e) => setSplitColor(e.target.value)}
-                        className="h-8 flex-1 bg-slate-950 border border-slate-700 rounded p-0.5"
+                        className="h-8 flex-1 bg-slate-950 border border-slate-700 rounded-lg p-0.5"
                       />
                     </div>
                     <select
                       value={splitLeaderCharId}
                       onChange={(e) => setSplitLeaderCharId(e.target.value)}
-                      className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                      className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       <option value="">Rastgele / Özel Lider Ata</option>
                       {familyCandidates.map(({ char, label }) => (
@@ -1062,7 +1127,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
                         value={splitLeaderCustomName}
                         onChange={(e) => setSplitLeaderCustomName(e.target.value)}
                         placeholder="Yeni Lider Adı (Boşsa yerel kültüre göre üretilir)"
-                        className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100"
+                        className="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                       />
                     )}
                   </div>
@@ -1072,7 +1137,7 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
           )}
 
           {rejectionMessage && (
-            <div className="p-3 rounded bg-rose-950/70 border border-rose-500 text-rose-200 flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-rose-950/75 border border-rose-500/70 text-rose-200 flex items-start gap-2.5">
               <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold">Düşman Teklifi Reddetti!</div>
@@ -1082,20 +1147,26 @@ export const PeaceNegotiationModal: React.FC<PeaceNegotiationModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-800 bg-slate-900 flex justify-between items-center gap-3">
+        {/* Sticky Footer */}
+        <div className="px-5 py-3.5 border-t border-slate-800/90 bg-slate-900/90 flex justify-between items-center gap-3">
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
           >
-            Savaşa Devam Et (Kapat)
+            Savaşa Devam Et
           </button>
           <button
+            type="button"
             onClick={handleSubmitOffer}
-            className="px-5 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5"
+            className={`px-5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition shadow-sm ${
+              evaluation.accepted
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-amber-600 hover:bg-amber-500 text-slate-950'
+            }`}
           >
             <Compass className="w-3.5 h-3.5" />
-            Barış Teklifini Gönder
+            {evaluation.accepted ? 'Barış Teklifini Gönder' : 'Riskli Teklifi Gönder'}
           </button>
         </div>
       </div>

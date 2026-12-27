@@ -87,6 +87,167 @@ export function getCenterPricingForProvince(prov?: Province | null): OrgCenterPr
   };
 }
 
+export function getCenterSetupDays(prov?: Province | null, ownership: 'rent' | 'own' = 'rent'): number {
+  const pop = prov?.population || 0;
+  if (ownership === 'own') {
+    if (prov?.isCapital || pop >= 6_000_000) return 36;
+    if (pop >= 2_000_000) return 28;
+    if (pop >= 500_000) return 22;
+    return 18;
+  }
+  if (prov?.isCapital || pop >= 6_000_000) return 14;
+  if (pop >= 2_000_000) return 11;
+  if (pop >= 500_000) return 9;
+  return 7;
+}
+
+export function isDesignatedTerrorByCountry(state: GameState, countryId: string): boolean {
+  const org = state.statelessOrg;
+  if (!org || !org.active || !countryId) return false;
+  if (org.designatedTerrorBy?.[countryId] !== undefined) return true;
+  const hostC = state.countries[countryId];
+  if (hostC?.relations?.[org.orgId]?.atWar) return true;
+  if ((hostC?.relations?.[org.orgId]?.score ?? 0) <= -75) return true;
+  return false;
+}
+
+export function ensureWorldTerrorIncidents(state: GameState): void {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return;
+  if (!org.worldTerrorIncidents) org.worldTerrorIncidents = [];
+  if (!org.designatedTerrorBy) org.designatedTerrorBy = {};
+  if (org.worldTerrorIncidents.length >= 3) return;
+
+  const pool = Object.values(state.countries).filter((c) => !c.isStatelessOrg && c.id !== org.orgId);
+  if (pool.length === 0) return;
+
+  const templates = [
+    {
+      severity: 'high' as const,
+      titleTR: 'Hükümet Binası Yakınında Bombalı Saldırı',
+      titleEN: 'Bomb Attack Near Government Building',
+    },
+    {
+      severity: 'medium' as const,
+      titleTR: 'Enerji Hattı & Trafo Sabotajı',
+      titleEN: 'Power Grid & Substation Sabotage',
+    },
+    {
+      severity: 'medium' as const,
+      titleTR: 'Ulaşım Garında Silahlı Eylem',
+      titleEN: 'Armed Incident at Transit Terminal',
+    },
+    {
+      severity: 'low' as const,
+      titleTR: 'Sınır Karakoluna Taciz Ateşi',
+      titleEN: 'Harassment Attack on Border Post',
+    },
+  ];
+
+  const existingIds = new Set(org.worldTerrorIncidents.map((i) => i.id));
+  const usedCountries = new Set(org.worldTerrorIncidents.map((i) => i.countryId));
+  let tries = 0;
+  while (org.worldTerrorIncidents.length < 4 && tries < 25) {
+    tries++;
+    const c = pool[Math.floor(((state.day + 17) * 31 + tries * 13) % pool.length)];
+    if (!c || usedCountries.has(c.id)) continue;
+    const cap = Object.values(state.provinces).find((p) => p.owner === c.id && p.isCapital)
+      || Object.values(state.provinces).find((p) => p.owner === c.id);
+    const tpl = templates[(tries + state.day) % templates.length];
+    const id = `ti_${state.day}_${c.id}_${tries}`;
+    if (existingIds.has(id)) continue;
+    usedCountries.add(c.id);
+    org.worldTerrorIncidents.unshift({
+      id,
+      countryId: c.id,
+      city: cap?.name || c.nameTR,
+      day: Math.max(0, state.day - (tries % 5)),
+      severity: tpl.severity,
+      titleTR: tpl.titleTR,
+      titleEN: tpl.titleEN,
+      claimedByOrg: false,
+    });
+  }
+}
+
+export function orgClaimTerrorIncident(
+  state: GameState,
+  incidentId: string
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  ensureWorldTerrorIncidents(state);
+  const inc = (org.worldTerrorIncidents || []).find((i) => i.id === incidentId);
+  if (!inc) return { ok: false, msgTR: 'Olay bulunamadı.', msgEN: 'Incident not found.' };
+  if (inc.claimedByOrg) return { ok: false, msgTR: 'Bu eylem zaten üstlenildi.', msgEN: 'Already claimed.' };
+
+  inc.claimedByOrg = true;
+  if (!org.designatedTerrorBy) org.designatedTerrorBy = {};
+  const tc = state.countries[inc.countryId];
+  const tNameTR = tc?.nameTR || inc.countryId;
+  const tNameEN = tc?.nameEN || inc.countryId;
+
+  const pwrGain = inc.severity === 'high' ? 8 : inc.severity === 'medium' ? 5 : 3;
+  const heatGain = inc.severity === 'high' ? 22 : inc.severity === 'medium' ? 14 : 8;
+  const donorCash = inc.severity === 'high' ? 4200 : inc.severity === 'medium' ? 2600 : 1400;
+  const recGain = inc.severity === 'high' ? 6 : 3;
+
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + pwrGain);
+  org.recognition = Math.min(100, (org.recognition ?? 12) + recGain);
+  org.heat = Math.min(100, (org.heat ?? 10) + heatGain);
+  org.funding += donorCash;
+  org.morale = Math.min(100, org.morale + 3);
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  // Realistic consequence: target state strongly designates the org as a terrorist organization!
+  const designateChance = inc.severity === 'high' ? 0.95 : inc.severity === 'medium' ? 0.72 : 0.45;
+  const designated = Math.random() < designateChance;
+  if (designated) {
+    org.designatedTerrorBy[inc.countryId] = state.day;
+    ensureLeaderHasSafeHq(state, inc.countryId);
+  }
+  if (tc?.relations) {
+    tc.relations[org.orgId] = {
+      ...(tc.relations[org.orgId] || {
+        score: -50,
+        atWar: false,
+        allianceUntilDay: 0,
+        nonAggressionUntilDay: 0,
+        militaryAccess: false,
+        embargo: true,
+        casusBelliUntilDay: state.day + 365,
+        truceUntilDay: 0,
+        lastEnvoyDay: 0,
+      }),
+      score: Math.max(-100, (tc.relations[org.orgId]?.score ?? -20) - (inc.severity === 'high' ? 45 : 28)),
+      embargo: true,
+      casusBelliUntilDay: state.day + 365,
+    };
+  }
+
+  const msgTR = designated
+    ? `${inc.city} (${tNameTR}) eylemi üstlenildi: Güç +${pwrGain}, Bağış +$${donorCash.toLocaleString('tr-TR')}, Dikkat +${heatGain}. ${tNameTR} örgütünüzü TERÖR ÖRGÜTÜ ilan etti!`
+    : `${inc.city} (${tNameTR}) eylemi üstlenildi: Güç +${pwrGain}, Bağış +$${donorCash.toLocaleString('tr-TR')}, Dikkat +${heatGain}.`;
+  const msgEN = designated
+    ? `Claimed ${inc.city} (${tNameEN}) attack: Power +${pwrGain}, Funds +$${donorCash.toLocaleString()}, Heat +${heatGain}. ${tNameEN} designated you a TERRORIST ORGANIZATION!`
+    : `Claimed ${inc.city} (${tNameEN}) attack: Power +${pwrGain}, Funds +$${donorCash.toLocaleString()}, Heat +${heatGain}.`;
+
+  logOrg(org, state.day, msgTR, msgEN);
+  state.news.unshift({
+    id: `news_claim_${state.day}_${inc.countryId}`,
+    day: state.day,
+    dateStr: formatDayStr(state),
+    countryId: inc.countryId,
+    category: 'crisis',
+    title: `${org.name}, ${inc.city} Eylemini Üstlendi`,
+    body: msgTR,
+    isHeadline: true,
+  });
+  return { ok: true, msgTR, msgEN };
+}
+
 // Realistic uprising gate thresholds
 export const ORG_UPRISING_MIN_RECOGNITION = 40;
 export const ORG_UPRISING_MIN_POWER = 35;
@@ -1537,6 +1698,14 @@ export function ensureOrgFields(org: StatelessOrgState): void {
       };
     }
   }
+  if (!org.mainHqProvinceIds) org.mainHqProvinceIds = [];
+  if (!org.mainHqDetails) org.mainHqDetails = {};
+  if (
+    (org.leaderLocationProvinceId === undefined || org.leaderLocationProvinceId === null) &&
+    org.baseProvinceIds.length > 0
+  ) {
+    org.leaderLocationProvinceId = org.baseProvinceIds[0];
+  }
   if (!org.equipmentStock) {
     org.equipmentStock = {
       rifles: 80,
@@ -2168,17 +2337,61 @@ export function processStatelessOrgDaily(state: GameState): void {
   ensureOrgFields(org);
   const mods = computeOrgEdictModifiers(org);
 
-  // Follower growth scales authentically with recognition, org power, traits & rival province friction
+  // Complete pending rented/purchased centers once setup duration finishes
+  if (org.baseDetails) {
+    for (const [pidStr, info] of Object.entries(org.baseDetails)) {
+      if (info.readyDay !== undefined && info.readyDay === state.day) {
+        const pn = state.provinces[Number(pidStr)]?.name || `#${pidStr}`;
+        logOrg(
+          org,
+          state.day,
+          `${pn} merkezi kurulumu tamamlandı ve faaliyete geçti! Artık yerel üye kazanma eylemleri yapılabilir.`,
+          `${pn} center setup completed and is now active! Local member-building actions are unlocked.`
+        );
+      }
+    }
+  }
+
+  // Complete pending Main HQ compounds & ensure leader always has a safe headquarters
+  if (org.mainHqDetails) {
+    for (const [pidStr, hq] of Object.entries(org.mainHqDetails)) {
+      if (hq.readyDay === state.day) {
+        const pid = Number(pidStr);
+        const pn = state.provinces[pid]?.name || `#${pidStr}`;
+        logOrg(
+          org,
+          state.day,
+          `${pn} Ana ${org.groupKind === 'sect' ? 'Tarikat' : 'Örgüt'} Binası tamamlandı! Lider ve ${hq.commanderCapacity} komutan/general için hazır.`,
+          `${pn} Main ${org.groupKind === 'sect' ? 'Sect' : 'Org'} HQ is ready! Quarters prepared for leader & ${hq.commanderCapacity} commanders.`
+        );
+      }
+    }
+  }
+  ensureLeaderHasSafeHq(state);
+
+  // Generate occasional global terror incidents that org players can claim
+  if (state.day > 0 && state.day % 18 === 0) {
+    ensureWorldTerrorIncidents(state);
+    if ((org.worldTerrorIncidents?.length || 0) > 8) {
+      org.worldTerrorIncidents = org.worldTerrorIncidents!.slice(0, 8);
+    }
+  }
+
+  // Follower growth scales authentically with recognition, org power, traits, terror-designation & rival province friction
   if (state.day % 5 === 0) {
     const tMods = computeOrgTraitModifiers(org);
-    const bases = org.baseProvinceIds || [];
-    const baseCount = Math.max(1, bases.length);
+    const activeBases = (org.baseProvinceIds || []).filter((pid) => {
+      const rd = org.baseDetails?.[pid]?.readyDay;
+      return rd === undefined || rd <= state.day;
+    });
+    const baseCount = Math.max(1, activeBases.length);
     let maxFriction = 0;
-    for (const pid of bases) {
+    for (const pid of activeBases) {
       const fr = getProvinceRivalFriction(state, pid);
       if (fr.growthPenaltyPct > maxFriction) maxFriction = fr.growthPenaltyPct;
     }
-    const frictionMult = Math.max(0.4, 1 - maxFriction / 100);
+    const hostDesignatedPenalty = isDesignatedTerrorByCountry(state, org.hostCountryId) ? 0.35 : 1.0;
+    const frictionMult = Math.max(0.25, 1 - maxFriction / 100) * hostDesignatedPenalty;
     const rec = org.recognition ?? 12;
     const pwr = org.orgPower ?? 15;
     const duesPenalty = org.duesRate === 'high' ? 0.65 : org.duesRate === 'low' ? 1.25 : 1.0;
@@ -2189,7 +2402,7 @@ export function processStatelessOrgDaily(state: GameState): void {
         tMods.followerGrowthMult *
         frictionMult
     );
-    org.followers = Math.min(5_000_000, org.followers + Math.max(20, followerGrowth));
+    org.followers = Math.min(5_000_000, org.followers + Math.max(10, followerGrowth));
   }
 
   // Special rivalry events when holding a center inside a province contested by hostile/rival orgs
@@ -2430,7 +2643,9 @@ export function orgOutreachAction(
     const fr = getProvinceRivalFriction(state, pid);
     if (fr.growthPenaltyPct > maxFriction) maxFriction = fr.growthPenaltyPct;
   }
-  const frictionMult = Math.max(0.4, 1 - maxFriction / 100);
+  const isTerrorListed = isDesignatedTerrorByCountry(state, org.hostCountryId);
+  const terrorMult = isTerrorListed ? 0.35 : 1.0;
+  const frictionMult = Math.max(0.25, 1 - maxFriction / 100) * terrorMult;
 
   org.funding -= def.cost;
   org.lastOutreachDay![kind] = state.day;
@@ -2440,6 +2655,9 @@ export function orgOutreachAction(
   org.orgPower = Math.min(100, (org.orgPower ?? 15) + pwrGain);
   org.covertPower = Math.max(10, Math.min(100, org.covertPower + def.covertDelta));
   org.morale = Math.max(15, Math.min(100, org.morale + def.moraleDelta));
+  if (isTerrorListed) {
+    org.heat = Math.min(100, (org.heat ?? 10) + 6);
+  }
 
   const followerGain = Math.round(
     (def.baseFollowers + (org.recognition ?? 0) * 65 + (org.orgPower ?? 0) * 55) *
@@ -2455,10 +2673,12 @@ export function orgOutreachAction(
     orgC.population = org.followers;
   }
 
-  const penaltyNoteTR = maxFriction > 0 ? ` (Rakip örgüt baskısı nedeniyle -%${maxFriction})` : '';
+  const terrorNoteTR = isTerrorListed ? ' [Terör örgütü ilanı nedeniyle ciddi güvenlik baskısı!]' : '';
+  const terrorNoteEN = isTerrorListed ? ' [Heavy crackdown due to terror designation!]' : '';
+  const penaltyNoteTR = maxFriction > 0 ? ` (Rakip örgüt baskısı -%${maxFriction})` : '';
   const penaltyNoteEN = maxFriction > 0 ? ` (-${maxFriction}% due to rival org presence)` : '';
-  const msgTR = `${def.nameTR} tamamlandı: Tanınırlık +${recGain}, Güç +${pwrGain}, +${followerGain.toLocaleString('tr-TR')} üye${penaltyNoteTR}.`;
-  const msgEN = `${def.nameEN} completed: Recognition +${recGain}, Power +${pwrGain}, +${followerGain.toLocaleString()} members${penaltyNoteEN}.`;
+  const msgTR = `${def.nameTR} tamamlandı: Tanınırlık +${recGain}, Güç +${pwrGain}, +${followerGain.toLocaleString('tr-TR')} üye${penaltyNoteTR}${terrorNoteTR}.`;
+  const msgEN = `${def.nameEN} completed: Recognition +${recGain}, Power +${pwrGain}, +${followerGain.toLocaleString()} members${penaltyNoteEN}${terrorNoteEN}.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -2737,13 +2957,25 @@ export function orgEstablishCenter(
   if (org.baseProvinceIds!.includes(provId)) {
     return { ok: false, msgTR: `${p.name} ilinde zaten bir merkez mevcut.`, msgEN: `A center already exists in ${p.name}.` };
   }
+  const ownerC = state.countries[p.owner];
+  const isTerrorBlocked = isDesignatedTerrorByCountry(state, p.owner);
   const pricing = getCenterPricingForProvince(p);
-  const cost = ownership === 'own' ? pricing.ownCost : pricing.rentCost;
+  const baseCost = ownership === 'own' ? pricing.ownCost : pricing.rentCost;
+  // If designated as terrorist organization by that country, require much higher covert cost and secrecy
+  if (isTerrorBlocked && (org.covertPower < 45 || ownership === 'own')) {
+    return {
+      ok: false,
+      msgTR: `${ownerC?.nameTR || p.owner} örgütünüzü terör örgütü olarak görüyor! Açık/mülk merkez kurulamaz; kiralık gizli hücre için en az %45 Gizlilik gerekir.`,
+      msgEN: `${ownerC?.nameEN || p.owner} designated you a terrorist organization! Owned centers are blocked; covert safehouses require 45% secrecy.`,
+    };
+  }
+  const cost = isTerrorBlocked ? Math.round(baseCost * 2.2) : baseCost;
+  const setupDays = getCenterSetupDays(p, ownership) + (isTerrorBlocked ? 10 : 0);
   if (org.funding < cost) {
     return {
       ok: false,
-      msgTR: `${p.name} (${pricing.tierLabelTR}) ${ownership === 'own' ? 'satılık' : 'kiralık'} merkez için ${cost.toLocaleString('tr-TR')} $ gerekli.`,
-      msgEN: `$${cost.toLocaleString()} required for a ${ownership === 'own' ? 'purchased' : 'rented'} center in ${p.name} (${pricing.tierLabelEN}).`,
+      msgTR: `${p.name} (${pricing.tierLabelTR}) ${isTerrorBlocked ? 'gizli hücre' : ownership === 'own' ? 'satılık' : 'kiralık'} merkezi için ${cost.toLocaleString('tr-TR')} $ gerekli.`,
+      msgEN: `$${cost.toLocaleString()} required for a ${isTerrorBlocked ? 'covert safehouse' : ownership === 'own' ? 'purchased' : 'rented'} center in ${p.name} (${pricing.tierLabelEN}).`,
     };
   }
   org.funding -= cost;
@@ -2752,25 +2984,105 @@ export function orgEstablishCenter(
     ownership,
     rentMonthly: ownership === 'own' ? 0 : pricing.monthlyRent,
     establishedDay: state.day,
+    readyDay: state.day + setupDays,
+    localSupport: isTerrorBlocked ? 6 : ownership === 'own' ? 18 : 12,
+    lastCenterOpDay: -999,
   };
-  org.followers += ownership === 'own' ? 5200 : 3200;
-  org.orgPower = Math.min(100, (org.orgPower ?? 15) + (ownership === 'own' ? 7 : 4));
-  org.recognition = Math.min(100, (org.recognition ?? 12) + 3);
-  org.covertPower = Math.min(100, org.covertPower + (ownership === 'own' ? 5 : 3));
-  org.morale = Math.min(100, org.morale + 3);
+  if (isTerrorBlocked) {
+    org.heat = Math.min(100, (org.heat ?? 10) + 14);
+  }
+  org.followers += isTerrorBlocked ? 900 : ownership === 'own' ? 4200 : 2500;
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + (isTerrorBlocked ? 2 : ownership === 'own' ? 6 : 3));
+  org.recognition = Math.min(100, (org.recognition ?? 12) + (isTerrorBlocked ? 1 : 2));
+  org.covertPower = Math.min(100, org.covertPower + (ownership === 'own' ? 4 : 2));
+  org.morale = Math.min(100, org.morale + 2);
   const orgC = state.countries[org.orgId];
   if (orgC) orgC.economy.treasury = org.funding;
 
   const labelTR = org.groupKind === 'sect' ? 'Tarikat Merkezi' : 'Örgüt Merkezi';
   const labelEN = org.groupKind === 'sect' ? 'Sect Center' : 'Org Cell Center';
   const ownTR = ownership === 'own'
-    ? `satın alındı ($${cost.toLocaleString('tr-TR')}, kira yok)`
-    : `kiralandı ($${cost.toLocaleString('tr-TR')} · $${pricing.monthlyRent.toLocaleString('tr-TR')}/ay)`;
+    ? `satın alındı ($${cost.toLocaleString('tr-TR')}, kira yok · ${setupDays} gün kurulum)`
+    : `kiralandı ($${cost.toLocaleString('tr-TR')} · $${pricing.monthlyRent.toLocaleString('tr-TR')}/ay · ${setupDays} gün kurulum)`;
   const ownEN = ownership === 'own'
-    ? `purchased ($${cost.toLocaleString()}, no rent)`
-    : `rented ($${cost.toLocaleString()} · $${pricing.monthlyRent.toLocaleString()}/mo)`;
-  const msgTR = `${p.name} (${pricing.tierLabelTR}) ilinde ${labelTR} ${ownTR}!`;
-  const msgEN = `${labelEN} ${ownEN} in ${p.name} (${pricing.tierLabelEN})!`;
+    ? `purchased ($${cost.toLocaleString()}, no rent · ${setupDays}d setup)`
+    : `rented ($${cost.toLocaleString()} · $${pricing.monthlyRent.toLocaleString()}/mo · ${setupDays}d setup)`;
+  const extraTR = isTerrorBlocked ? ' [Terör baskısı: Yüksek maliyet ve +14 Dikkat]' : '';
+  const extraEN = isTerrorBlocked ? ' [Terror crackdown: Heavy cost & +14 Heat]' : '';
+  const msgTR = `${p.name} (${pricing.tierLabelTR}) ilinde ${labelTR} ${ownTR}!${extraTR}`;
+  const msgEN = `${labelEN} ${ownEN} in ${p.name} (${pricing.tierLabelEN})!${extraEN}`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgCenterLocalAction(
+  state: GameState,
+  provId: number,
+  action: 'recruit' | 'charity' | 'cell_expand'
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const p = state.provinces[provId];
+  if (!p || !org.baseProvinceIds!.includes(provId)) {
+    return { ok: false, msgTR: 'Bu ilde kurulu merkez bulunmuyor.', msgEN: 'No center established in this province.' };
+  }
+  const detail = org.baseDetails![provId] || { ownership: 'rent', rentMonthly: 390, establishedDay: state.day };
+  if (detail.readyDay !== undefined && detail.readyDay > state.day) {
+    const rem = detail.readyDay - state.day;
+    return {
+      ok: false,
+      msgTR: `${p.name} merkezi henüz kurulum aşamasında (${rem} gün kaldı).`,
+      msgEN: `${p.name} center is still being set up (${rem} day(s) left).`,
+    };
+  }
+  const wait = Math.max(0, 7 - (state.day - (detail.lastCenterOpDay ?? -999)));
+  if (wait > 0) {
+    return {
+      ok: false,
+      msgTR: `${p.name} merkezinde yeni yerel faaliyet için ${wait} gün beklemelisiniz.`,
+      msgEN: `Wait ${wait} day(s) before running another local action in ${p.name}.`,
+    };
+  }
+  const cost = action === 'recruit' ? 500 : action === 'charity' ? 850 : 1200;
+  if (org.funding < cost) {
+    return {
+      ok: false,
+      msgTR: `Yetersiz fon ($${cost.toLocaleString('tr-TR')} gerekli).`,
+      msgEN: `Insufficient funds ($${cost.toLocaleString()} required).`,
+    };
+  }
+  const isTerror = isDesignatedTerrorByCountry(state, p.owner);
+  const fr = getProvinceRivalFriction(state, provId);
+  const effMult = Math.max(0.25, (1 - fr.growthPenaltyPct / 100) * (isTerror ? 0.4 : 1.0));
+
+  org.funding -= cost;
+  detail.lastCenterOpDay = state.day;
+  const supGain = Math.max(1, Math.round((action === 'charity' ? 10 : action === 'cell_expand' ? 8 : 6) * effMult));
+  detail.localSupport = Math.min(100, (detail.localSupport ?? 12) + supGain);
+  org.baseDetails![provId] = detail;
+
+  const memGain = Math.round((action === 'recruit' ? 2800 : action === 'charity' ? 2100 : 1800) * effMult);
+  const pwrGain = Math.max(1, Math.round((action === 'cell_expand' ? 4 : 2) * effMult));
+  const recGain = action === 'charity' ? Math.max(1, Math.round(3 * effMult)) : 1;
+  org.followers = Math.min(5_000_000, org.followers + memGain);
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + pwrGain);
+  org.recognition = Math.min(100, (org.recognition ?? 12) + recGain);
+  if (action === 'cell_expand') {
+    org.covertPower = Math.min(100, org.covertPower + 4);
+  }
+  if (isTerror) {
+    org.heat = Math.min(100, (org.heat ?? 10) + 7);
+  } else if (action === 'charity') {
+    org.heat = Math.max(0, (org.heat ?? 10) - 3);
+  }
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+
+  const actTR = action === 'recruit' ? 'Üye Kazanma' : action === 'charity' ? 'Yerel Yardım Kampanyası' : 'Hücre Genişletme';
+  const actEN = action === 'recruit' ? 'Member Drive' : action === 'charity' ? 'Local Aid Drive' : 'Cell Expansion';
+  const msgTR = `${p.name} — ${actTR}: Destek +%${supGain}, +${memGain.toLocaleString('tr-TR')} üye, Güç +${pwrGain}${isTerror ? ' (Terör baskısı altında!)' : ''}.`;
+  const msgEN = `${p.name} — ${actEN}: Support +${supGain}%, +${memGain.toLocaleString()} members, Power +${pwrGain}${isTerror ? ' (Under crackdown!)' : ''}.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }
@@ -2839,6 +3151,23 @@ export function orgRecruitUnitAtCenter(
       msgEN: 'Establish a Sect/Org Center in this province first to recruit units!',
     };
   }
+  const centerInfo = org.baseDetails?.[provId];
+  if (isBase && !isOwned && centerInfo?.readyDay !== undefined && centerInfo.readyDay > state.day) {
+    const rem = centerInfo.readyDay - state.day;
+    return {
+      ok: false,
+      msgTR: `${p.name} merkezi henüz kurulum aşamasında (${rem} gün kaldı).`,
+      msgEN: `${p.name} center is still being set up (${rem} day(s) left).`,
+    };
+  }
+  const localPower = getProvinceOrgLocalPower(state, provId);
+  if (localPower < ORG_MIN_RECRUIT_LOCAL_POWER) {
+    return {
+      ok: false,
+      msgTR: `${p.name} ilinde ordu kurmak için yerel örgüt gücü en az %${ORG_MIN_RECRUIT_LOCAL_POWER} olmalı! (Mevcut: %${localPower})`,
+      msgEN: `Local org power in ${p.name} must be at least ${ORG_MIN_RECRUIT_LOCAL_POWER}% to raise troops! (Current: ${localPower}%)`,
+    };
+  }
 
   const lt = unitType as 'militia' | 'infantry' | 'mg_infantry';
   const spec = ORG_LIGHT_UNIT_SPECS[lt];
@@ -2903,6 +3232,241 @@ export function orgRecruitUnitAtCenter(
 
   const msgTR = `${p.name} merkezinde ${spec.nameTR} (${spec.mp.toLocaleString('tr-TR')} asker) teçhizatlandırılarak kuruldu.`;
   const msgEN = `Equipped and recruited ${spec.nameEN} (${spec.mp.toLocaleString()} troops) at ${p.name} center.`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export const ORG_MIN_RECRUIT_LOCAL_POWER = 40;
+
+export function getProvinceOrgLocalPower(state: GameState, provId: number): number {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return 0;
+  const p = state.provinces[provId];
+  if (!p) return 0;
+  if (p.owner === org.orgId || p.occupiedBy === org.orgId) return 100;
+  const detail = org.baseDetails?.[provId];
+  if (!detail) return 0;
+  return Math.max(0, Math.min(100, Math.round(detail.localSupport ?? 12)));
+}
+
+export function getMainHqCostAndDays(
+  prov: Province | undefined,
+  level = 1
+): { cost: number; days: number; commanderCapacity: number } {
+  const rent = prov ? getCenterPricingForProvince(prov).rentCost : 900;
+  const isMajor = rent >= 1200;
+  const isMedium = !isMajor && rent >= 800;
+  const baseCost = isMajor ? 7200 : isMedium ? 5600 : 4200;
+  const baseDays = isMajor ? 21 : isMedium ? 16 : 12;
+  if (level <= 1) return { cost: baseCost, days: baseDays, commanderCapacity: 3 };
+  if (level === 2) return { cost: Math.round(baseCost * 0.72), days: 12, commanderCapacity: 5 };
+  return { cost: Math.round(baseCost * 1.15), days: 15, commanderCapacity: 7 };
+}
+
+export function ensureLeaderHasSafeHq(state: GameState, triggerCountryId?: string): boolean {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return false;
+  ensureOrgFields(org);
+  const hqIds = org.mainHqProvinceIds || [];
+  const details = org.mainHqDetails || {};
+
+  // Update compromised flags based on terror designations
+  for (const pid of hqIds) {
+    const p = state.provinces[pid];
+    if (p && details[pid]) {
+      details[pid].compromised = isDesignatedTerrorByCountry(state, p.owner);
+    }
+  }
+
+  const readySafeHqs = hqIds
+    .filter((pid) => {
+      const p = state.provinces[pid];
+      const d = details[pid];
+      if (!p || !d) return false;
+      return d.readyDay <= state.day && !isDesignatedTerrorByCountry(state, p.owner);
+    })
+    .sort((a, b) => (details[b]?.level || 1) - (details[a]?.level || 1));
+
+  const curPid = org.leaderLocationProvinceId;
+  const curProv = curPid != null ? state.provinces[curPid] : undefined;
+  const curIsTerror = Boolean(curProv && isDesignatedTerrorByCountry(state, curProv.owner));
+  const curIsValidBase = Boolean(
+    curPid != null &&
+      (hqIds.includes(curPid) || (org.baseProvinceIds || []).includes(curPid)) &&
+      !curIsTerror
+  );
+  const curIsHq = Boolean(curPid != null && hqIds.includes(curPid) && details[curPid]?.readyDay <= state.day);
+
+  // If leader is at a compromised HQ/province or idle/missing, relocate immediately to safest HQ
+  if (curIsTerror || !curIsValidBase || (!curIsHq && readySafeHqs.length > 0)) {
+    const oldName = curProv?.name || '';
+    const oldCountry = curProv ? state.countries[curProv.owner]?.nameTR || curProv.owner : triggerCountryId || '';
+    if (readySafeHqs.length > 0) {
+      const destPid = readySafeHqs[0];
+      const destProv = state.provinces[destPid];
+      org.leaderLocationProvinceId = destPid;
+      if (curIsTerror && oldName && destPid !== curPid) {
+        const msgTR = `ACİL TAHLİYE: ${oldCountry} örgütümüzü terör örgütü ilan etti! Lider, ${oldName} binasından kaçarak güvenli ${destProv?.name || destPid} Ana Binasına geçti.`;
+        const msgEN = `EMERGENCY EVACUATION: ${oldCountry} designated us a terrorist group! Leader fled ${oldName} compound to safe ${destProv?.name || destPid} Main HQ.`;
+        logOrg(org, state.day, msgTR, msgEN);
+        state.news.unshift({
+          id: `n_org_evac_${state.day}_${destPid}`,
+          day: state.day,
+          dateStr: formatDayStr(state),
+          countryId: org.orgId,
+          category: 'crisis',
+          title: `${org.name} Lideri Güvenli Binaya Kaçtı`,
+          body: msgTR,
+          isHeadline: true,
+        });
+      }
+      return true;
+    }
+    // No safe completed Main HQ yet — fall back to a safe active center so leader is never left idle
+    const safeCenter = (org.baseProvinceIds || []).find((pid) => {
+      const p = state.provinces[pid];
+      return p && !isDesignatedTerrorByCountry(state, p.owner);
+    });
+    if (safeCenter !== undefined && safeCenter !== curPid) {
+      org.leaderLocationProvinceId = safeCenter;
+      if (curIsTerror) {
+        const destName = state.provinces[safeCenter]?.name || `#${safeCenter}`;
+        logOrg(
+          org,
+          state.day,
+          `TEHLİKE: ${oldName || oldCountry} terör baskısı nedeniyle lider geçici olarak ${destName} merkezine çekildi! Güvenli bir Ana Bina kurun.`,
+          `ALERT: Due to terror crackdown in ${oldName || oldCountry}, leader fell back to ${destName} center! Build a safe Main HQ.`
+        );
+      }
+      return true;
+    }
+    // Last resort: keep assigned to first known base (never null if any exists)
+    if (org.leaderLocationProvinceId == null && (org.baseProvinceIds || []).length > 0) {
+      org.leaderLocationProvinceId = org.baseProvinceIds![0];
+    }
+  }
+  return false;
+}
+
+export function orgBuildMainHq(
+  state: GameState,
+  provId: number
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const p = state.provinces[provId];
+  if (!p) return { ok: false, msgTR: 'İl bulunamadı.', msgEN: 'Province not found.' };
+  if (!(org.baseProvinceIds || []).includes(provId)) {
+    return {
+      ok: false,
+      msgTR: `Ana bina kurmak için önce ${p.name} ilinde bir örgüt merkezi bulunmalı.`,
+      msgEN: `Establish an organization center in ${p.name} before building a Main HQ.`,
+    };
+  }
+  if ((org.mainHqProvinceIds || []).includes(provId)) {
+    return { ok: false, msgTR: `${p.name} ilinde zaten bir Ana Bina var.`, msgEN: `A Main HQ already exists in ${p.name}.` };
+  }
+  if (isDesignatedTerrorByCountry(state, p.owner)) {
+    const cname = state.countries[p.owner]?.nameTR || p.owner;
+    return {
+      ok: false,
+      msgTR: `${cname} örgütünüzü terör örgütü olarak görüyor; burada Ana Bina inşa edilemez!`,
+      msgEN: `${cname} designated you as a terrorist group; cannot build a Main HQ there!`,
+    };
+  }
+  const spec = getMainHqCostAndDays(p, 1);
+  if (org.funding < spec.cost) {
+    return {
+      ok: false,
+      msgTR: `Ana Bina için $${spec.cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${spec.cost.toLocaleString()} required to build a Main HQ.`,
+    };
+  }
+  org.funding -= spec.cost;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  org.mainHqProvinceIds!.push(provId);
+  org.mainHqDetails![provId] = {
+    builtDay: state.day,
+    readyDay: state.day + spec.days,
+    level: 1,
+    commanderCapacity: spec.commanderCapacity,
+    compromised: false,
+  };
+  const labelTR = org.groupKind === 'sect' ? 'Ana Tarikat Binası' : 'Ana Örgüt Binası';
+  const labelEN = org.groupKind === 'sect' ? 'Main Sect HQ' : 'Main Org HQ';
+  const msgTR = `${p.name} ilinde ${labelTR} inşaatı başladı ($${spec.cost.toLocaleString('tr-TR')} · ${spec.days} gün · Lider + ${spec.commanderCapacity} komutan odası).`;
+  const msgEN = `${labelEN} construction started in ${p.name} ($${spec.cost.toLocaleString()} · ${spec.days}d · Leader + ${spec.commanderCapacity} commander quarters).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgUpgradeMainHq(
+  state: GameState,
+  provId: number
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const p = state.provinces[provId];
+  const d = org.mainHqDetails?.[provId];
+  if (!p || !d) return { ok: false, msgTR: 'Ana Bina bulunamadı.', msgEN: 'Main HQ not found.' };
+  if (d.readyDay > state.day) {
+    return { ok: false, msgTR: 'Ana Bina henüz inşaat aşamasında.', msgEN: 'Main HQ is still under construction.' };
+  }
+  if (d.level >= 3) {
+    return { ok: false, msgTR: 'Ana Bina zaten azami seviyede (Sv.3).', msgEN: 'Main HQ is already at max level (Lv.3).' };
+  }
+  const nextLv = d.level + 1;
+  const spec = getMainHqCostAndDays(p, nextLv);
+  if (org.funding < spec.cost) {
+    return {
+      ok: false,
+      msgTR: `Sv.${nextLv} geliştirme için $${spec.cost.toLocaleString('tr-TR')} gerekli.`,
+      msgEN: `$${spec.cost.toLocaleString()} required for Lv.${nextLv} upgrade.`,
+    };
+  }
+  org.funding -= spec.cost;
+  const orgC = state.countries[org.orgId];
+  if (orgC) orgC.economy.treasury = org.funding;
+  d.level = nextLv;
+  d.commanderCapacity = spec.commanderCapacity;
+  d.readyDay = state.day + Math.max(5, Math.round(spec.days * 0.5));
+  org.morale = Math.min(100, org.morale + 3);
+  org.covertPower = Math.min(100, org.covertPower + 3);
+  const msgTR = `${p.name} Ana Binası Sv.${nextLv} seviyesine genişletiliyor (${spec.commanderCapacity} komutan/general kapasitesi).`;
+  const msgEN = `${p.name} Main HQ upgrading to Lv.${nextLv} (${spec.commanderCapacity} commander capacity).`;
+  logOrg(org, state.day, msgTR, msgEN);
+  return { ok: true, msgTR, msgEN };
+}
+
+export function orgRelocateLeaderToHq(
+  state: GameState,
+  provId: number
+): { ok: boolean; msgTR: string; msgEN: string } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) return { ok: false, msgTR: 'Etkin örgüt yok.', msgEN: 'No active organization.' };
+  ensureOrgFields(org);
+  const p = state.provinces[provId];
+  const d = org.mainHqDetails?.[provId];
+  if (!p || !d || !(org.mainHqProvinceIds || []).includes(provId)) {
+    return { ok: false, msgTR: 'Önce bu ilde bir Ana Bina inşa etmelisiniz.', msgEN: 'Build a Main HQ in this province first.' };
+  }
+  if (d.readyDay > state.day) {
+    const rem = d.readyDay - state.day;
+    return { ok: false, msgTR: `${p.name} Ana Binası henüz tamamlanmadı (${rem} gün kaldı).`, msgEN: `${p.name} Main HQ is not finished yet (${rem}d left).` };
+  }
+  if (isDesignatedTerrorByCountry(state, p.owner)) {
+    return {
+      ok: false,
+      msgTR: `${p.name} bulunan ülke sizi terör örgütü ilan etti; lider oraya gönderilemez!`,
+      msgEN: `The country holding ${p.name} designated you a terrorist group; leader cannot move there!`,
+    };
+  }
+  org.leaderLocationProvinceId = provId;
+  const msgTR = `Lider ve yakın komutan heyeti ${p.name} Ana Binasına yerleşti.`;
+  const msgEN = `Leader and inner circle relocated to ${p.name} Main HQ.`;
   logOrg(org, state.day, msgTR, msgEN);
   return { ok: true, msgTR, msgEN };
 }

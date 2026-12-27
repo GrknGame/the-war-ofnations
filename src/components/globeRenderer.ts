@@ -13,7 +13,7 @@ const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
 export const GLOBE_ZOOM_MIN = 0.78;
-export const GLOBE_ZOOM_MAX = 14.0;
+export const GLOBE_ZOOM_MAX = 18.0;
 
 /**
  * Exact D3 geoNaturalEarth1 projection calibration fitted to public/data/world_map.json
@@ -1187,15 +1187,15 @@ export function drawOrthographicGlobe(
   const uz = -sinLat * cosLon;
 
   const showProvinces = zoom >= 1.0 && !(isDragging && zoom < 1.3);
-  const showProvLabels = zoom >= 3.2 && !isDragging;
-  const showProvSubInfo = zoom >= 4.2 && !isDragging;
+  const showProvLabels = zoom >= 10.0 && !isDragging;
+  const showProvSubInfo = zoom >= 11.2 && !isDragging;
   const showRivers = zoom >= 2.4 && !isDragging;
   const showCanals = zoom >= 2.8 && !isDragging;
   const showStraits = zoom >= 3.2 && !isDragging;
-  const showBuildingBadges = zoom >= 4.2 && !isDragging;
-  const showCapitalDots = zoom >= 3.2 && !isDragging;
-  const showAntarcticBases = zoom >= 3.0 && !isDragging;
-  const showFullArmyCounters = zoom >= 2.8;
+  const showBuildingBadges = zoom >= 11.5 && !isDragging;
+  const showCapitalDots = zoom >= 10.0 && !isDragging;
+  const showAntarcticBases = zoom >= 5.0 && !isDragging;
+  const showFullArmyCounters = zoom >= 2.6;
   const playerIso = state.playerCountryId;
   const selArmySet = selectedArmyIds.length > 0 ? new Set(selectedArmyIds) : null;
   const isHugeRadius = radius > Math.max(cw, ch) * 0.6;
@@ -1552,16 +1552,10 @@ export function drawOrthographicGlobe(
       }
     }
 
-    if (!isGroupedProv && showProvLabels && cvz > 0.16 && scx >= 10 && scx <= cw - 10 && scy >= 10 && scy <= ch - 10) {
+    if (!isGroupedProv && (isSelProv || isHovProv || showProvLabels) && cvz > 0.16 && scx >= 10 && scx <= cw - 10 && scy >= 10 && scy <= ch - 10) {
       const isCap = Boolean(liveProv?.isCapital ?? p.isCapital);
       const isMine = owner === playerIso;
-      const shouldInclude =
-        isSelProv ||
-        isHovProv ||
-        isCap ||
-        zoom >= 2.1 ||
-        (zoom >= 1.45 && (isMine || owner === selectedCountryId || p.areaScore >= 38)) ||
-        (zoom >= 1.25 && isMine && p.areaScore >= 70);
+      const shouldInclude = isSelProv || isHovProv || showProvLabels;
       if (shouldInclude) {
         const cleanName = cleanProvName(liveProv?.name || p.name);
         const wantSub = isSelProv || isHovProv || (showProvSubInfo && liveProv);
@@ -1582,18 +1576,18 @@ export function drawOrthographicGlobe(
   }
 
   // 6b1. Real-world grouped region labels for over-split countries (MKD 8, SVN 12, MLT 5, AZE 14, etc.)
-  if (showProvLabels && cache.groupedRegions.length > 0) {
+  if (cache.groupedRegions.length > 0) {
     for (let i = 0; i < cache.groupedRegions.length; i++) {
       const gr = cache.groupedRegions[i];
+      const isSel = Boolean(selectedGroup && selectedGroup.key === gr.key);
+      const isHov = Boolean(hoveredGroup && hoveredGroup.key === gr.key);
+      if (!isSel && !isHov && !showProvLabels) continue;
       const cvz = gr.centerX * fx + gr.centerY * fy + gr.centerZ * fz;
       if (cvz < 0.16) continue;
       const scx = cx + (gr.centerX * rx + gr.centerY * ry + gr.centerZ * rz) * radius;
       const scy = cy - (gr.centerX * ux + gr.centerY * uy + gr.centerZ * uz) * radius;
       if (scx < 10 || scx > cw - 10 || scy < 10 || scy > ch - 10) continue;
-      const isSel = Boolean(selectedGroup && selectedGroup.key === gr.key);
-      const isHov = Boolean(hoveredGroup && hoveredGroup.key === gr.key);
       const isMine = gr.core === playerIso;
-      if (!(isSel || isHov || gr.isCapital || zoom >= 2.2 || (isMine && zoom >= 1.35) || gr.core === selectedCountryId)) continue;
       let totalPop = 0;
       let loySum = 0;
       let loyCnt = 0;
@@ -1659,7 +1653,7 @@ export function drawOrthographicGlobe(
       ctx.stroke();
     }
 
-    if (showProvLabels && cvz > 0.16 && (zoom >= 2.95 || isSelProv || isHovProv)) {
+    if ((isSelProv || isHovProv || showProvLabels) && cvz > 0.16) {
       visibleProvLabels.push({
         x: scx,
         y: scy,
@@ -2216,7 +2210,7 @@ export function drawOrthographicGlobe(
     }
   }
 
-  if (showProvLabels && visibleProvLabels.length > 0) {
+  if (visibleProvLabels.length > 0) {
     visibleProvLabels.sort((a, b) => {
       const aPri = (a.isSelected ? 1000 : 0) + (a.isHovered ? 800 : 0) + (a.isCapital ? 120 : 0) + (a.isMine ? 35 : 0) + Math.min(80, a.areaScore * 0.25);
       const bPri = (b.isSelected ? 1000 : 0) + (b.isHovered ? 800 : 0) + (b.isCapital ? 120 : 0) + (b.isMine ? 35 : 0) + Math.min(80, b.areaScore * 0.25);
@@ -2389,73 +2383,102 @@ export function drawOrthographicGlobe(
       ? fmtShortMp(st.totalMp)
       : formatMaskedManpower(st.totalMp, intelVis);
 
-    const badgeW = Math.max(42, 38 + mpLabel.length * 4.6) * effDpr;
-    const badgeH = 18.5 * effDpr;
+    const badgeW = Math.max(46, 40 + mpLabel.length * 4.9) * effDpr;
+    const badgeH = 20.5 * effDpr;
     const bx = st.sx - badgeW * 0.5;
     const by = st.sy - badgeH * 0.5;
+    const cornerR = 6 * effDpr;
 
     ctx.save();
     if (st.hasSelected) {
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.65)';
-      ctx.shadowBlur = 11 * effDpr;
-    } else {
-      ctx.shadowColor = 'rgba(2, 6, 23, 0.72)';
-      ctx.shadowBlur = 5 * effDpr;
-      ctx.shadowOffsetY = 1.5 * effDpr;
+      ctx.shadowColor = 'rgba(251, 191, 36, 0.72)';
+      ctx.shadowBlur = 13 * effDpr;
+    } else if (!isDragging) {
+      ctx.shadowColor = 'rgba(2, 6, 23, 0.78)';
+      ctx.shadowBlur = 7 * effDpr;
+      ctx.shadowOffsetY = 2 * effDpr;
     }
-    drawRoundedRectPath(ctx, bx, by, badgeW, badgeH, 4 * effDpr);
-    ctx.fillStyle = st.isWarEnemy
-      ? 'rgba(54, 14, 24, 0.95)'
-      : st.isNaval
-      ? 'rgba(9, 32, 56, 0.95)'
-      : st.isMine
-      ? 'rgba(12, 24, 46, 0.95)'
-      : 'rgba(15, 23, 42, 0.93)';
+
+    drawRoundedRectPath(ctx, bx, by, badgeW, badgeH, cornerR);
+    const bgGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
+    if (st.isWarEnemy) {
+      bgGrad.addColorStop(0, 'rgba(92, 22, 38, 0.96)');
+      bgGrad.addColorStop(1, 'rgba(42, 10, 18, 0.97)');
+    } else if (st.isNaval) {
+      bgGrad.addColorStop(0, 'rgba(12, 50, 84, 0.96)');
+      bgGrad.addColorStop(1, 'rgba(6, 24, 44, 0.97)');
+    } else if (st.isMine) {
+      bgGrad.addColorStop(0, 'rgba(22, 46, 86, 0.96)');
+      bgGrad.addColorStop(1, 'rgba(10, 20, 40, 0.97)');
+    } else {
+      bgGrad.addColorStop(0, 'rgba(30, 41, 59, 0.94)');
+      bgGrad.addColorStop(1, 'rgba(15, 23, 42, 0.96)');
+    }
+    ctx.fillStyle = bgGrad;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = st.hasSelected ? '#fbbf24' : st.isWarEnemy ? '#fb7185' : st.isMine ? (st.isNaval ? '#7dd3fc' : '#60a5fa') : '#475569';
-    ctx.lineWidth = (st.hasSelected ? 1.8 : 0.95) * effDpr;
+    ctx.strokeStyle = st.hasSelected
+      ? '#fbbf24'
+      : st.isWarEnemy
+      ? 'rgba(251, 113, 133, 0.92)'
+      : st.isMine
+      ? st.isNaval
+        ? 'rgba(125, 211, 252, 0.92)'
+        : 'rgba(96, 165, 250, 0.92)'
+      : 'rgba(148, 163, 184, 0.52)';
+    ctx.lineWidth = (st.hasSelected ? 1.85 : 1.05) * effDpr;
     ctx.stroke();
 
-    // Subtle glass top highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.fillRect(bx + 3.5 * effDpr, by + 1 * effDpr, badgeW - 7 * effDpr, 1.8 * effDpr);
+    // Subtle top specular rim
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    drawRoundedRectPath(ctx, bx + 4 * effDpr, by + 1 * effDpr, badgeW - 8 * effDpr, 1.5 * effDpr, 1 * effDpr);
+    ctx.fill();
 
-    // Sleek allegiance accent stripe (matches 2D tactical counters)
-    ctx.fillStyle = st.isWarEnemy ? '#f43f5e' : st.isMine ? (st.isNaval ? '#38bdf8' : '#3b82f6') : ownerColor;
-    ctx.fillRect(bx + 1.4 * effDpr, by + 2.5 * effDpr, 2.5 * effDpr, badgeH - 5.2 * effDpr);
+    // Modern circular allegiance crest dot inside left side
+    const accentCol = st.isWarEnemy ? '#fb7185' : st.isMine ? (st.isNaval ? '#38bdf8' : '#60a5fa') : ownerColor;
+    ctx.fillStyle = accentCol;
+    ctx.beginPath();
+    ctx.arc(bx + 7 * effDpr, st.sy - 0.6 * effDpr, 2.3 * effDpr, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Unit glyph + manpower
+    // Unit glyph + crisp manpower figure
     ctx.font = `700 ${Math.round(9.4 * effDpr)}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = st.isNaval ? '#7dd3fc' : '#fde68a';
-    ctx.fillText(unitGlyph(st.primaryType), bx + 6.5 * effDpr, st.sy + 0.1 * effDpr);
+    ctx.fillStyle = st.isNaval ? '#7dd3fc' : st.isWarEnemy ? '#fda4af' : '#fde68a';
+    ctx.fillText(unitGlyph(st.primaryType), bx + 11.2 * effDpr, st.sy - 0.5 * effDpr);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(mpLabel, bx + badgeW - 4.5 * effDpr, st.sy + 0.1 * effDpr);
+    ctx.fillText(mpLabel, bx + badgeW - 5.2 * effDpr, st.sy - 0.5 * effDpr);
 
-    // Stack count tag
+    // Floating stack count pill
     if (st.armies.length > 1) {
-      const cntTxt = String(st.armies.length);
-      const cw2 = 11.5 * effDpr;
-      drawRoundedRectPath(ctx, bx + badgeW - cw2 * 0.65, by - 5.5 * effDpr, cw2, 10 * effDpr, 3 * effDpr);
-      ctx.fillStyle = st.hasSelected ? '#f59e0b' : '#0284c7';
+      const cntTxt = `${st.armies.length}`;
+      const cw2 = Math.max(12.5, 8 + cntTxt.length * 4.2) * effDpr;
+      drawRoundedRectPath(ctx, bx + badgeW - cw2 * 0.72, by - 6 * effDpr, cw2, 11 * effDpr, 5.5 * effDpr);
+      ctx.fillStyle = st.hasSelected ? '#f59e0b' : st.isWarEnemy ? '#e11d48' : '#0284c7';
       ctx.fill();
-      ctx.font = `700 ${Math.round(7.5 * effDpr)}px "JetBrains Mono", monospace`;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+      ctx.lineWidth = 0.85 * effDpr;
+      ctx.stroke();
+      ctx.font = `800 ${Math.round(7.4 * effDpr)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#020617';
-      ctx.fillText(cntTxt, bx + badgeW - cw2 * 0.15, by - 0.5 * effDpr);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(cntTxt, bx + badgeW - cw2 * 0.22, by - 0.4 * effDpr);
     }
 
-    // Bottom morale bar
-    const mPct = Math.max(0.05, Math.min(1, st.avgMorale / 100));
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
-    ctx.fillRect(bx + 2 * effDpr, by + badgeH - 2.6 * effDpr, badgeW - 4 * effDpr, 1.8 * effDpr);
-    ctx.fillStyle = mPct >= 0.6 ? '#22c55e' : mPct >= 0.35 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(bx + 2 * effDpr, by + badgeH - 2.6 * effDpr, (badgeW - 4 * effDpr) * mPct, 1.8 * effDpr);
+    // Rounded morale progress bar
+    const mPct = Math.max(0.08, Math.min(1, st.avgMorale / 100));
+    const mbW = badgeW - 8 * effDpr;
+    const mbY = by + badgeH - 3.3 * effDpr;
+    drawRoundedRectPath(ctx, bx + 4 * effDpr, mbY, mbW, 2 * effDpr, 1 * effDpr);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+    ctx.fill();
+    drawRoundedRectPath(ctx, bx + 4 * effDpr, mbY, mbW * mPct, 2 * effDpr, 1 * effDpr);
+    ctx.fillStyle = mPct >= 0.6 ? '#34d399' : mPct >= 0.35 ? '#fbbf24' : '#fb7185';
+    ctx.fill();
     ctx.restore();
 
     if (outArmyHits) {

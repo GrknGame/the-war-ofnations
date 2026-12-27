@@ -165,6 +165,7 @@ import {
   formatWarDuration,
   getAirStrikeRangeStatus,
   getCountryNavalTransportCapacity,
+  getEraAndCountryUnitInfo,
   getProvinceWeather,
   getUsedNavalTransportLoad,
   isAirTransportUnit,
@@ -686,6 +687,7 @@ const GameHUDInner: React.FC<Props> = ({
   const [expandedRelSections, setExpandedRelSections] = useState<Record<string, boolean>>({});
   const [econSubTab, setEconSubTab] = useState<'budget' | 'chains' | 'logistics' | 'market'>('budget');
   const [budgetSection, setBudgetSection] = useState<'overview' | 'tax' | 'spending'>('overview');
+  const [budgetDetailsOpen, setBudgetDetailsOpen] = useState(false);
   const [showTradeCenter, setShowTradeCenter] = useState(false);
   const [milSubTab, setMilSubTab] = useState<'forces' | 'armies' | 'wars' | 'veterans' | 'intel'>('forces');
   const [warsScope, setWarsScope] = useState<'mine' | 'world'>('mine');
@@ -1568,7 +1570,7 @@ const GameHUDInner: React.FC<Props> = ({
           )}
 
           {/* Active Management Drawer */}
-          {activeTab && activeTab !== 'agreements' && activeTab !== 'disasters' && (
+          {activeTab && activeTab !== 'agreements' && activeTab !== 'disasters' && activeTab !== 'org_hq' && activeTab !== 'org_diplomacy' && (
             <aside className="w-[436px] max-w-[92vw] max-h-full flex flex-col cmd-drawer rounded-2xl overflow-hidden text-xs text-slate-200">
               <div className="px-4 py-3 cmd-header-bar flex items-center justify-between gap-2.5 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1948,6 +1950,108 @@ const GameHUDInner: React.FC<Props> = ({
                                 <span>-{formatCurrencyAmount(budget.breakdown?.armedGroupDragCost || 0, playerC, { lang, compact: true })}</span>
                               </div>
                             )}
+
+                            {/* Collapsible Detailed Income & Expense Breakdown */}
+                            <div className="pt-1.5 border-t border-slate-800/80">
+                              <button
+                                type="button"
+                                onClick={() => setBudgetDetailsOpen((v) => !v)}
+                                className="w-full flex items-center justify-between py-1 px-2 rounded-lg bg-slate-950/75 hover:bg-slate-800/75 border border-slate-800 text-[10px] font-semibold text-amber-300 transition"
+                              >
+                                <span>{isTr ? 'Detaylı Gelir & Gider Dökümü' : 'Detailed Income & Expense Breakdown'}</span>
+                                {budgetDetailsOpen ? (
+                                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                              </button>
+                              {budgetDetailsOpen && (() => {
+                                const bd = (budget.breakdown || {}) as Record<string, number | undefined>;
+                                return (
+                                <div className="mt-2 p-2.5 rounded-lg bg-slate-950/90 border border-slate-800/90 space-y-2.5 text-[10px] font-mono-num">
+                                  {/* Income Details */}
+                                  <div className="space-y-1">
+                                    <div className="font-sans text-[9.5px] uppercase tracking-wider font-bold text-emerald-400">
+                                      {isTr ? 'Gelir Kalemleri' : 'Revenue Items'}
+                                    </div>
+                                    {[
+                                      [isTr ? 'Taban Vergi Geliri' : 'Base Tax Revenue', bd.baseTaxOnly ?? bd.taxIncome ?? 0],
+                                      [isTr ? 'Belediye & Nüfus Artış Katkısı' : 'Municipality & Pop Growth Bonus', bd.muniPopBonusIncome ?? 0],
+                                      [isTr ? 'Tesis & Bina Gelirleri' : 'Facility & Building Revenue', bd.buildingRevOnly ?? bd.buildingAndStraitRev ?? 0],
+                                      [isTr ? 'Boğaz & Geçiş Gelirleri' : 'Strait & Transit Tolls', bd.straitTollRevOnly ?? 0],
+                                      [isTr ? 'Gümrük & Kanal Ticareti' : 'Customs & Canal Revenue', bd.tariffAndCanalIncome ?? 0],
+                                      [isTr ? 'Borsa Temettü & Sanayi Zinciri' : 'Dividends & Industrial Chains', bd.stockAndChainIncome ?? 0],
+                                      [isTr ? 'Savunma / Silah İhracatı' : 'Arms Export Revenue', bd.armsExportIncome ?? 0],
+                                    ].map(([lbl, val]) => (
+                                      <div key={String(lbl)} className="flex items-center justify-between gap-2 text-slate-300">
+                                        <span className="font-sans truncate">{lbl}</span>
+                                        <span className="text-emerald-300 shrink-0">
+                                          +{formatCurrencyAmount(Number(val || 0), playerC, { lang })}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 font-bold text-emerald-400">
+                                      <span className="font-sans">{isTr ? 'Toplam Aylık Gelir' : 'Total Monthly Revenue'}</span>
+                                      <span>+{formatCurrencyAmount(budget.income, playerC, { lang })}</span>
+                                    </div>
+                                  </div>
+
+                                  {/* Expense Details */}
+                                  <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
+                                    <div className="font-sans text-[9.5px] uppercase tracking-wider font-bold text-rose-400">
+                                      {isTr ? 'Gider Kalemleri' : 'Expense Items'}
+                                    </div>
+                                    {[
+                                      [isTr ? 'Personel & Subay Maaşları' : 'Personnel & Officer Payroll', bd.personnelCost ?? 0],
+                                      [isTr ? 'Askerî Bakım & Teçhizat' : 'Military Upkeep & Gear', bd.milCost ?? 0],
+                                      [isTr ? 'Yakıt & Lojistik Maliyeti' : 'Fuel & Logistics Cost', bd.fuelCost ?? 0],
+                                      [isTr ? 'Bina & Altyapı Bakımı' : 'Building Maintenance', bd.buildingUpkeep ?? 0],
+                                      [isTr ? 'Refah & Kamu Sübvansiyonu' : 'Welfare & Subsidies', bd.welfareCost ?? 0],
+                                      [isTr ? 'Bilim & AR-GE Bütçesi' : 'Research & R&D Budget', bd.researchCost ?? 0],
+                                      [isTr ? 'İstihbarat Operasyon Bütçesi' : 'Intelligence Budget', bd.intelCost ?? 0],
+                                      [isTr ? 'Medya & İletişim Kontrolü' : 'Media & Communications', bd.mediaCost ?? 0],
+                                      [isTr ? 'Borç Faiz Ödemeleri' : 'Debt Interest Payments', bd.interestPayment ?? 0],
+                                      [isTr ? 'Gazi & Emekli Aylıkları' : 'Veteran Pensions', bd.veteranCost ?? 0],
+                                    ].map(([lbl, val]) => (
+                                      <div key={String(lbl)} className="flex items-center justify-between gap-2 text-slate-300">
+                                        <span className="font-sans truncate">{lbl}</span>
+                                        <span className="text-rose-300 shrink-0">
+                                          -{formatCurrencyAmount(Number(val || 0), playerC, { lang })}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    {(budget.breakdown?.armedGroupDragCost || 0) > 0 && (
+                                      <div className="flex items-center justify-between gap-2 text-rose-300">
+                                        <span className="font-sans truncate">{isTr ? 'Silahlı Örgüt Kaybı (Gelir Erozyonu)' : 'Armed Group Revenue Loss'}</span>
+                                        <span className="shrink-0">-{formatCurrencyAmount(budget.breakdown?.armedGroupDragCost || 0, playerC, { lang })}</span>
+                                      </div>
+                                    )}
+                                    <div className="flex items-center justify-between gap-2 text-sky-300/90">
+                                      <span className="font-sans truncate">
+                                        {isTr
+                                          ? `Belediye Payı (%${playerC.economy.municipalBudgetPct ?? 10} transfer)`
+                                          : `Municipal Share (${playerC.economy.municipalBudgetPct ?? 10}% transfer)`}
+                                      </span>
+                                      <span className="shrink-0">
+                                        -{formatCurrencyAmount(Math.round(Math.max(0, (playerC.economy.monthlyIncome || budget.income) * ((playerC.economy.municipalBudgetPct ?? 10) / 100))), playerC, { lang })}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80 font-bold text-rose-400">
+                                      <span className="font-sans">{isTr ? 'Toplam Aylık Gider' : 'Total Monthly Expense'}</span>
+                                      <span>-{formatCurrencyAmount(budget.expense, playerC, { lang })}</span>
+                                    </div>
+                                  </div>
+
+                                  <div className={`flex items-center justify-between gap-2 pt-1.5 border-t border-slate-700 font-bold ${budget.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    <span className="font-sans">{isTr ? 'Net Bütçe Farkı' : 'Net Budget Balance'}</span>
+                                    <span>
+                                      {budget.net >= 0 ? '+' : '-'}{formatCurrencyAmount(Math.abs(budget.net), playerC, { lang })}
+                                    </span>
+                                  </div>
+                                </div>
+                                );
+                              })()}
+                            </div>
                           </div>
 
                           {/* Monetary Policy Shortcut (moved to Central Bank) */}
@@ -5637,7 +5741,13 @@ const GameHUDInner: React.FC<Props> = ({
 
                     const branchUnits = isOrgMode
                       ? [...STATELESS_ORG_ALLOWED_UNITS]
-                      : (Object.keys(UNIT_COSTS) as UnitType[]).filter((u) => UNIT_COSTS[u].category === recruitBranch);
+                      : (Object.keys(UNIT_COSTS) as UnitType[]).filter((u) => {
+                          if (UNIT_COSTS[u].category !== recruitBranch) return false;
+                          const eraMeta = getEraAndCountryUnitInfo(state, playerC, u);
+                          // Hide strictly anachronistic units; keep tank/mech visible in 1914 only with lock note
+                          if (!eraMeta.available && u !== 'armor' && u !== 'mechanized') return false;
+                          return true;
+                        });
 
                     const freeAirTransports = myArmies.filter((a) => isAirTransportUnit(a.unitType));
                     const selectedLandArmy = selectedArmyIds
@@ -5835,13 +5945,17 @@ const GameHUDInner: React.FC<Props> = ({
                               ? state.statelessOrg.funding >= orgSpec.cost && orgPool.available >= orgSpec.mp && orgHasGear && targetPid !== undefined
                               : true;
 
+                            const eraMeta = !isOrgMode ? getEraAndCountryUnitInfo(state, playerC, uType) : null;
                             const displayCost = isOrgMode && orgSpec
                               ? orgSpec.cost
                               : getUnitRecruitCost(targetProvObj, uType);
                             const displayManpower = isOrgMode && orgSpec ? orgSpec.mp : spec.manpower;
                             const displayName = isOrgMode && orgSpec
                               ? (lang === 'en' ? orgSpec.nameEN : orgSpec.nameTR)
-                              : spec.nameTR;
+                              : (lang === 'en' ? eraMeta?.nameEN || spec.nameEN : eraMeta?.nameTR || spec.nameTR);
+                            const displayDesc = isOrgMode && orgSpec
+                              ? spec.descTR
+                              : (lang === 'en' ? eraMeta?.descEN || spec.descTR : eraMeta?.descTR || spec.descTR);
 
                             const needsDedicatedAirbase =
                               !isOrgMode &&
@@ -5908,7 +6022,12 @@ const GameHUDInner: React.FC<Props> = ({
                                     <span className="truncate">{displayName}</span>
                                   </div>
                                   <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                                    {spec.descTR}
+                                    {displayDesc}
+                                    {!isOrgMode && eraMeta && !eraMeta.available && (
+                                      <span className="ml-1 text-amber-400 font-semibold">
+                                        ({lang === 'en' ? eraMeta.reasonEN : eraMeta.reasonTR})
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[10px] text-slate-300 font-mono-num mt-0.5 flex flex-wrap items-center gap-1.5">
                                     <span>{(displayManpower / 1000).toFixed(1)}K {lang === 'en' ? 'Troops' : 'Asker'} · {lang === 'en' ? 'Pwr' : 'Güç'} {spec.power}x</span>
@@ -9070,7 +9189,7 @@ const GameHUDInner: React.FC<Props> = ({
                               </div>
                             )}
 
-                            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <div className={`grid ${state.statelessOrg?.active && playerC.isStatelessOrg ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5 text-[10px]`}>
                               <button
                                 type="button"
                                 onClick={() => mutate((d) => takeLeaderVacation(d, playerC.id).msg)}
@@ -9078,13 +9197,15 @@ const GameHUDInner: React.FC<Props> = ({
                               >
                                 {lang === 'en' ? 'Rest' : 'İstirahat'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => mutate((d) => attemptTermExtension(d, playerC.id).msg)}
-                                className="py-1.5 px-1.5 rounded-lg bg-amber-900/50 hover:bg-amber-800 text-amber-200 font-semibold whitespace-nowrap"
-                              >
-                                {lang === 'en' ? '+2Y Term' : 'Uzat (+2Y)'}
-                              </button>
+                              {!(state.statelessOrg?.active && playerC.isStatelessOrg) && (
+                                <button
+                                  type="button"
+                                  onClick={() => mutate((d) => attemptTermExtension(d, playerC.id).msg)}
+                                  className="py-1.5 px-1.5 rounded-lg bg-amber-900/50 hover:bg-amber-800 text-amber-200 font-semibold whitespace-nowrap"
+                                >
+                                  {lang === 'en' ? '+2Y Term' : 'Uzat (+2Y)'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => mutate((d) => resignToRetirement(d, playerC.id).msg)}
@@ -11153,64 +11274,36 @@ const GameHUDInner: React.FC<Props> = ({
                   {/* Quick Actions */}
                   {selectedProv.owner === playerC.id ? (
                     <div className="space-y-1.5">
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className={`grid gap-1.5 ${isCoastalWatersProvince(selectedProv) ? 'grid-cols-2' : 'grid-cols-1'}`}>
                         <button
-                          onClick={() => mutate((d) => recruitUnit(d, playerC.id, selectedProv.id, 'infantry').msg)}
-                          className="py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold"
+                          onClick={() => onSetTab('construction')}
+                          className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-100 text-[11px] font-semibold"
                         >
-                          + Piyade Bas
+                          {lang === 'en' ? 'Buildings & Upgrades' : 'Tüm Binalar & İnşaat'}
                         </button>
-                        {isCoastalWatersProvince(selectedProv) ? (
+                        {isCoastalWatersProvince(selectedProv) && (
                           <button
                             onClick={() => mutate((d) => recruitUnit(d, playerC.id, selectedProv.id, 'navy').msg)}
-                            className="py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white font-semibold"
+                            className="py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-[11px] font-semibold"
                           >
-                            + Donanma Bas
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, 'airbase').msg)}
-                            className="py-1.5 rounded bg-sky-800 hover:bg-sky-700 text-white font-semibold"
-                          >
-                            + Hava Üssü Kur
+                            {lang === 'en' ? '+ Recruit Fleet' : '+ Donanma Bas'}
                           </button>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          onClick={() => onSetTab('construction')}
-                          className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
-                        >
-                          Tüm Binalar
-                        </button>
-                        <button
-                          onClick={() => mutate((d) => recruitUnit(d, playerC.id, selectedProv.id, 'air').msg)}
-                          className="py-1 rounded bg-sky-700/70 hover:bg-sky-600 text-sky-100 text-[11px] font-semibold"
-                        >
-                          + Jet Filosu
-                        </button>
-                      </div>
                       {(selectedProv.riverNearId || Boolean(selectedProv.riverRole)) && (
-                        <div className="grid grid-cols-2 gap-1.5">
+                        <div className={`grid gap-1.5 ${selectedProv.bridgeDestroyed ? 'grid-cols-2' : 'grid-cols-1'}`}>
                           <button
                             onClick={() => mutate((d) => constructBuilding(d, playerC.id, selectedProv.id, 'dam').msg)}
                             className="py-1 rounded bg-cyan-900/60 hover:bg-cyan-800 border border-cyan-500/40 text-cyan-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
                           >
-                            + Baraj İnşa Et
+                            {lang === 'en' ? '+ Build Dam' : '+ Baraj İnşa Et'}
                           </button>
-                          {selectedProv.bridgeDestroyed ? (
+                          {selectedProv.bridgeDestroyed && (
                             <button
                               onClick={() => mutate((d) => rebuildBridge(d, playerC.id, selectedProv.id).msg)}
                               className="py-1 rounded bg-emerald-900/60 hover:bg-emerald-800 border border-emerald-500/40 text-emerald-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
                             >
-                              Köprüyü Onar
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => mutate((d) => destroyBridge(d, playerC.id, selectedProv.id).msg)}
-                              className="py-1 rounded bg-rose-900/60 hover:bg-rose-800 border border-rose-500/40 text-rose-100 text-[11px] font-semibold whitespace-nowrap shrink-0"
-                            >
-                              Köprüyü Yık
+                              {lang === 'en' ? 'Repair Bridge' : 'Köprüyü Onar'}
                             </button>
                           )}
                         </div>

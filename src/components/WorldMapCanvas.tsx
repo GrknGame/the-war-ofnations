@@ -4159,8 +4159,8 @@ export const WorldMapCanvas: React.FC<Props> = ({
         ? `${unitList.length}b · ${formatMaskedManpower(sumMan, visibility)}`
         : formatMaskedManpower(sumMan, visibility);
 
-      const bw = compact ? iconW + (2 * badgeScaleMult) / scale : ((clusterMode ? 51 : 41) * badgeScaleMult) / scale;
-      const bh = ((compact ? 12 : 15) * badgeScaleMult) / scale;
+      const bw = compact ? iconW + (3 * badgeScaleMult) / scale : ((clusterMode ? 54 : 44) * badgeScaleMult) / scale;
+      const bh = ((compact ? 12.5 : 16.5) * badgeScaleMult) / scale;
       const bx = cx - bw / 2;
       const by = cy - bh / 2;
 
@@ -4168,84 +4168,104 @@ export const WorldMapCanvas: React.FC<Props> = ({
       ctx.globalAlpha = groupAlpha;
 
       if (!compact) {
+        const ownerHex = curState.countries[first.ownerId]?.color || '#94a3b8';
         const stripeCol = isPlayerUnit
           ? isNavalBadge
             ? '#38bdf8'
-            : '#3b82f6'
+            : '#60a5fa'
           : fogVis.isQuestionMarker
-          ? '#f59e0b'
+          ? '#fbbf24'
           : isWarEnemy
-          ? '#f43f5e'
+          ? '#fb7185'
           : isAllyUnit
-          ? '#10b981'
-          : '#94a3b8';
+          ? '#34d399'
+          : ownerHex;
 
-        ctx.shadowColor = isSelected ? 'rgba(251, 191, 36, 0.55)' : 'rgba(2, 6, 23, 0.65)';
-        ctx.shadowBlur = (isSelected ? 7 : 3.5) / scale;
-        ctx.shadowOffsetY = 1.1 / scale;
+        ctx.shadowColor = isSelected ? 'rgba(251, 191, 36, 0.68)' : 'rgba(2, 6, 23, 0.72)';
+        ctx.shadowBlur = (isSelected ? 8.5 : 4.2) / scale;
+        ctx.shadowOffsetY = 1.3 / scale;
 
-        ctx.fillStyle = isWarEnemy
-          ? 'rgba(54, 14, 24, 0.94)'
-          : isNavalBadge && isPlayerUnit
-          ? 'rgba(9, 32, 56, 0.94)'
-          : isPlayerUnit
-          ? 'rgba(12, 24, 46, 0.94)'
-          : isAllyUnit
-          ? 'rgba(9, 38, 30, 0.94)'
-          : 'rgba(15, 23, 42, 0.92)';
+        const g = ctx.createLinearGradient(bx, by, bx, by + bh);
+        if (isWarEnemy) {
+          g.addColorStop(0, 'rgba(92, 22, 38, 0.96)');
+          g.addColorStop(1, 'rgba(42, 10, 18, 0.97)');
+        } else if (isNavalBadge && isPlayerUnit) {
+          g.addColorStop(0, 'rgba(12, 50, 84, 0.96)');
+          g.addColorStop(1, 'rgba(6, 24, 44, 0.97)');
+        } else if (isPlayerUnit) {
+          g.addColorStop(0, 'rgba(22, 46, 86, 0.96)');
+          g.addColorStop(1, 'rgba(10, 20, 40, 0.97)');
+        } else if (isAllyUnit) {
+          g.addColorStop(0, 'rgba(12, 58, 44, 0.96)');
+          g.addColorStop(1, 'rgba(7, 30, 24, 0.97)');
+        } else {
+          g.addColorStop(0, 'rgba(30, 41, 59, 0.94)');
+          g.addColorStop(1, 'rgba(15, 23, 42, 0.96)');
+        }
+
+        ctx.fillStyle = g;
         ctx.strokeStyle = isSelected
           ? '#fbbf24'
           : fogVis.isQuestionMarker
           ? '#f59e0b'
           : isWarEnemy
-          ? '#fb7185'
+          ? 'rgba(251, 113, 133, 0.92)'
           : isPlayerUnit
           ? isNavalBadge
-            ? '#7dd3fc'
-            : '#60a5fa'
+            ? 'rgba(125, 211, 252, 0.92)'
+            : 'rgba(96, 165, 250, 0.92)'
           : isAllyUnit
-          ? '#34d399'
-          : '#475569';
-        ctx.lineWidth = (isSelected ? 1.65 : 0.85) / scale;
+          ? 'rgba(52, 211, 153, 0.85)'
+          : 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = (isSelected ? 1.75 : 0.95) / scale;
         ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, (3.2 * badgeScaleMult) / scale);
+        ctx.roundRect(bx, by, bw, bh, (4.8 * badgeScaleMult) / scale);
         ctx.fill();
         ctx.shadowBlur = 0;
         ctx.shadowOffsetY = 0;
         ctx.stroke();
 
-        // Top subtle specular sheen + left allegiance accent bar
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
-        ctx.fillRect(bx + (2.5 * badgeScaleMult) / scale, by + (0.9 * badgeScaleMult) / scale, bw - (5 * badgeScaleMult) / scale, (1.4 * badgeScaleMult) / scale);
+        // Top specular rim + allegiance pill dot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
+        ctx.beginPath();
+        ctx.roundRect(bx + (3.2 * badgeScaleMult) / scale, by + (0.85 * badgeScaleMult) / scale, bw - (6.4 * badgeScaleMult) / scale, (1.15 * badgeScaleMult) / scale, (0.6 * badgeScaleMult) / scale);
+        ctx.fill();
         ctx.fillStyle = stripeCol;
-        ctx.fillRect(bx + (1.2 * badgeScaleMult) / scale, by + (2.2 * badgeScaleMult) / scale, (1.9 * badgeScaleMult) / scale, bh - (4.6 * badgeScaleMult) / scale);
+        ctx.beginPath();
+        ctx.arc(bx + (3.2 * badgeScaleMult) / scale, cy - (0.55 * badgeScaleMult) / scale, (1.45 * badgeScaleMult) / scale, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       if (sprite) {
-        ctx.drawImage(sprite, compact ? cx - iconW / 2 : bx + (3.2 * badgeScaleMult) / scale, cy - iconH / 2 - (0.3 * badgeScaleMult) / scale, iconW * 0.92, iconH * 0.92);
+        ctx.drawImage(sprite, compact ? cx - iconW / 2 : bx + (5.2 * badgeScaleMult) / scale, cy - iconH / 2 - (0.5 * badgeScaleMult) / scale, iconW * 0.86, iconH * 0.86);
       } else {
-        drawUnitTypeGlyph(ctx, first.unitType, bx + (8.5 * badgeScaleMult) / scale, cy - (0.2 * badgeScaleMult) / scale, (3.2 * badgeScaleMult) / scale);
+        drawUnitTypeGlyph(ctx, first.unitType, bx + (9.6 * badgeScaleMult) / scale, cy - (0.4 * badgeScaleMult) / scale, (3.1 * badgeScaleMult) / scale);
       }
 
       if (!compact) {
         drawPixelText(
           manpowerText,
-          bx + iconW + (bw - iconW) / 2 + (0.8 * badgeScaleMult) / scale,
-          cy - (0.3 * badgeScaleMult) / scale,
+          bx + iconW + (bw - iconW) / 2 + (1.4 * badgeScaleMult) / scale,
+          cy - (0.55 * badgeScaleMult) / scale,
           'bold __SIZE__px "JetBrains Mono", monospace',
-          ((visibility === 'estimate' ? 6.6 : 7.6) * fontMult) / scale,
+          ((visibility === 'estimate' ? 6.5 : 7.5) * fontMult) / scale,
           fogVis.isQuestionMarker ? '#fbbf24' : '#f8fafc'
         );
 
-        // Crisp bottom morale hairline indicator
+        // Crisp rounded bottom morale bar
         const avgMorale = unitList.reduce((s, u) => s + (u.morale ?? 80), 0) / Math.max(1, unitList.length);
         const mPct = Math.max(0.08, Math.min(1, avgMorale / 100));
-        const barW = bw - (4 * badgeScaleMult) / scale;
-        const barY = by + bh - (2.1 * badgeScaleMult) / scale;
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-        ctx.fillRect(bx + (2 * badgeScaleMult) / scale, barY, barW, (1.2 * badgeScaleMult) / scale);
-        ctx.fillStyle = mPct >= 0.6 ? '#22c55e' : mPct >= 0.35 ? '#f59e0b' : '#ef4444';
-        ctx.fillRect(bx + (2 * badgeScaleMult) / scale, barY, barW * mPct, (1.2 * badgeScaleMult) / scale);
+        const barW = bw - (6.4 * badgeScaleMult) / scale;
+        const barH = (1.35 * badgeScaleMult) / scale;
+        const barY = by + bh - (2.4 * badgeScaleMult) / scale;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(bx + (3.2 * badgeScaleMult) / scale, barY, barW, barH, barH * 0.5);
+        ctx.fill();
+        ctx.fillStyle = mPct >= 0.6 ? '#34d399' : mPct >= 0.35 ? '#fbbf24' : '#fb7185';
+        ctx.beginPath();
+        ctx.roundRect(bx + (3.2 * badgeScaleMult) / scale, barY, barW * mPct, barH, barH * 0.5);
+        ctx.fill();
       }
 
       if (isPlayerUnit && unitList.some((u) => u.aiControlled) && !compact) {
@@ -5263,10 +5283,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
 
       // Exact cursor-anchored zoom using unified live backing-buffer metrics
       const { x: curX, y: curY, zoom: curZoom } = camRef.current;
-      if (dy > 0 && curZoom <= 0.88) {
-        enterGlobeMode();
-        return;
-      }
 
       const curScale = curZoom * (cw / 1600);
       const wx = (sx * effDpr - cw / 2) / curScale + curX;
@@ -5276,10 +5292,6 @@ export const WorldMapCanvas: React.FC<Props> = ({
       const clampedDy = Math.max(-220, Math.min(220, dy));
       const zoomFactor = Math.exp((-clampedDy / 120) * 0.21 * sens);
       const rawNextZoom = curZoom * zoomFactor;
-      if (dy > 0 && rawNextZoom < MAP_ZOOM_MIN + 0.04) {
-        enterGlobeMode();
-        return;
-      }
 
       const nextZoom = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, rawNextZoom));
       const nextScale = nextZoom * (cw / 1600);
@@ -6627,11 +6639,7 @@ export const WorldMapCanvas: React.FC<Props> = ({
             const baseZ = zoomAnimRef.current.active ? zoomAnimRef.current.targetZoom : camRef.current.zoom;
             const tx = zoomAnimRef.current.active ? zoomAnimRef.current.targetX : camRef.current.x;
             const ty = zoomAnimRef.current.active ? zoomAnimRef.current.targetY : camRef.current.y;
-            if (baseZ <= 0.92) {
-              enterGlobeMode();
-              return;
-            }
-            flyTo(tx, ty, baseZ / 1.3, 150);
+            flyTo(tx, ty, Math.max(MAP_ZOOM_MIN, baseZ / 1.3), 150);
           }}
           title={lang === 'en' ? 'Zoom Out (-)' : 'Uzaklaştır (-)'}
           className="w-8 h-8 rounded bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 text-sm font-bold"

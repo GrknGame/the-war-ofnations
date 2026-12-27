@@ -258,7 +258,7 @@ export function pickEligibleDecisionEvent(state: GameState, country: Country): D
 function summarizeOrgEffectsTR(fx: StatelessOrgEventDef['options'][number]['effects']): string {
   const parts: string[] = [];
   if (fx.fundingDelta) parts.push(`Gizli Fon ${fx.fundingDelta > 0 ? '+' : '-'}$${Math.abs(fx.fundingDelta).toLocaleString('tr-TR')}`);
-  if (fx.followersDelta) parts.push(`Taraftar ${fx.followersDelta > 0 ? '+' : ''}${fx.followersDelta.toLocaleString('tr-TR')}`);
+  if (fx.followersDelta) parts.push(`Üye ${fx.followersDelta > 0 ? '+' : ''}${fx.followersDelta.toLocaleString('tr-TR')}`);
   if (fx.militantsDelta) parts.push(`Militan ${fx.militantsDelta > 0 ? '+' : ''}${fx.militantsDelta.toLocaleString('tr-TR')}`);
   if (fx.covertDelta) parts.push(`Gizlilik ${fx.covertDelta > 0 ? '+' : ''}${fx.covertDelta}`);
   if (fx.moraleDelta) parts.push(`Moral ${fx.moraleDelta > 0 ? '+' : ''}${fx.moraleDelta}`);

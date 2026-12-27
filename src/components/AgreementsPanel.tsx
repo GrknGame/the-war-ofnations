@@ -35,13 +35,16 @@ import {
   AGREEMENT_TYPE_LABELS_EN,
   canCountryJoinAgreement,
   counterAgreementProposal,
+  ensureOrgAgreementsSeeded,
   getAgreementMembers,
   getCountryCommodityTradeCapacity,
   inviteCountryToAgreement,
   isMultilateralAgreementType,
   joinExistingAgreement,
+  ORG_NEW_AGREEMENT_OPTIONS,
   proposeAgreementExpulsion,
   proposeNewAgreement,
+  proposeNewOrgAgreement,
   respondAgreementProposal,
   terminateAgreement,
   toggleAgreementOpenToJoin,
@@ -208,19 +211,58 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
 
   const typeLabel = (tp: AgreementType) => (lang === 'en' ? AGREEMENT_TYPE_LABELS_EN[tp] : AGREEMENT_TYPE_LABELS[tp]);
 
+  const isOrgPlayer = Boolean(state.statelessOrg?.active && playerC?.isStatelessOrg);
+  const orgPartnerList = useMemo(() => {
+    const q = partnerSearch.trim().toLowerCase();
+    return Object.values(state.armedGroups || {})
+      .filter((g) => !q || g.name.toLowerCase().includes(q) || g.id.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [state.armedGroups, partnerSearch]);
+  const [orgPartnerId, setOrgPartnerId] = useState<string>('');
+  const [orgAgType, setOrgAgType] = useState<AgreementType>('arms_supply_alliance');
+  const activeOrgPartnerId = orgPartnerId && state.armedGroups?.[orgPartnerId]
+    ? orgPartnerId
+    : orgPartnerList[0]?.id || '';
+  const activeOrgPartner = activeOrgPartnerId ? state.armedGroups?.[activeOrgPartnerId] : undefined;
+  const activeOrgOption = ORG_NEW_AGREEMENT_OPTIONS.find((o) => o.type === orgAgType) || ORG_NEW_AGREEMENT_OPTIONS[0];
+
   const myAgreements = useMemo(
     () =>
       (state.agreements || []).filter((a) => getAgreementMembers(a).includes(state.playerCountryId)),
     [state.agreements, state.playerCountryId]
   );
   const worldJoinableAgreements = useMemo(
-    () => (state.agreements || []).filter((a) => a.status === 'active' && Boolean(a.openToJoin)),
-    [state.agreements]
+    () =>
+      (state.agreements || []).filter(
+        (a) =>
+          a.status === 'active' &&
+          Boolean(a.openToJoin) &&
+          (isOrgPlayer ? Boolean(a.isOrgAgreement) : !a.isOrgAgreement)
+      ),
+    [state.agreements, isOrgPlayer]
   );
   const worldClosedAgreements = useMemo(
-    () => (state.agreements || []).filter((a) => a.status === 'active' && !a.openToJoin),
-    [state.agreements]
+    () =>
+      (state.agreements || []).filter(
+        (a) =>
+          a.status === 'active' &&
+          !a.openToJoin &&
+          (isOrgPlayer ? Boolean(a.isOrgAgreement) : !a.isOrgAgreement)
+      ),
+    [state.agreements, isOrgPlayer]
   );
+
+  // Auto-seed org-to-org treaties when an organization player opens Agreements panel
+  React.useEffect(() => {
+    if (isOrgPlayer && !(state.agreements || []).some((a) => a.isOrgAgreement)) {
+      mutate((d) => {
+        ensureOrgAgreementsSeeded(d);
+        return lang === 'en'
+          ? 'Underground organization treaties loaded.'
+          : 'Tarikat ve örgütler arası anlaşmalar yüklendi.';
+      });
+    }
+  }, [isOrgPlayer]);
   const myProposals = useMemo(
     () =>
       (state.agreementProposals || []).filter(
@@ -677,10 +719,12 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                   const isConfirming = confirmTerminateId === ag.id;
 
                   const members = getAgreementMembers(ag);
-                  const memberNames = members
-                    .map((id) => state.countries[id]?.iso2 || id)
-                    .slice(0, 6)
-                    .join(' · ');
+                  const memberNames = ag.isOrgAgreement && ag.orgNames?.length
+                    ? ag.orgNames.slice(0, 6).join(' · ')
+                    : members
+                        .map((id) => state.countries[id]?.iso2 || state.armedGroups?.[id]?.name || id)
+                        .slice(0, 6)
+                        .join(' · ');
 
                   return (
                     <PanelCard key={ag.id} className="p-3.5 space-y-2.5">
@@ -832,10 +876,12 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                     const members = getAgreementMembers(ag);
                     const isMember = members.includes(playerC.id);
                     const check = canCountryJoinAgreement(state, ag, playerC.id);
-                    const memberLabels = members
-                      .slice(0, 8)
-                      .map((id) => state.countries[id]?.nameTR || id)
-                      .join(', ');
+                    const memberLabels = ag.isOrgAgreement && ag.orgNames?.length
+                      ? ag.orgNames.slice(0, 8).join(', ')
+                      : members
+                          .slice(0, 8)
+                          .map((id) => state.countries[id]?.nameTR || state.armedGroups?.[id]?.name || id)
+                          .join(', ');
                     return (
                       <PanelCard key={ag.id} className="p-3.5 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
@@ -947,7 +993,253 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
         )}
 
         {/* === NEW AGREEMENT 4-STEP WIZARD === */}
-        {subTab === 'new' && (
+        {subTab === 'new' && isOrgPlayer && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { s: 1 as const, label: lang === 'en' ? '1. Pact' : '1. Tür' },
+                { s: 2 as const, label: lang === 'en' ? '2. Group' : '2. Örgüt' },
+                { s: 3 as const, label: lang === 'en' ? '3. Terms' : '3. Koşullar' },
+                { s: 4 as const, label: lang === 'en' ? '4. Sign' : '4. Onay' },
+              ].map((st) => (
+                <button
+                  key={st.s}
+                  type="button"
+                  onClick={() => setWizardStep(st.s)}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold border text-center transition-colors ${
+                    wizardStep === st.s
+                      ? 'bg-purple-500 text-white border-purple-400'
+                      : wizardStep > st.s
+                        ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#0b1220] text-slate-400 border-slate-800'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            {wizardStep === 1 && (
+              <PanelCard className="p-3.5 space-y-2.5">
+                <div className="text-xs font-semibold text-purple-300">
+                  {lang === 'en' ? 'Choose Organization Pact Type' : 'Tarikat / Örgüt Anlaşma Türünü Seç'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ORG_NEW_AGREEMENT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      onClick={() => {
+                        setOrgAgType(opt.type);
+                        setDurationYears(opt.defaultYears);
+                      }}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        orgAgType === opt.type
+                          ? 'bg-purple-500/20 border-purple-400 text-purple-100'
+                          : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="font-semibold text-[11px]">{lang === 'en' ? opt.labelEN : opt.labelTR}</div>
+                      <div className="text-[9.5px] text-slate-400 mt-1 leading-snug">
+                        {lang === 'en' ? opt.descEN : opt.descTR}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex justify-end pt-1">
+                  <ActionButton variant="primary" onClick={() => setWizardStep(2)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
+
+            {wizardStep === 2 && (
+              <PanelCard className="p-3.5 space-y-2.5">
+                <div className="text-xs font-semibold text-purple-300">
+                  {lang === 'en' ? 'Select Partner Organization / Sect' : 'Muhatap Tarikat / Örgüt Seç'}
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={partnerSearch}
+                    onChange={(e) => setPartnerSearch(e.target.value)}
+                    placeholder={lang === 'en' ? 'Search organization...' : 'Örgüt veya tarikat ara...'}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0b1220] border border-slate-800 text-slate-100 text-[11px]"
+                  />
+                </div>
+                <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
+                  {orgPartnerList.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 text-center py-4">
+                      {lang === 'en' ? 'No matching organizations found.' : 'Uygun örgüt/tarikat bulunamadı.'}
+                    </div>
+                  ) : (
+                    orgPartnerList.slice(0, 60).map((g) => {
+                      const rel = state.statelessOrg?.orgRelations?.[g.id];
+                      const sc = rel?.score ?? 5;
+                      const st = rel?.status ?? 'neutral';
+                      const selected = activeOrgPartnerId === g.id;
+                      const stLabel =
+                        st === 'ally'
+                          ? lang === 'en' ? 'Ally' : 'Müttefik'
+                          : st === 'pact'
+                          ? lang === 'en' ? 'Pact' : 'Pakt'
+                          : st === 'rival'
+                          ? lang === 'en' ? 'Rival' : 'Rakip'
+                          : lang === 'en' ? 'Neutral' : 'Nötr';
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setOrgPartnerId(g.id)}
+                          className={`w-full px-3 py-2 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors ${
+                            selected
+                              ? 'bg-purple-500/20 border-purple-400 text-slate-100'
+                              : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[11px] truncate">{g.name}</div>
+                            <div className="text-[9.5px] text-slate-400">{stLabel}</div>
+                          </div>
+                          <span className={`font-mono-num text-[10px] shrink-0 ${sc >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {sc >= 0 ? '+' : ''}{Math.round(sc)}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="flex justify-between pt-1">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(1)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton variant="primary" disabled={!activeOrgPartner} onClick={() => setWizardStep(3)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
+
+            {wizardStep === 3 && (
+              <PanelCard className="p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-purple-300">
+                  {lang === 'en' ? 'Pact Duration & Entry' : 'Anlaşma Süresi & Katılım'}
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#0b1220] border border-purple-500/30 text-[10.5px] text-slate-300 leading-relaxed">
+                  <div className="font-semibold text-purple-200 mb-0.5">
+                    {lang === 'en' ? activeOrgOption.labelEN : activeOrgOption.labelTR}
+                  </div>
+                  {lang === 'en' ? activeOrgOption.descEN : activeOrgOption.descTR}
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">
+                    {lang === 'en' ? 'Duration' : 'Süre'}
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[1, 3, 5, 10].map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setDurationYears(yr)}
+                        className={`py-1.5 rounded-lg font-mono-num font-semibold border ${
+                          durationYears === yr
+                            ? 'bg-purple-500 text-white border-purple-400'
+                            : 'bg-[#0b1220] border-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {yr} {lang === 'en' ? 'Yr' : 'Yıl'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-emerald-500/50 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={openToJoin}
+                    onChange={(e) => setOpenToJoin(e.target.checked)}
+                    className="mt-0.5 accent-emerald-500"
+                  />
+                  <div className="text-[11px]">
+                    <div className="font-semibold text-slate-100">
+                      {lang === 'en' ? 'Open to other organizations' : 'Diğer örgüt/tarikatların katılımına aç'}
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {lang === 'en'
+                        ? 'Appears in World → Joinable for underground factions.'
+                        : 'Dünya → Katılınabilir sekmesinde diğer örgütlere açık olarak listelenir.'}
+                    </div>
+                  </div>
+                </label>
+                <div className="flex justify-between pt-1">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(2)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton variant="primary" onClick={() => setWizardStep(4)}>
+                    {t('agWizardNext')} <ArrowRight className="w-3.5 h-3.5" />
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
+
+            {wizardStep === 4 && activeOrgPartner && (
+              <PanelCard className="p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-purple-300">
+                  {lang === 'en' ? 'Confirm Underground Pact' : 'Örgüt Anlaşmasını Onayla'}
+                </div>
+                <div className="p-3 rounded-lg bg-[#0b1220] border border-slate-800 space-y-1.5 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">{lang === 'en' ? 'Type' : 'Tür'}</span>
+                    <span className="font-semibold text-purple-200">{lang === 'en' ? activeOrgOption.labelEN : activeOrgOption.labelTR}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">{lang === 'en' ? 'Partner' : 'Muhatap Örgüt'}</span>
+                    <span className="font-semibold text-slate-100">{activeOrgPartner.name}</span>
+                  </div>
+                  <div className="flex justify-between font-mono-num">
+                    <span className="text-slate-400">{lang === 'en' ? 'Duration' : 'Süre'}</span>
+                    <span className="text-amber-300">{durationYears} {lang === 'en' ? 'Yr' : 'Yıl'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">{lang === 'en' ? 'Open to Join' : 'Diğer Örgütlere Açık'}</span>
+                    <span className={`font-semibold ${openToJoin ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {openToJoin ? (lang === 'en' ? 'Yes' : 'Açık') : (lang === 'en' ? 'No' : 'Kapalı')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <ActionButton variant="secondary" onClick={() => setWizardStep(3)}>
+                    <ArrowLeft className="w-3.5 h-3.5" /> {t('agWizardPrev')}
+                  </ActionButton>
+                  <ActionButton
+                    variant="primary"
+                    className="flex-1"
+                    onClick={() =>
+                      runAction((d) => {
+                        const res = proposeNewOrgAgreement(d, {
+                          partnerOrgId: activeOrgPartner.id,
+                          type: orgAgType,
+                          durationYears,
+                          openToJoin,
+                        });
+                        if (res.ok) {
+                          setWizardStep(1);
+                          setSubTab('active');
+                        }
+                        return res.msg;
+                      })
+                    }
+                  >
+                    {lang === 'en' ? 'Propose Pact' : 'Örgüt Anlaşmasını İmzala'}
+                  </ActionButton>
+                </div>
+              </PanelCard>
+            )}
+          </div>
+        )}
+
+        {subTab === 'new' && !isOrgPlayer && (
           <div className="space-y-3">
             {/* Step Progress Bar */}
             <div className="grid grid-cols-4 gap-1.5">

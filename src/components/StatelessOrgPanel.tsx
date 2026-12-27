@@ -33,6 +33,7 @@ import {
   ORG_EDICTS_CATALOG,
   ORG_EQUIPMENT_CATALOG,
   ORG_LIGHT_UNIT_SPECS,
+  ORG_MIN_RECRUIT_LOCAL_POWER,
   ORG_OUTREACH_ACTIONS,
   ORG_PROXY_MISSIONS,
   ORG_TRAITS_CATALOG,
@@ -47,18 +48,26 @@ import {
   computeOrgCombatManpower,
   computeOrgLedger,
   ensureOrgDiplomacyInitialized,
+  ensureWorldTerrorIncidents,
   foundNationFromOrg,
   getCenterPricingForProvince,
+  getCenterSetupDays,
   getControlledProvsForOrg,
   getEdictProsCons,
+  getMainHqCostAndDays,
   getOrgDoctrine,
+  getProvinceOrgLocalPower,
   getProvinceRivalFriction,
+  isDesignatedTerrorByCountry,
   orgAssignRoutePartner,
   orgAssignSupplyPartner,
   orgBackchannelContact,
+  orgBuildMainHq,
   orgBuyEquipment,
   orgBuyOutCenter,
+  orgCenterLocalAction,
   orgCharityCampaign,
+  orgClaimTerrorIncident,
   orgCloseSmugglingRoute,
   orgCloseSupplySite,
   orgCollectDues,
@@ -76,12 +85,14 @@ import {
   orgOutreachAction,
   orgRecruitUnitAtCenter,
   orgReinforceFront,
+  orgRelocateLeaderToHq,
   orgRequestGroupSupport,
   orgSetDuesRate,
   orgSetGroupRelation,
   orgToggleBroker,
   orgToggleEdict,
   orgUpdateProfile,
+  orgUpgradeMainHq,
   orgUpgradeSmugglingRoute,
   orgUpgradeSupplySite,
 } from '../engine/statelessOrg';
@@ -117,6 +128,10 @@ function cloneDraftForOrg(state: GameState): GameState {
           baseProvinceIds: [...(org.baseProvinceIds || [])],
           baseDetails: org.baseDetails
             ? Object.fromEntries(Object.entries(org.baseDetails).map(([k, v]) => [k, { ...v }]))
+            : undefined,
+          mainHqProvinceIds: [...(org.mainHqProvinceIds || [])],
+          mainHqDetails: org.mainHqDetails
+            ? Object.fromEntries(Object.entries(org.mainHqDetails).map(([k, v]) => [k, { ...v }]))
             : undefined,
           equipmentStock: org.equipmentStock ? { ...org.equipmentStock } : undefined,
           edicts: org.edicts ? { ...org.edicts } : undefined,
@@ -215,12 +230,20 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
     setProfColor(org.color || '#a855f7');
   }, [org?.name, org?.bio, org?.doctrine, org?.religionId, org?.color, subTab]);
 
-  // Ensure world org diplomacy catalog is ready when opening relations or covert tab
+  // Ensure world org diplomacy catalog & terror incidents are ready when opening relations or covert tab
   useEffect(() => {
     if ((subTab === 'relations' || subTab === 'covert') && org?.active) {
-      if (!state.armedGroups || Object.keys(state.armedGroups).length === 0 || !org.orgRelations || Object.keys(org.orgRelations).length === 0) {
+      const needGroups =
+        !state.armedGroups ||
+        Object.keys(state.armedGroups).length === 0 ||
+        !org.orgRelations ||
+        Object.keys(org.orgRelations).length === 0;
+      const needIncidents =
+        subTab === 'covert' && (!org.worldTerrorIncidents || org.worldTerrorIncidents.length < 3);
+      if (needGroups || needIncidents) {
         const draft = cloneDraftForOrg(state);
-        ensureOrgDiplomacyInitialized(draft);
+        if (needGroups) ensureOrgDiplomacyInitialized(draft);
+        if (needIncidents) ensureWorldTerrorIncidents(draft);
         onUpdateState(draft);
       }
     }
@@ -313,22 +336,33 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
       <div
         className="px-4 py-3 border-b border-slate-800/90 flex items-center justify-between gap-3 relative overflow-hidden"
         style={{
-          background: `linear-gradient(125deg, ${org.color}24 0%, rgba(7,12,24,0.96) 52%, rgba(7,12,24,0.98) 100%)`,
+          background:
+            initialTab === 'relations'
+              ? 'linear-gradient(125deg, rgba(124,58,237,0.34) 0%, rgba(15,23,42,0.96) 55%, rgba(7,12,24,0.99) 100%)'
+              : `linear-gradient(125deg, ${org.color}24 0%, rgba(7,12,24,0.96) 52%, rgba(7,12,24,0.98) 100%)`,
         }}
       >
         <div className="min-w-0 flex items-center gap-3">
           <div
             className="w-9 h-9 rounded-xl shrink-0 border border-white/20 flex items-center justify-center shadow-lg font-display font-bold text-sm text-white"
-            style={{ backgroundColor: `${org.color}cc` }}
+            style={{ backgroundColor: initialTab === 'relations' ? 'rgba(139,92,246,0.82)' : `${org.color}cc` }}
           >
-            {(org.name || 'Ö').slice(0, 1).toUpperCase()}
+            {initialTab === 'relations' ? (
+              <Handshake className="w-4 h-4 text-white" />
+            ) : (
+              (org.name || 'Ö').slice(0, 1).toUpperCase()
+            )}
           </div>
           <div className="min-w-0">
             <div className="text-[9.5px] uppercase tracking-[0.14em] font-semibold text-amber-300/90 truncate">
-              {orientationText} · {isEn ? activeDoctrine.nameEN : activeDoctrine.nameTR}
+              {initialTab === 'relations'
+                ? isEn
+                  ? 'Underground Diplomacy Network'
+                  : 'Yeraltı Diplomasi & Bağlantı Ağı'
+                : `${orientationText} · ${isEn ? activeDoctrine.nameEN : activeDoctrine.nameTR}`}
             </div>
             <div className="font-display text-[15px] font-bold text-white tracking-wide truncate leading-tight">
-              {org.name}
+              {initialTab === 'relations' ? (isEn ? 'Organization Diplomacy' : 'Örgüt Diplomasisi') : org.name}
             </div>
           </div>
         </div>
@@ -343,30 +377,31 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
         )}
       </div>
 
-      {/* Sub-navigation */}
-      <div className="grid grid-cols-6 border-b border-slate-800/90 bg-slate-950/75 text-[10px] font-semibold">
-        {([
-          ['overview', isEn ? 'Home' : 'Genel'],
-          ['profile', isEn ? 'Profile' : 'Profil'],
-          ['centers', isEn ? 'Bases' : 'Merkez'],
-          ['edicts', isEn ? 'Rules' : 'Kurallar'],
-          ['relations', isEn ? 'Diplomacy' : 'Diplomasi'],
-          ['covert', isEn ? 'Covert' : 'Gizli'],
-        ] as const).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setSubTab(key)}
-            className={`py-2.5 px-1 border-b-2 transition whitespace-nowrap truncate ${
-              subTab === key
-                ? 'border-amber-400 text-amber-200 bg-amber-500/8'
-                : 'border-transparent text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* Sub-navigation: Diplomacy only lives in the dedicated sidebar button */}
+      {initialTab !== 'relations' && (
+        <div className="grid grid-cols-5 border-b border-slate-800/90 bg-slate-950/75 text-[10px] font-semibold">
+          {([
+            ['overview', isEn ? 'Home' : 'Genel'],
+            ['profile', isEn ? 'Profile' : 'Profil'],
+            ['centers', isEn ? 'Bases' : 'Merkez'],
+            ['edicts', isEn ? 'Rules' : 'Kurallar'],
+            ['covert', isEn ? 'Covert' : 'Gizli'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSubTab(key)}
+              className={`py-2.5 px-1 border-b-2 transition whitespace-nowrap truncate ${
+                subTab === key
+                  ? 'border-amber-400 text-amber-200 bg-amber-500/8'
+                  : 'border-transparent text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="p-3.5 space-y-3.5 overflow-y-auto">
         {/* Founding CTA */}
@@ -399,7 +434,7 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
           <>
             <div className="grid grid-cols-3 gap-px bg-slate-800/70 rounded-xl overflow-hidden border border-slate-800/90 font-mono-num">
               <div className="bg-slate-950/90 px-2.5 py-2">
-                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Members' : 'Üye / Taraftar'}</div>
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Members' : 'Üye'}</div>
                 <div className="text-[13px] font-bold text-sky-300 mt-0.5">{org.followers.toLocaleString('tr-TR')}</div>
               </div>
               <div className="bg-slate-950/90 px-2.5 py-2">
@@ -439,28 +474,48 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                   {canSparkUprising ? (isEn ? 'Ready' : 'Hazır') : isEn ? 'Building Support' : 'Güçleniliyor'}
                 </span>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div>
                   <div className="flex justify-between text-[9px] text-slate-400 mb-0.5 font-mono-num">
-                    <span>{isEn ? 'Public Recognition' : 'Halk Tanınırlığı'}</span>
-                    <span>%{recognition} / %{ORG_UPRISING_MIN_RECOGNITION}</span>
+                    <span>
+                      {isEn ? 'Public Recognition' : 'Halk Tanınırlığı'}{' '}
+                      <span className="text-amber-300/90">({isEn ? `min %${ORG_UPRISING_MIN_RECOGNITION}` : `hedef %${ORG_UPRISING_MIN_RECOGNITION}`})</span>
+                    </span>
+                    <span className={recognition >= ORG_UPRISING_MIN_RECOGNITION ? 'text-emerald-300 font-semibold' : ''}>
+                      %{recognition} / %100
+                    </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="relative h-2 rounded-full bg-slate-800 overflow-visible">
                     <div
-                      className={`h-full transition-all ${recognition >= ORG_UPRISING_MIN_RECOGNITION ? 'bg-emerald-400' : 'bg-amber-400'}`}
-                      style={{ width: `${Math.min(100, (recognition / ORG_UPRISING_MIN_RECOGNITION) * 100)}%` }}
+                      className={`h-full rounded-full transition-all ${recognition >= ORG_UPRISING_MIN_RECOGNITION ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                      style={{ width: `${Math.min(100, recognition)}%` }}
+                    />
+                    <span
+                      title={isEn ? `Uprising threshold: ${ORG_UPRISING_MIN_RECOGNITION}%` : `Ayaklanma eşiği: %${ORG_UPRISING_MIN_RECOGNITION}`}
+                      className="absolute -top-0.5 -bottom-0.5 w-[2px] bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)] rounded-full pointer-events-none"
+                      style={{ left: `${ORG_UPRISING_MIN_RECOGNITION}%` }}
                     />
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between text-[9px] text-slate-400 mb-0.5 font-mono-num">
-                    <span>{isEn ? 'Organizational Power' : 'Örgüt Gücü'}</span>
-                    <span>%{orgPower} / %{ORG_UPRISING_MIN_POWER}</span>
+                    <span>
+                      {isEn ? 'Organizational Power' : 'Örgüt Gücü'}{' '}
+                      <span className="text-purple-300/90">({isEn ? `min %${ORG_UPRISING_MIN_POWER}` : `hedef %${ORG_UPRISING_MIN_POWER}`})</span>
+                    </span>
+                    <span className={orgPower >= ORG_UPRISING_MIN_POWER ? 'text-emerald-300 font-semibold' : ''}>
+                      %{orgPower} / %100
+                    </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="relative h-2 rounded-full bg-slate-800 overflow-visible">
                     <div
-                      className={`h-full transition-all ${orgPower >= ORG_UPRISING_MIN_POWER ? 'bg-emerald-400' : 'bg-purple-400'}`}
-                      style={{ width: `${Math.min(100, (orgPower / ORG_UPRISING_MIN_POWER) * 100)}%` }}
+                      className={`h-full rounded-full transition-all ${orgPower >= ORG_UPRISING_MIN_POWER ? 'bg-emerald-400' : 'bg-purple-400'}`}
+                      style={{ width: `${Math.min(100, orgPower)}%` }}
+                    />
+                    <span
+                      title={isEn ? `Uprising threshold: ${ORG_UPRISING_MIN_POWER}%` : `Ayaklanma eşiği: %${ORG_UPRISING_MIN_POWER}`}
+                      className="absolute -top-0.5 -bottom-0.5 w-[2px] bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)] rounded-full pointer-events-none"
+                      style={{ left: `${ORG_UPRISING_MIN_POWER}%` }}
                     />
                   </div>
                 </div>
@@ -834,6 +889,163 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
               </span>
             </div>
 
+            {/* Ana Tarikat / Örgüt Binası & Lider Konumu */}
+            {(() => {
+              const hqIds = org.mainHqProvinceIds || [];
+              const hqDetails = org.mainHqDetails || {};
+              const leaderPid = org.leaderLocationProvinceId ?? baseIds[0] ?? null;
+              const leaderProv = leaderPid != null ? state.provinces[leaderPid] : undefined;
+              const leaderCountry = leaderProv ? state.countries[leaderProv.owner] : undefined;
+              const leaderInTerror = Boolean(leaderProv && isDesignatedTerrorByCountry(state, leaderProv.owner));
+              const leaderAtHq = Boolean(leaderPid != null && hqIds.includes(leaderPid));
+              const aliveGenerals = Object.values(state.characters).filter(
+                (ch) => ch.countryId === org.orgId && ch.isAlive && ch.role === 'general'
+              ).length;
+              const buildableCenters = baseIds.filter(
+                (pid) => !hqIds.includes(pid) && state.provinces[pid] && !isDesignatedTerrorByCountry(state, state.provinces[pid].owner)
+              );
+
+              return (
+                <div className="p-2.5 rounded-xl bg-slate-950/85 border border-amber-500/35 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-amber-300 flex items-center gap-1">
+                      <Crown className="w-3.5 h-3.5" />
+                      {org.groupKind === 'sect'
+                        ? isEn ? 'Main Sect HQ & Leader' : 'Ana Tarikat Binası & Lider'
+                        : isEn ? 'Main Org HQ & Leader' : 'Ana Örgüt Binası & Lider'}
+                    </span>
+                    <span className="text-[9px] font-mono-num text-slate-400">
+                      {isEn ? `Commanders: ${aliveGenerals}` : `Komutan: ${aliveGenerals}`}
+                    </span>
+                  </div>
+
+                  {/* Current Leader Location */}
+                  <div className={`px-2 py-1.5 rounded-lg border text-[10px] flex items-center justify-between gap-2 ${
+                    leaderInTerror
+                      ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                      : 'bg-slate-900/90 border-slate-800 text-slate-200'
+                  }`}>
+                    <div className="min-w-0">
+                      <div className="text-[8.5px] uppercase tracking-wider text-slate-400">
+                        {isEn ? 'Leader Stationed At' : 'Liderin Bulunduğu Yer'}
+                      </div>
+                      <div className="font-semibold truncate">
+                        {leaderProv
+                          ? `${leaderProv.name} (${leaderCountry?.nameTR || leaderProv.owner})`
+                          : isEn ? 'Unassigned (Build HQ!)' : 'Geçici Hücrede (Ana Bina Kurun!)'}
+                      </div>
+                    </div>
+                    <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+                      leaderInTerror
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : leaderAtHq
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}>
+                      {leaderInTerror
+                        ? isEn ? 'Danger!' : 'Tehlikede!'
+                        : leaderAtHq
+                        ? isEn ? 'Main HQ' : 'Ana Bina'
+                        : isEn ? 'Field Cell' : 'Geçici Merkez'}
+                    </span>
+                  </div>
+
+                  {/* Existing Main HQs */}
+                  {hqIds.length > 0 && (
+                    <div className="space-y-1.5">
+                      {hqIds.map((pid) => {
+                        const hp = state.provinces[pid];
+                        const hd = hqDetails[pid];
+                        if (!hp || !hd) return null;
+                        const remDays = Math.max(0, hd.readyDay - state.day);
+                        const isCompromised = isDesignatedTerrorByCountry(state, hp.owner);
+                        const isLeaderHere = leaderPid === pid;
+                        const upgSpec = hd.level < 3 ? getMainHqCostAndDays(hp, hd.level + 1) : null;
+                        return (
+                          <div key={pid} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1 text-[9.5px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="font-semibold text-white truncate">{hp.name}</span>
+                                <span className="ml-1.5 font-mono-num text-amber-300">Sv.{hd.level}</span>
+                                <span className="ml-1.5 text-slate-400 font-mono-num">
+                                  ({isEn ? `Cap ${hd.commanderCapacity} cmd` : `${hd.commanderCapacity} komutan odası`})
+                                </span>
+                              </div>
+                              {isCompromised ? (
+                                <span className="text-[9px] text-rose-400 font-semibold shrink-0">
+                                  {isEn ? 'Compromised!' : 'İfşa / Terör!'}
+                                </span>
+                              ) : remDays > 0 ? (
+                                <span className="text-[9px] text-amber-300 font-mono-num shrink-0">
+                                  ⏱ {remDays}{isEn ? 'd' : 'g'}
+                                </span>
+                              ) : isLeaderHere ? (
+                                <span className="text-[9px] text-emerald-300 font-semibold shrink-0">
+                                  {isEn ? 'Leader Here' : 'Lider Burada'}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {remDays === 0 && !isCompromised && !isLeaderHere && (
+                                <button
+                                  type="button"
+                                  onClick={() => runAction((d) => orgRelocateLeaderToHq(d, pid))}
+                                  className="px-2 py-0.5 rounded bg-sky-600/80 hover:bg-sky-500 text-white font-semibold text-[9px]"
+                                >
+                                  {isEn ? 'Send Leader Here' : 'Lideri Buraya Gönder'}
+                                </button>
+                              )}
+                              {remDays === 0 && upgSpec && (
+                                <button
+                                  type="button"
+                                  disabled={org.funding < upgSpec.cost}
+                                  onClick={() => runAction((d) => orgUpgradeMainHq(d, pid))}
+                                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-200 border border-slate-700 font-semibold text-[9px]"
+                                >
+                                  {isEn
+                                    ? `Upgrade Lv.${hd.level + 1} ($${upgSpec.cost.toLocaleString()})`
+                                    : `Geliştir Sv.${hd.level + 1} ($${upgSpec.cost.toLocaleString('tr-TR')})`}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Quick Build Main HQ on existing safe center */}
+                  {buildableCenters.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[9px] text-slate-400">
+                        {isEn
+                          ? 'Build a modest Main HQ compound at one of your safe centers (quarters for leader & commanders):'
+                          : 'Güvenli bir merkezinize lider ve komutanlar (generaller) için Ana Bina inşa edin:'}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {buildableCenters.slice(0, 4).map((pid) => {
+                          const hp = state.provinces[pid];
+                          if (!hp) return null;
+                          const spec = getMainHqCostAndDays(hp, 1);
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              disabled={org.funding < spec.cost}
+                              onClick={() => runAction((d) => orgBuildMainHq(d, pid))}
+                              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-amber-200 disabled:opacity-40 text-[9px] font-semibold transition"
+                            >
+                              + {hp.name} (${spec.cost.toLocaleString('tr-TR')} · {spec.days}{isEn ? 'd' : 'g'})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="space-y-2 pb-2.5 border-b border-slate-800/80">
               <div className="flex items-center justify-between text-[10px] text-slate-400">
                 <span className="uppercase tracking-wider font-semibold flex items-center gap-1">
@@ -859,7 +1071,12 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                       : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
-                  <div className="text-[10px] font-semibold">{isEn ? 'Rented' : 'Kiralık Merkez'}</div>
+                  <div className="text-[10px] font-semibold flex items-center justify-between">
+                    <span>{isEn ? 'Rented' : 'Kiralık Merkez'}</span>
+                    <span className="text-[9px] font-mono-num text-amber-300">
+                      ⏱ {getCenterSetupDays(state.provinces[pickProvId], 'rent')}{isEn ? 'd' : 'g'}
+                    </span>
+                  </div>
                   <div className="text-[9px] font-mono-num text-slate-400">
                     ${pickPricing.rentCost.toLocaleString('tr-TR')} + ${pickPricing.monthlyRent.toLocaleString('tr-TR')}/{isEn ? 'mo' : 'ay'}
                   </div>
@@ -873,12 +1090,27 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                       : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
-                  <div className="text-[10px] font-semibold">{isEn ? 'Purchased' : 'Satılık / Mülk'}</div>
+                  <div className="text-[10px] font-semibold flex items-center justify-between">
+                    <span>{isEn ? 'Purchased' : 'Satılık / Mülk'}</span>
+                    <span className="text-[9px] font-mono-num text-emerald-300">
+                      ⏱ {getCenterSetupDays(state.provinces[pickProvId], 'own')}{isEn ? 'd' : 'g'}
+                    </span>
+                  </div>
                   <div className="text-[9px] font-mono-num text-slate-400">
                     ${pickPricing.ownCost.toLocaleString('tr-TR')} · {isEn ? 'No rent' : 'Kirasız'}
                   </div>
                 </button>
               </div>
+              {pickProvId > 0 && isDesignatedTerrorByCountry(state, state.provinces[pickProvId]?.owner || '') && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/45 text-rose-200 text-[9.5px] flex items-start gap-1.5 leading-snug">
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                  <span>
+                    {isEn
+                      ? 'Terrorist designation active here! Owned centers are blocked and covert safehouses cost 2.2x (+10d setup, requires 45% secrecy).'
+                      : 'Bu ülke örgütünüzü terör örgütü olarak görüyor! Mülk merkez kurulamaz; kiralık gizli hücre 2,2x maliyet, +10g kurulum ve en az %45 Gizlilik gerektirir.'}
+                  </span>
+                </div>
+              )}
 
               {hostProvsWithoutCenter.length > 0 && (
                 <div className="flex items-center gap-1.5">
@@ -958,6 +1190,71 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                           )}
                         </div>
                       </div>
+                      {/* Setup countdown or active local supporter-growth actions */}
+                      {(() => {
+                        const readyDay = info?.readyDay;
+                        const remSetup = readyDay !== undefined ? Math.max(0, readyDay - state.day) : 0;
+                        const localSup = info?.localSupport ?? 12;
+                        const localWait = Math.max(0, 7 - (state.day - (info?.lastCenterOpDay ?? -999)));
+                        const terrorHere = isDesignatedTerrorByCountry(state, bp.owner);
+                        if (remSetup > 0) {
+                          return (
+                            <div className="px-2 py-1 rounded-lg bg-amber-950/50 border border-amber-500/35 text-amber-200 text-[9.5px] font-mono-num flex items-center justify-between">
+                              <span>{isEn ? 'Setting up center…' : 'Merkez kuruluyor…'}</span>
+                              <span className="font-bold">{remSetup} {isEn ? 'd left' : 'g kaldı'}</span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-400">
+                              <span>
+                                {isEn ? 'Local Power' : 'Yerel Güç'}: <b className={terrorHere ? 'text-rose-300' : localSup >= ORG_MIN_RECRUIT_LOCAL_POWER ? 'text-emerald-300' : 'text-amber-300'}>%{localSup}</b>
+                                <span className="text-slate-500 ml-1">({isEn ? `recruit ≥${ORG_MIN_RECRUIT_LOCAL_POWER}%` : `ordu için ≥%${ORG_MIN_RECRUIT_LOCAL_POWER}`})</span>
+                                {terrorHere && <span className="ml-1 text-rose-400">({isEn ? 'Crackdown' : 'Baskı'})</span>}
+                              </span>
+                              {localWait > 0 && <span className="text-amber-300">{localWait}{isEn ? 'd cd' : 'g bekleme'}</span>}
+                            </div>
+                            <div className="relative h-1.5 rounded-full bg-slate-800 overflow-visible">
+                              <div
+                                className={`h-full rounded-full transition-all ${terrorHere ? 'bg-rose-400' : localSup >= ORG_MIN_RECRUIT_LOCAL_POWER ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                                style={{ width: `${Math.min(100, localSup)}%` }}
+                              />
+                              <span
+                                title={isEn ? 'Minimum 40% local power to recruit troops' : 'Ordu basmak için en az %40 yerel güç gerekir'}
+                                className="absolute -top-0.5 -bottom-0.5 w-[2px] bg-white/90 rounded-full pointer-events-none"
+                                style={{ left: `${ORG_MIN_RECRUIT_LOCAL_POWER}%` }}
+                              />
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 text-[8.5px] font-semibold">
+                              <button
+                                type="button"
+                                disabled={localWait > 0 || org.funding < 500}
+                                onClick={() => runAction((d) => orgCenterLocalAction(d, pid, 'recruit'))}
+                                className="py-1 px-1 rounded bg-sky-950/60 hover:bg-sky-900/70 border border-sky-700/45 text-sky-200 disabled:opacity-40 truncate transition"
+                              >
+                                {isEn ? 'Recruit $500' : 'Üye Kazan $500'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={localWait > 0 || org.funding < 850}
+                                onClick={() => runAction((d) => orgCenterLocalAction(d, pid, 'charity'))}
+                                className="py-1 px-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-700/45 text-emerald-200 disabled:opacity-40 truncate transition"
+                              >
+                                {isEn ? 'Aid $850' : 'Yardım $850'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={localWait > 0 || org.funding < 1200}
+                                onClick={() => runAction((d) => orgCenterLocalAction(d, pid, 'cell_expand'))}
+                                className="py-1 px-1 rounded bg-purple-950/60 hover:bg-purple-900/70 border border-purple-700/45 text-purple-200 disabled:opacity-40 truncate transition"
+                              >
+                                {isEn ? 'Cells $1.2K' : 'Hücre $1.2K'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {friction.hostileGroups.length > 0 && (
                         <div className="text-[9.5px] text-rose-300 flex items-start gap-1 leading-snug">
                           <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0 mt-0.5" />
@@ -975,13 +1272,20 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                           const hasGear = ORG_EQUIPMENT_CATALOG.every(
                             (eq) => (stock[eq.key] || 0) >= req[eq.key]
                           );
-                          const canRaise = org.funding >= sp.cost && pool.available >= sp.mp && hasGear;
+                          const localPwr = getProvinceOrgLocalPower(state, pid);
+                          const readyNow = (info?.readyDay === undefined || info.readyDay <= state.day);
+                          const powerOk = localPwr >= ORG_MIN_RECRUIT_LOCAL_POWER;
+                          const canRaise = readyNow && powerOk && org.funding >= sp.cost && pool.available >= sp.mp && hasGear;
                           return (
                             <button
                               key={ut}
                               type="button"
                               disabled={!canRaise}
-                              title={`${isEn ? sp.nameEN : sp.nameTR} · $${sp.cost.toLocaleString('tr-TR')} · ${sp.mp.toLocaleString('tr-TR')} ${isEn ? 'troops' : 'asker'} · ${req.rifles} tüfek / ${req.ammoCrates} mühimmat`}
+                              title={!readyNow
+                                ? (isEn ? 'Center setup in progress' : 'Merkez kurulumu devam ediyor')
+                                : !powerOk
+                                ? (isEn ? `Need ≥${ORG_MIN_RECRUIT_LOCAL_POWER}% local power (current ${localPwr}%)` : `En az %${ORG_MIN_RECRUIT_LOCAL_POWER} yerel güç gerekir (mevcut %${localPwr})`)
+                                : `${isEn ? sp.nameEN : sp.nameTR} · $${sp.cost.toLocaleString('tr-TR')} · ${sp.mp.toLocaleString('tr-TR')} ${isEn ? 'troops' : 'asker'} · ${req.rifles} tüfek / ${req.ammoCrates} mühimmat`}
                               onClick={() => runAction((d) => orgRecruitUnitAtCenter(d, pid, ut))}
                               className="py-1 px-1 rounded bg-slate-900 hover:bg-rose-950/70 border border-slate-800 hover:border-rose-500/40 disabled:opacity-35 text-[9px] font-semibold text-slate-200 transition text-center"
                             >
@@ -1200,13 +1504,33 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
 
         {/* ============ ORG DIPLOMACY (ALLIANCES & RIVALRIES) ============ */}
         {subTab === 'relations' && (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 leading-snug">
-              <Handshake className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          <div className="space-y-3">
+            {/* Modern Diplomacy KPI Strip */}
+            <div className="grid grid-cols-3 gap-px bg-slate-800/70 rounded-xl overflow-hidden border border-purple-500/25 font-mono-num">
+              <div className="bg-slate-950/90 px-2.5 py-2 text-center">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Allies' : 'Müttefik'}</div>
+                <div className="text-sm font-bold text-emerald-300 mt-0.5">{alliedGroups.length}</div>
+              </div>
+              <div className="bg-slate-950/90 px-2.5 py-2 text-center">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Pacts' : 'Pakt'}</div>
+                <div className="text-sm font-bold text-sky-300 mt-0.5">
+                  {worldGroups.filter((g) => org.orgRelations?.[g.id]?.status === 'pact').length}
+                </div>
+              </div>
+              <div className="bg-slate-950/90 px-2.5 py-2 text-center">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">{isEn ? 'Rivals' : 'Rakip'}</div>
+                <div className="text-sm font-bold text-rose-400 mt-0.5">
+                  {worldGroups.filter((g) => org.orgRelations?.[g.id]?.status === 'rival').length}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/90 flex items-start gap-2 text-[10px] text-slate-300 leading-snug">
+              <Handshake className="w-4 h-4 text-purple-300 shrink-0 mt-0.5" />
               <span>
                 {isEn
-                  ? 'Meet other movement leaders, build pacts or alliances, request conditional cash/rifle support, or declare rivalries. Allied groups add +25% black-market yield.'
-                  : 'Diğer tarikat ve örgüt liderleriyle görüş, pakt veya ittifak kur, şartlı nakit/silah desteği iste ya da düşmanlık ilan et. Müttefik ortaklığı karaborsa gelirini +%25 artırır.'}
+                  ? 'Meet rival movement leaders, form pacts or alliances, request conditional cash or arms support, and boost black-market yield (+25% with allies).'
+                  : 'Diğer tarikat ve örgüt liderleriyle görüş, pakt veya ittifak kur, şartlı nakit/silah desteği iste ve karaborsa gelirini artır (müttefikle +%25).'}
               </span>
             </div>
 
@@ -1215,7 +1539,7 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                 {isEn ? 'Loading factions...' : 'Örgüt listesi hazırlanıyor...'}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {worldGroups.map((grp) => {
                   const rel = org.orgRelations?.[grp.id] || {
                     score: 0,
@@ -1242,22 +1566,34 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                   const meetWait = Math.max(0, 10 - (state.day - rel.lastMeetDay));
                   const supWait = Math.max(0, 30 - (state.day - (org.lastCovertDay?.[`sup_${grp.id}`] ?? -999)));
                   return (
-                    <div key={grp.id} className="pb-2.5 border-b border-slate-800/80 space-y-1.5">
+                    <div
+                      key={grp.id}
+                      className="p-2.5 rounded-xl bg-gradient-to-br from-slate-900/90 to-slate-950/90 border border-slate-800/90 hover:border-purple-500/35 space-y-2 transition shadow-sm"
+                    >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-semibold text-slate-100 truncate">
-                            {grp.name}
+                        <div className="min-w-0 flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-purple-950/70 border border-purple-500/30 flex items-center justify-center text-[11px] font-bold text-purple-200 shrink-0">
+                            {(grp.name || 'Ö').slice(0, 1).toUpperCase()}
                           </div>
-                          <div className="text-[9px] text-slate-400 truncate">
-                            {grp.leader.name} · {(grp.fighters || 0).toLocaleString('tr-TR')} {isEn ? 'fighters' : 'militan'}
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold text-slate-100 truncate">{grp.name}</div>
+                            <div className="text-[9px] text-slate-400 truncate">
+                              {grp.leader.name} · {(grp.fighters || 0).toLocaleString('tr-TR')} {isEn ? 'fighters' : 'militan'}
+                            </div>
                           </div>
                         </div>
                         <div className="text-right font-mono-num shrink-0">
                           <div className={`text-[10px] font-bold ${statusColor}`}>{statusLabel}</div>
-                          <div className="text-[9px] text-slate-400">
+                          <div className={`text-[9px] font-semibold ${rel.score >= 20 ? 'text-emerald-300' : rel.score <= -20 ? 'text-rose-400' : 'text-slate-400'}`}>
                             {rel.score > 0 ? `+${rel.score}` : rel.score}
                           </div>
                         </div>
+                      </div>
+                      <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${rel.score >= 45 ? 'bg-emerald-400' : rel.score >= 15 ? 'bg-sky-400' : rel.score <= -20 ? 'bg-rose-500' : 'bg-slate-500'}`}
+                          style={{ width: `${Math.max(5, Math.min(100, (rel.score + 100) / 2))}%` }}
+                        />
                       </div>
 
                       <div className="flex flex-wrap gap-1 text-[9px] font-semibold">
@@ -1493,6 +1829,69 @@ export const StatelessOrgPanel: React.FC<StatelessOrgPanelProps> = ({
                   : isEn
                   ? 'Keep heat below 65% to avoid monthly security crackdowns.'
                   : 'Baskın riskinden kaçınmak için dikkati %65 altında tut.'}
+              </div>
+            </div>
+
+            {/* Terror Designation Alerts */}
+            {org.designatedTerrorBy && Object.keys(org.designatedTerrorBy).length > 0 && (
+              <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/45 space-y-1 text-[10px]">
+                <div className="font-bold text-rose-300 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  {isEn ? 'Designated as Terrorist Organization By' : 'Terör Örgütü İlan Eden Ülkeler'}
+                </div>
+                <div className="flex flex-wrap gap-1 text-[9.5px] text-rose-100">
+                  {Object.keys(org.designatedTerrorBy).map((cid) => (
+                    <span key={cid} className="px-1.5 py-0.5 rounded bg-rose-900/70 border border-rose-500/40">
+                      {state.countries[cid]?.nameTR || cid}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Global Terror Incidents — Claim Responsibility */}
+            <div className="space-y-2 pb-2.5 border-b border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-rose-300 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5" />
+                  {isEn ? 'Global Terror Incidents (Claim)' : 'Küresel Terör Olayları — Üstlen'}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {(org.worldTerrorIncidents || []).map((inc) => {
+                  const tc = state.countries[inc.countryId];
+                  const cName = isEn ? tc?.nameEN || inc.countryId : tc?.nameTR || inc.countryId;
+                  return (
+                    <div key={inc.id} className="p-2 rounded-lg bg-slate-900/75 border border-slate-800 flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10.5px] font-semibold text-slate-100 truncate">
+                          {inc.city}, {cName}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 truncate">
+                          {isEn ? inc.titleEN : inc.titleTR}
+                        </div>
+                      </div>
+                      {inc.claimedByOrg ? (
+                        <span className="text-[9px] font-semibold text-emerald-400 shrink-0">
+                          {isEn ? 'Claimed' : 'Üstlenildi'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => runAction((d) => orgClaimTerrorIncident(d, inc.id))}
+                          className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white text-[9.5px] font-bold shrink-0 transition"
+                        >
+                          {isEn ? 'Claim' : 'Üstlen'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {(!org.worldTerrorIncidents || org.worldTerrorIncidents.length === 0) && (
+                  <div className="text-[10px] text-slate-500">
+                    {isEn ? 'No unclaimed incidents reported right now.' : 'Şu an üstlenilebilir küresel olay raporlanmadı.'}
+                  </div>
+                )}
               </div>
             </div>
 

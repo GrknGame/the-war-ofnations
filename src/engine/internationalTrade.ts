@@ -3123,6 +3123,239 @@ export function processAgreementsMonthly(state: GameState): NewsItem[] {
   return news;
 }
 
+export function ensureOrgAgreementsSeeded(state: GameState): void {
+  if (!state.agreements) state.agreements = [];
+  if (state.agreements.some((a) => a.isOrgAgreement)) return;
+  const groups = Object.values(state.armedGroups || {}).slice(0, 6);
+  const gName = (i: number, fallback: string) => groups[i]?.name || fallback;
+  const seeds: TreatyAgreement[] = [
+    {
+      id: 'org_ag_smugglers',
+      type: 'arms_supply_alliance',
+      fromCountryId: groups[0]?.id || 'ORG_SEED_1',
+      toCountryId: groups[1]?.id || 'ORG_SEED_2',
+      memberCountryIds: [groups[0]?.id || 'ORG_SEED_1', groups[1]?.id || 'ORG_SEED_2'],
+      orgNames: [gName(0, 'Kızıl Hilal Ağı'), gName(1, 'Doğu Lojistik Cephesi')],
+      openToJoin: true,
+      minJoinRelation: -20,
+      maxMembers: 10,
+      durationYears: 10,
+      durationMonths: 120,
+      remainingMonths: 120,
+      createdDay: state.day,
+      expiresDay: state.day + 3650,
+      status: 'active',
+      titleTR: 'Yeraltı İkmal & Kaçakçılık Koalisyonu',
+      detailsTR: 'Tarikat ve örgütler arası gizli sınır geçişi, mühimmat ve finans koridoru anlaşması.',
+      tariffReductionPct: 25,
+      isGlobalSeed: true,
+      isOrgAgreement: true,
+    },
+    {
+      id: 'org_ag_sanctuary',
+      type: 'non_aggression',
+      fromCountryId: groups[1]?.id || 'ORG_SEED_2',
+      toCountryId: groups[2]?.id || 'ORG_SEED_3',
+      memberCountryIds: [groups[1]?.id || 'ORG_SEED_2', groups[2]?.id || 'ORG_SEED_3'],
+      orgNames: [gName(1, 'Doğu Lojistik Cephesi'), gName(2, 'Gölge Kardeşliği')],
+      openToJoin: true,
+      minJoinRelation: -25,
+      maxMembers: 12,
+      durationYears: 8,
+      durationMonths: 96,
+      remainingMonths: 96,
+      createdDay: state.day,
+      expiresDay: state.day + 2880,
+      status: 'active',
+      titleTR: 'Örgütler Arası Saldırmazlık & Sığınak Paktı',
+      detailsTR: 'Aynı şehirlerde faaliyet gösteren örgütlerin çatışmadan çekilmesi ve güvenli ev paylaşımı.',
+      isGlobalSeed: true,
+      isOrgAgreement: true,
+    },
+    {
+      id: 'org_ag_charity_front',
+      type: 'mutual_aid_pact',
+      fromCountryId: groups[2]?.id || 'ORG_SEED_3',
+      toCountryId: groups[3]?.id || 'ORG_SEED_4',
+      memberCountryIds: [groups[2]?.id || 'ORG_SEED_3', groups[3]?.id || 'ORG_SEED_4'],
+      orgNames: [gName(2, 'Gölge Kardeşliği'), gName(3, 'Kuzey Yardımlaşma Cemiyeti')],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 10,
+      durationYears: 6,
+      durationMonths: 72,
+      remainingMonths: 72,
+      createdDay: state.day,
+      expiresDay: state.day + 2160,
+      status: 'active',
+      titleTR: 'Ortak Bağış Havuzu & Dayanışma Fonu',
+      detailsTR: 'Üye tarikat ve örgütler arasında şartlı bağış ve kriz fonu aktarımı sağlar.',
+      isGlobalSeed: true,
+      isOrgAgreement: true,
+    },
+    {
+      id: 'org_ag_doctrine',
+      type: 'intelligence_pact',
+      fromCountryId: groups[0]?.id || 'ORG_SEED_1',
+      toCountryId: groups[3]?.id || 'ORG_SEED_4',
+      memberCountryIds: [groups[0]?.id || 'ORG_SEED_1', groups[3]?.id || 'ORG_SEED_4'],
+      orgNames: [gName(0, 'Kızıl Hilal Ağı'), gName(3, 'Kuzey Yardımlaşma Cemiyeti')],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 8,
+      durationYears: 5,
+      durationMonths: 60,
+      remainingMonths: 60,
+      createdDay: state.day,
+      expiresDay: state.day + 1800,
+      status: 'active',
+      titleTR: 'İstihbarat & Baskın Erken Uyarı Ağı',
+      detailsTR: 'Devlet güvenlik operasyonlarına karşı üyeler arasında erken istihbarat paylaşımı.',
+      isGlobalSeed: true,
+      isOrgAgreement: true,
+    },
+  ];
+  state.agreements.push(...seeds);
+}
+
+export interface OrgAgreementOption {
+  type: AgreementType;
+  labelTR: string;
+  labelEN: string;
+  descTR: string;
+  descEN: string;
+  defaultYears: number;
+  tariffReductionPct?: number;
+}
+
+export const ORG_NEW_AGREEMENT_OPTIONS: OrgAgreementOption[] = [
+  {
+    type: 'arms_supply_alliance',
+    labelTR: 'Yeraltı Silah & İkmal Paktı',
+    labelEN: 'Underground Arms & Supply Pact',
+    descTR: 'Ortak mühimmat geçişi, kaçak ikmal hatları ve düşük tedarik maliyeti.',
+    descEN: 'Shared ammo transit, covert supply routes, and lower procurement cost.',
+    defaultYears: 5,
+    tariffReductionPct: 25,
+  },
+  {
+    type: 'non_aggression',
+    labelTR: 'Saldırmazlık & Güvenli Sığınak',
+    labelEN: 'Non-Aggression & Safe Sanctuary',
+    descTR: 'Aynı şehirlerde çatışmama garantisi ve baskın anında güvenli ev paylaşımı.',
+    descEN: 'No turf clashes in shared cities and safe-house refuge during raids.',
+    defaultYears: 5,
+  },
+  {
+    type: 'mutual_aid_pact',
+    labelTR: 'Ortak Bağış Havuzu & Dayanışma',
+    labelEN: 'Shared Funding & Solidarity Pool',
+    descTR: 'Kriz anlarında şartlı bağış ve ortak lojistik destek fonu.',
+    descEN: 'Emergency donor transfers and mutual logistics support fund.',
+    defaultYears: 3,
+  },
+  {
+    type: 'intelligence_pact',
+    labelTR: 'İstihbarat & Baskın Erken Uyarı',
+    labelEN: 'Intel & Raid Early Warning',
+    descTR: 'Devlet güvenlik operasyonlarına karşı istihbarat ve haber paylaşımı.',
+    descEN: 'Early warnings and intelligence sharing against state security raids.',
+    defaultYears: 3,
+  },
+  {
+    type: 'military_coalition',
+    labelTR: 'Ortak Eylem & Cephe Koalisyonu',
+    labelEN: 'Joint Action & Front Coalition',
+    descTR: 'İç savaş ve ayaklanmalarda koordineli militan desteği.',
+    descEN: 'Coordinated militant support during uprisings and civil wars.',
+    defaultYears: 3,
+  },
+  {
+    type: 'sanctions_shield',
+    labelTR: 'Kaçakçılık & Finans Koridoru',
+    labelEN: 'Smuggling & Finance Corridor',
+    descTR: 'Sınır ötesi para transferi ve mal sevkiyatında ortak ağ.',
+    descEN: 'Shared cross-border money transfer and contraband shipping network.',
+    defaultYears: 5,
+  },
+];
+
+export function proposeNewOrgAgreement(
+  state: GameState,
+  payload: {
+    partnerOrgId: string;
+    type: AgreementType;
+    durationYears: number;
+    openToJoin?: boolean;
+  }
+): { ok: boolean; msg: string; agreement?: TreatyAgreement } {
+  const org = state.statelessOrg;
+  if (!org || !org.active) {
+    return { ok: false, msg: 'Etkin bir Tarikat/Örgüt bulunamadı.' };
+  }
+  const partner = state.armedGroups?.[payload.partnerOrgId];
+  if (!partner) {
+    return { ok: false, msg: 'Geçersiz muhatap örgüt seçimi.' };
+  }
+  if (!org.orgRelations) org.orgRelations = {};
+  const rel = org.orgRelations[partner.id] || {
+    score: 5,
+    status: 'neutral' as const,
+    lastMeetDay: 0,
+    supportReceived: 0,
+  };
+  if (rel.score <= -55 || rel.status === 'rival') {
+    const chance = Math.max(8, 30 + Math.round(rel.score * 0.4));
+    if (Math.random() * 100 > chance) {
+      return {
+        ok: false,
+        msg: `${partner.name} mevcut düşmanlık nedeniyle anlaşma teklifinizi reddetti (İlişki: ${rel.score}).`,
+      };
+    }
+  }
+  const opt = ORG_NEW_AGREEMENT_OPTIONS.find((o) => o.type === payload.type) || ORG_NEW_AGREEMENT_OPTIONS[0];
+  const years = Math.max(1, Math.min(10, Math.round(payload.durationYears || opt.defaultYears)));
+  const totalMonths = years * 12;
+  const ag: TreatyAgreement = {
+    id: `org_ag_${state.day}_${Math.floor(Math.random() * 9999)}`,
+    type: opt.type,
+    fromCountryId: org.orgId,
+    toCountryId: partner.id,
+    memberCountryIds: [org.orgId, partner.id],
+    orgNames: [org.name, partner.name],
+    openToJoin: Boolean(payload.openToJoin),
+    minJoinRelation: -20,
+    maxMembers: payload.openToJoin ? 10 : 2,
+    durationYears: years,
+    durationMonths: totalMonths,
+    remainingMonths: totalMonths,
+    createdDay: state.day,
+    expiresDay: state.day + years * 365,
+    status: 'active',
+    titleTR: `${opt.labelTR} (${org.name} ↔ ${partner.name})`,
+    detailsTR: `${opt.descTR} (${years} yıl)`,
+    tariffReductionPct: opt.tariffReductionPct,
+    isOrgAgreement: true,
+  };
+  if (!state.agreements) state.agreements = [];
+  state.agreements.unshift(ag);
+  rel.score = Math.min(100, rel.score + 10);
+  if (rel.status === 'neutral' && rel.score >= 20) rel.status = 'pact';
+  rel.lastMeetDay = state.day;
+  org.orgRelations[partner.id] = rel;
+  org.orgPower = Math.min(100, (org.orgPower ?? 15) + 2);
+  org.actionLog.unshift({
+    day: state.day,
+    textTR: `${partner.name} ile "${opt.labelTR}" (${years} yıl) imzalandı.`,
+    textEN: `Signed "${opt.labelEN}" (${years}y) with ${partner.name}.`,
+  });
+  return {
+    ok: true,
+    msg: `${partner.name} ile "${opt.labelTR}" anlaşması imzalandı!`,
+    agreement: ag,
+  };
+}
+
 export function canCountryJoinAgreement(
   state: GameState,
   ag: TreatyAgreement,
@@ -3131,6 +3364,21 @@ export function canCountryJoinAgreement(
   const c = state.countries[countryId];
   if (!c || c.isExileMode) {
     return { ok: false, reasonTR: 'Geçersiz ülke.', reasonEN: 'Invalid country.' };
+  }
+  const isStatelessActor = Boolean(c.isStatelessOrg && state.statelessOrg?.active);
+  if (isStatelessActor && !ag.isOrgAgreement) {
+    return {
+      ok: false,
+      reasonTR: 'Tarikat/Örgüt liderleri yalnızca diğer örgütlerin yaptığı anlaşmalara katılabilir; devlet anlaşmalarına giremez.',
+      reasonEN: 'Stateless organizations can only join organization treaties, not sovereign state agreements.',
+    };
+  }
+  if (!isStatelessActor && ag.isOrgAgreement) {
+    return {
+      ok: false,
+      reasonTR: 'Bu anlaşma yalnızca tarikat ve örgütler arasıdır.',
+      reasonEN: 'This treaty is exclusively for stateless organizations.',
+    };
   }
   if (ag.status !== 'active') {
     return { ok: false, reasonTR: 'Anlaşma artık yürürlükte değil.', reasonEN: 'Treaty is no longer active.' };
@@ -3191,6 +3439,9 @@ export function joinExistingAgreement(
   const members = getAgreementMembers(ag);
   members.push(countryId);
   ag.memberCountryIds = members;
+  if (ag.isOrgAgreement && c.isStatelessOrg) {
+    ag.orgNames = [...(ag.orgNames || []), c.nameTR || state.statelessOrg?.name || countryId];
+  }
 
   const expiry = Math.max(state.day + 180, ag.expiresDay);
   const grantAlliance =
