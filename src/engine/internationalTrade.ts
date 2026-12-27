@@ -672,162 +672,401 @@ export function seedWorldMultilateralAgreements(state: GameState): void {
     addSeed({
       id: 'SEED_TRIPLE_ENTENTE_1914',
       type: 'defense_alliance',
-      titleTR: 'Üçlü İtilaf Savunma İttifakı',
-      detailsTR: 'Avrupa ve deniz güçleri arasında karşılıklı savunma ve seferberlik koordinasyonu.',
+      titleTR: 'Üçlü İtilaf (Entente) Savunma İttifakı',
+      detailsTR: 'İngiltere, Fransa ve Rusya arasında karşılıklı savunma ve seferberlik koordinasyonu.',
       members: ['GBR', 'FRA', 'RUS'],
+      openToJoin: true,
+      minJoinRelation: 0,
+      maxMembers: 14,
+    });
+    addSeed({
+      id: 'SEED_CENTRAL_POWERS_1914',
+      type: 'defense_alliance',
+      titleTR: 'Üçlü İttifak / İttifak Devletleri Paktı',
+      detailsTR: 'Almanya, Avusturya-Macaristan ve Osmanlı ekseninde ortak savunma ve ikmal anlaşması.',
+      members: ['DEU', 'AUT', 'TUR'],
       openToJoin: true,
       minJoinRelation: 0,
       maxMembers: 12,
     });
     addSeed({
-      id: 'SEED_CENTRAL_POWERS_1914',
-      type: 'defense_alliance',
-      titleTR: 'İttifak Devletleri Paktı',
-      detailsTR: 'Orta Avrupa ve Doğu ekseninde ortak savunma ve ikmal anlaşması.',
-      members: ['DEU', 'AUT', 'TUR'],
+      id: 'SEED_BALKAN_LEAGUE_1914',
+      type: 'mutual_aid_pact',
+      titleTR: 'Balkan Antlaşması & Karşılıklı Yardım',
+      detailsTR: 'Balkan devletleri arasında sınır güvenliği ve bölgesel dayanışma paktı.',
+      members: ['SRB', 'GRC', 'MNE', 'ROU'],
       openToJoin: true,
-      minJoinRelation: 0,
-      maxMembers: 10,
+      minJoinRelation: -10,
+      maxMembers: 8,
     });
     addSeed({
       id: 'SEED_HAGUE_ARMS_1914',
       type: 'arms_control',
       titleTR: 'Lahey Deniz & Barış Sözleşmesi',
-      detailsTR: 'Sivil deniz taşımacılığı ve uluslararası arabuluculuk ilkeleri.',
-      members: ['NLD', 'SWE', 'CHE', 'ESP'],
+      detailsTR: 'Sivil deniz taşımacılığı, tarafsızlık hukuku ve uluslararası arabuluculuk ilkeleri.',
+      members: ['NLD', 'SWE', 'NOR', 'DNK', 'CHE', 'ESP'],
       openToJoin: true,
       minJoinRelation: -20,
+      maxMembers: 18,
+    });
+    addSeed({
+      id: 'SEED_LATIN_MONETARY_1914',
+      type: 'currency_union',
+      titleTR: 'Latin Para Birliği (Altın & Gümüş Standardı)',
+      detailsTR: 'Avrupa ülkeleri arasında sabit değerli sikke ve gümrük uyumu anlaşması.',
+      members: ['FRA', 'BEL', 'CHE', 'ITA', 'GRC'],
+      openToJoin: false,
+      maxMembers: 6,
+    });
+    addSeed({
+      id: 'SEED_PAN_AMERICAN_1914',
+      type: 'free_trade',
+      titleTR: 'Pan-Amerikan Ticaret & Diplomasi Birliği',
+      detailsTR: 'Amerika kıtasında ticaret kolaylığı, liman güvenliği ve arabuluculuk forumu.',
+      members: ['USA', 'BRA', 'ARG', 'CHL', 'MEX'],
+      openToJoin: true,
+      minJoinRelation: -15,
       maxMembers: 16,
     });
     addSeed({
       id: 'SEED_ANGLO_JAPAN_1914',
       type: 'maritime_security',
-      titleTR: 'İngiliz-Japon Deniz Paktı (Özel)',
+      titleTR: 'İngiliz-Japon Deniz İttifakı',
       detailsTR: 'Pasifik ve Hint Okyanusu için kapalı ikili deniz güvenliği antlaşması.',
       members: ['GBR', 'JPN'],
       openToJoin: false,
       maxMembers: 2,
     });
-  } else if (state.scenarioId === '1920') {
     addSeed({
-      id: 'SEED_LEAGUE_OF_NATIONS_1920',
+      id: 'SEED_SCANDINAVIAN_NEUTRAL_1914',
       type: 'non_aggression',
-      titleTR: 'Milletler Cemiyeti Barış Paktı',
-      detailsTR: 'Savaş sonrası ortak güvenlik, silahsızlanma ve diplomasi forumu.',
-      members: ['GBR', 'FRA', 'ITA', 'JPN', 'BEL', 'POL'],
-      openToJoin: true,
-      minJoinRelation: -15,
-      maxMembers: 20,
-    });
-    addSeed({
-      id: 'SEED_LITTLE_ENTENTE_1920',
-      type: 'defense_alliance',
-      titleTR: 'Küçük İtilaf Savunma Paktı',
-      detailsTR: 'Orta Avrupa sınırlarını koruma amaçlı bölgesel savunma bloğu.',
-      members: ['CZE', 'ROU', 'SRB', 'YUG'],
+      titleTR: 'İskandinav Tarafsızlık & Deniz Paktı',
+      detailsTR: 'Kuzey Denizi ve Baltık’ta ortak ticaret gemisi güvenliği ve tarafsızlık bloğu.',
+      members: ['SWE', 'NOR', 'DNK'],
       openToJoin: false,
       maxMembers: 4,
     });
     addSeed({
+      id: 'SEED_TREATY_OF_LONDON_1914',
+      type: 'maritime_security',
+      titleTR: 'Londra Boğazlar & Belçika Garanti Antlaşması',
+      detailsTR: 'Büyük güçlerin stratejik geçitler ve tarafsız devletler üzerindeki diplomatik garantisi.',
+      members: ['GBR', 'FRA', 'RUS', 'BEL'],
+      openToJoin: false,
+      maxMembers: 5,
+    });
+  } else if (state.scenarioId === '1920') {
+    addSeed({
+      id: 'SEED_LEAGUE_OF_NATIONS_1920',
+      type: 'non_aggression',
+      titleTR: 'Milletler Cemiyeti (Cemiyet-i Akvam)',
+      detailsTR: 'Savaş sonrası ortak güvenlik, silahsızlanma ve uluslararası diplomasi forumu.',
+      members: ['GBR', 'FRA', 'ITA', 'JPN', 'BEL', 'POL', 'BRA', 'CAN'],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 28,
+    });
+    addSeed({
+      id: 'SEED_LITTLE_ENTENTE_1920',
+      type: 'defense_alliance',
+      titleTR: 'Küçük İtilaf (Little Entente)',
+      detailsTR: 'Orta Avrupa sınırlarını koruma amaçlı bölgesel savunma bloğu.',
+      members: ['CZE', 'ROU', 'SRB', 'YUG'],
+      openToJoin: false,
+      maxMembers: 5,
+    });
+    addSeed({
+      id: 'SEED_FRANCO_POLISH_1920',
+      type: 'defense_alliance',
+      titleTR: 'Fransız-Polonya Askeri İttifakı',
+      detailsTR: 'Kıta Avrupası’nda karşılıklı savunma ve subay eğitimi garantisi.',
+      members: ['FRA', 'POL', 'BEL'],
+      openToJoin: true,
+      minJoinRelation: 5,
+      maxMembers: 8,
+    });
+    addSeed({
       id: 'SEED_RECONSTRUCTION_TRADE_1920',
       type: 'free_trade',
-      titleTR: 'Atlantik İmar & Ticaret Fonu',
-      detailsTR: 'Savaş sonrası tahıl, kömür ve liman onarımı için gümrük kolaylığı.',
+      titleTR: 'Atlantik İmar & Savaş Sonrası Ticaret Fonu',
+      detailsTR: 'Tahıl, kömür ve liman onarımı için gümrük kolaylığı ve kredi koordinasyonu.',
       members: ['USA', 'GBR', 'FRA', 'CAN'],
       openToJoin: true,
       minJoinRelation: -5,
-      maxMembers: 14,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_WASHINGTON_NAVAL_1920',
+      type: 'arms_control',
+      titleTR: 'Washington Deniz Silahlanması Sınırlama Paktı',
+      detailsTR: 'Büyük donanma güçleri arasında zırhlı tonajı ve silahlanma tavanı anlaşması.',
+      members: ['USA', 'GBR', 'JPN', 'FRA', 'ITA'],
+      openToJoin: false,
+      maxMembers: 6,
+    });
+    addSeed({
+      id: 'SEED_GENOA_ECONOMIC_1920',
+      type: 'economic_union',
+      titleTR: 'Cenova Mali İyileştirme & Gümrük Anlaşması',
+      detailsTR: 'Savaş sonrası hiperenflasyona karşı ortak ticaret ve altın rezervi istişare forumu.',
+      members: ['GBR', 'FRA', 'ITA', 'BEL', 'NLD', 'CHE'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_BALTIC_ENTENTE_1920',
+      type: 'regional_confederation',
+      titleTR: 'Baltık Dayanışma & Bağımsızlık Paktı',
+      detailsTR: 'Yeni bağımsızlığını kazanan Baltık ve Kuzey ülkelerinin güvenlik iş birliği.',
+      members: ['EST', 'LVA', 'LTU', 'FIN'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 8,
+    });
+    addSeed({
+      id: 'SEED_SAN_REMO_OIL_1920',
+      type: 'energy',
+      titleTR: 'San Remo Petrol & Enerji Paylaşım Antlaşması',
+      detailsTR: 'Orta Doğu petrol imtiyazları ve enerji hatlarına dair kapalı büyük güç anlaşması.',
+      members: ['GBR', 'FRA'],
+      openToJoin: false,
+      maxMembers: 3,
     });
   } else if (state.scenarioId === '1939') {
     addSeed({
       id: 'SEED_ALLIES_1939',
       type: 'military_coalition',
-      titleTR: 'Müttefikler Ortak Savunma Koalisyonu',
-      detailsTR: 'Çok cepheli ortak askeri harekât ve lojistik destek ittifakı.',
-      members: ['GBR', 'FRA', 'POL', 'CAN', 'AUS'],
+      titleTR: 'Müttefikler (Allies) Ortak Savunma Koalisyonu',
+      detailsTR: 'Çok cepheli ortak askeri harekât, deniz ablukası ve lojistik destek ittifakı.',
+      members: ['GBR', 'FRA', 'POL', 'CAN', 'AUS', 'NZL', 'ZAF'],
       openToJoin: true,
       minJoinRelation: 5,
-      maxMembers: 18,
+      maxMembers: 24,
     });
     addSeed({
       id: 'SEED_STEEL_PACT_1939',
       type: 'defense_alliance',
-      titleTR: 'Çelik Paktı & Mihver Bloğu',
-      detailsTR: 'Ağır sanayi ve ortak askeri koordinasyon için kapalı eksen.',
-      members: ['DEU', 'ITA'],
+      titleTR: 'Çelik Paktı — Mihver (Axis) İttifakı',
+      detailsTR: 'Ağır sanayi, hammadde ve ortak askeri koordinasyon ekseni.',
+      members: ['DEU', 'ITA', 'JPN'],
+      openToJoin: true,
+      minJoinRelation: 10,
+      maxMembers: 10,
+    });
+    addSeed({
+      id: 'SEED_ANTI_COMINTERN_1939',
+      type: 'intelligence_pact',
+      titleTR: 'Anti-Komintern İstihbarat & Güvenlik Paktı',
+      detailsTR: 'Siyasi istihbarat, karşı propaganda ve ortak güvenlik paylaşımı.',
+      members: ['DEU', 'JPN', 'ITA', 'ESP', 'HUN'],
+      openToJoin: true,
+      minJoinRelation: 5,
+      maxMembers: 12,
+    });
+    addSeed({
+      id: 'SEED_MOLOTOV_RIBBENTROP_1939',
+      type: 'non_aggression',
+      titleTR: 'Alman-Sovyet Saldırmazlık Paktı (Gizli)',
+      detailsTR: 'Doğu Avrupa etki alanları ve hammadde takasına dair kapalı ikili pakt.',
+      members: ['DEU', 'RUS'],
       openToJoin: false,
-      maxMembers: 4,
+      maxMembers: 2,
+    });
+    addSeed({
+      id: 'SEED_BALKAN_ENTENTE_1939',
+      type: 'defense_alliance',
+      titleTR: 'Balkan Antantı (1934–1939)',
+      detailsTR: 'Türkiye, Yunanistan, Romanya ve Yugoslavya arasında bölgesel statüko güvencesi.',
+      members: ['TUR', 'GRC', 'ROU', 'YUG', 'SRB'],
+      openToJoin: true,
+      minJoinRelation: -5,
+      maxMembers: 8,
+    });
+    addSeed({
+      id: 'SEED_SAADABAD_PACT_1939',
+      type: 'non_aggression',
+      titleTR: 'Sadabad Paktı (Orta Doğu & İran)',
+      detailsTR: 'Türkiye, İran, Irak ve Afganistan arasında saldırmazlık ve sınır güvenliği antlaşması.',
+      members: ['TUR', 'IRN', 'IRQ', 'AFG'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 8,
+    });
+    addSeed({
+      id: 'SEED_COMMONWEALTH_1939',
+      type: 'customs_union',
+      titleTR: 'İngiliz Milletler Topluluğu (Ottawa Ticaret Birliği)',
+      detailsTR: 'İmparatorluk ve dominyonlar arası tercihli gümrük ve ham madde arz ortaklığı.',
+      members: ['GBR', 'CAN', 'AUS', 'NZL', 'ZAF', 'IND'],
+      openToJoin: false,
+      maxMembers: 8,
     });
     addSeed({
       id: 'SEED_NEUTRAL_TRADE_1939',
       type: 'customs_union',
-      titleTR: 'Tarafsız Ülkeler Ticaret & Barış Birliği',
-      detailsTR: 'Konvoy güvenliği ve temel emtia arzı için açık gümrük ortaklığı.',
+      titleTR: 'Tarafsız Ülkeler Konvoy & Ticaret Birliği',
+      detailsTR: 'Savaş dışı ülkeler arasında konvoy güvenliği ve temel emtia arz ortaklığı.',
       members: ['CHE', 'SWE', 'ESP', 'PRT', 'TUR'],
       openToJoin: true,
       minJoinRelation: -15,
       maxMembers: 14,
     });
-  } else {
-    // 2026 Modern Era rich global treaties (mix of open joinable and closed/exclusive)
     addSeed({
-      id: 'SEED_NORTH_ATLANTIC_2026',
+      id: 'SEED_PAN_AMERICAN_SEC_1939',
+      type: 'maritime_security',
+      titleTR: 'Panama Tarafsızlık & Kıtasal Güvenlik Kuşağı',
+      detailsTR: 'Amerika kıtası sularında ortak devriye ve ticaret güvenliği bildirgesi.',
+      members: ['USA', 'BRA', 'ARG', 'MEX', 'CHL'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 18,
+    });
+  } else {
+    // 2026 Modern Era authentic global alliances & treaties (mix of open joinable and closed/exclusive)
+    addSeed({
+      id: 'SEED_NATO_2026',
       type: 'defense_alliance',
-      titleTR: 'Kuzey Atlantik Savunma Paktı',
-      detailsTR: 'Toplu savunma garantisi, ortak tatbikat ve hava/deniz istihbarat paylaşımı.',
-      members: ['USA', 'GBR', 'DEU', 'FRA', 'ITA', 'TUR', 'POL', 'ESP', 'CAN'],
+      titleTR: 'NATO — Kuzey Atlantik Antlaşması Örgütü',
+      detailsTR: 'Madde 5 toplu savunma garantisi, ortak komuta, tatbikat ve hava/deniz istihbarat paylaşımı.',
+      members: ['USA', 'GBR', 'DEU', 'FRA', 'ITA', 'TUR', 'POL', 'ESP', 'CAN', 'NLD', 'NOR', 'GRC', 'SWE', 'FIN'],
       openToJoin: true,
       minJoinRelation: 10,
-      maxMembers: 20,
+      maxMembers: 32,
     });
     addSeed({
-      id: 'SEED_EURO_SINGLE_MARKET_2026',
+      id: 'SEED_EU_2026',
       type: 'economic_union',
-      titleTR: 'Avrupa Ortak Pazarı & Gümrük Birliği',
-      detailsTR: 'Üyeler arası düşük tarife, sermaye dolaşımı ve ticaret hacmi artışı.',
-      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'POL', 'SWE', 'GRC'],
+      titleTR: 'AB — Avrupa Birliği',
+      detailsTR: 'Tek pazar, serbest dolaşım, ortak gümrük ve geniş kapsamlı ekonomik entegrasyon birliği.',
+      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'POL', 'SWE', 'GRC', 'BEL', 'AUT', 'PRT', 'FIN', 'ROU'],
       openToJoin: true,
       minJoinRelation: 5,
-      maxMembers: 20,
+      maxMembers: 28,
     });
     addSeed({
-      id: 'SEED_EURASIA_COOP_2026',
+      id: 'SEED_BRICS_2026',
+      type: 'mutual_aid_pact',
+      titleTR: 'BRICS+ — Gelişen Ekonomiler İş Birliği',
+      detailsTR: 'Çok kutuplu ticaret, alternatif finansal kalkınma bankası ve stratejik dayanışma bloku.',
+      members: ['BRA', 'RUS', 'IND', 'CHN', 'ZAF', 'EGY', 'ETH', 'IRN', 'ARE', 'IDN'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 22,
+    });
+    addSeed({
+      id: 'SEED_TDT_2026',
+      type: 'regional_confederation',
+      titleTR: 'TDT — Türk Devletleri Teşkilatı',
+      detailsTR: 'Ortak savunma, ticaret koridoru, enerji ve kültürel dayanışma hedefleyen genişlemeye açık teşkilat.',
+      members: ['TUR', 'AZE', 'KAZ', 'UZB', 'KGZ'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 16,
+    });
+    addSeed({
+      id: 'SEED_SCO_2026',
       type: 'counter_terror_pact',
-      titleTR: 'Avrasya Güvenlik & Örgüt Karşıtı Paktı',
-      detailsTR: 'Sınır aşan örgütler, kaçakçılık ve terör ağlarına karşı ortak istihbarat paktı.',
-      members: ['CHN', 'RUS', 'IND', 'PAK', 'KAZ', 'IRN'],
+      titleTR: 'ŞİÖ (SCO) — Şanghay İşbirliği Örgütü',
+      detailsTR: 'Avrasya güvenlik, sınır istikrarı ve terör/kaçakçılık ağlarına karşı ortak istihbarat paktı.',
+      members: ['CHN', 'RUS', 'IND', 'PAK', 'KAZ', 'UZB', 'KGZ', 'IRN', 'BLR'],
       openToJoin: true,
       minJoinRelation: -5,
-      maxMembers: 16,
+      maxMembers: 18,
     });
     addSeed({
-      id: 'SEED_GLOBAL_SCIENCE_2026',
-      type: 'research_pact',
-      titleTR: 'Küresel Bilim, Yapay Zekâ & Çip Ortaklığı',
-      detailsTR: 'Ortak Ar-Ge laboratuvarları, yarı iletken ve temiz enerji teknoloji paylaşımı.',
-      members: ['USA', 'JPN', 'KOR', 'DEU', 'GBR', 'SGP'],
-      openToJoin: true,
-      minJoinRelation: 0,
-      maxMembers: 16,
-    });
-    addSeed({
-      id: 'SEED_MED_VISA_FREE_2026',
-      type: 'visa_free',
-      titleTR: 'Akdeniz & Orta Doğu Vizesiz Kültür Paktı',
-      detailsTR: 'Turizm, ticari dolaşım ve karşılıklı kültürel ilişkileri güçlendiren açık anlaşma.',
-      members: ['TUR', 'AZE', 'GEO', 'JOR', 'TUN'],
+      id: 'SEED_ASEAN_2026',
+      type: 'free_trade',
+      titleTR: 'ASEAN — Güneydoğu Asya Milletler Birliği',
+      detailsTR: 'Bölgesel serbest ticaret, gümrük kolaylığı ve Asya-Pasifik tedarik zinciri ortaklığı.',
+      members: ['IDN', 'MYS', 'THA', 'VNM', 'PHL', 'SGP'],
       openToJoin: true,
       minJoinRelation: -10,
       maxMembers: 14,
     });
     addSeed({
-      id: 'SEED_MARITIME_SHIELD_2026',
-      type: 'maritime_security',
-      titleTR: 'Hint-Pasifik Deniz Güvenliği Koalisyonu',
-      detailsTR: 'Boğaz ve açık deniz ticaret hatlarında ortak devriye ve korsanlık karşıtı önlem.',
-      members: ['USA', 'AUS', 'JPN', 'IND', 'GBR'],
+      id: 'SEED_AU_2026',
+      type: 'mutual_aid_pact',
+      titleTR: 'Afrika Birliği (AU)',
+      detailsTR: 'Kıtasal barış, altyapı kalkınması ve Afrika serbest ticaret alanı koordinasyon birliği.',
+      members: ['ZAF', 'EGY', 'NGA', 'ETH', 'KEN', 'MAR', 'DZA', 'GHA'],
+      openToJoin: true,
+      minJoinRelation: -20,
+      maxMembers: 28,
+    });
+    addSeed({
+      id: 'SEED_ARAB_LEAGUE_2026',
+      type: 'visa_free',
+      titleTR: 'Arap Birliği — Bölgesel Diplomasi Konseyi',
+      detailsTR: 'Orta Doğu ve Kuzey Afrika ülkeleri arasında siyasi, ticari ve kültürel iş birliği forumu.',
+      members: ['EGY', 'SAU', 'ARE', 'JOR', 'IRQ', 'MAR', 'DZA', 'TUN', 'QAT', 'KWT'],
+      openToJoin: true,
+      minJoinRelation: -15,
+      maxMembers: 22,
+    });
+    addSeed({
+      id: 'SEED_MERCOSUR_2026',
+      type: 'customs_union',
+      titleTR: 'MERCOSUR — Güney Ortak Pazarı',
+      detailsTR: 'Güney Amerika gümrük birliği, ortak dış tarife ve tarım/enerji ticaret anlaşması.',
+      members: ['BRA', 'ARG', 'URY', 'PRY'],
+      openToJoin: true,
+      minJoinRelation: -10,
+      maxMembers: 12,
+    });
+    addSeed({
+      id: 'SEED_CSTO_2026',
+      type: 'defense_alliance',
+      titleTR: 'KGAÖ (CSTO) — Kolektif Güvenlik Örgütü',
+      detailsTR: 'Avrasya savunma bloku, ortak hava savunma ağı ve karşılıklı askeri destek anlaşması.',
+      members: ['RUS', 'BLR', 'KAZ', 'KGZ', 'TJK'],
+      openToJoin: false,
+      maxMembers: 6,
+    });
+    addSeed({
+      id: 'SEED_G7_CLOSED_2026',
+      type: 'research_pact',
+      titleTR: 'G7 — Sanayileşmiş Ülkeler Zirvesi',
+      detailsTR: 'Dış katılıma kapalı ileri ekonomi, yapay zekâ, çip ve küresel finans koordinasyon grubu.',
+      members: ['USA', 'GBR', 'DEU', 'FRA', 'ITA', 'JPN', 'CAN'],
+      openToJoin: false,
+      maxMembers: 7,
+    });
+    addSeed({
+      id: 'SEED_INTEL_FIVE_EYES_2026',
+      type: 'intelligence_pact',
+      titleTR: 'Beş Gözler (Five Eyes) İstihbarat Ağı',
+      detailsTR: 'Dış katılıma kapalı yüksek düzeyli istihbarat ve siber güvenlik paylaşım ittifakı.',
+      members: ['USA', 'GBR', 'CAN', 'AUS', 'NZL'],
       openToJoin: false,
       maxMembers: 5,
+    });
+    addSeed({
+      id: 'SEED_OPEC_PLUS_GULF_2026',
+      type: 'energy',
+      titleTR: 'OPEC+ Körfez Enerji Koordinasyonu',
+      detailsTR: 'Başlıca petrol ve doğalgaz üreticileri arasında kapalı üretim ve fiyat koordinasyon anlaşması.',
+      members: ['SAU', 'ARE', 'QAT', 'KWT', 'IRQ', 'RUS'],
+      openToJoin: false,
+      maxMembers: 6,
+    });
+    addSeed({
+      id: 'SEED_QUAD_MARITIME_2026',
+      type: 'maritime_security',
+      titleTR: 'QUAD — Hint-Pasifik Güvenlik Diyaloğu',
+      detailsTR: 'Hint ve Pasifik Okyanusunda ortak deniz güvenliği ve stratejik devriye koalisyonu.',
+      members: ['USA', 'AUS', 'JPN', 'IND'],
+      openToJoin: false,
+      maxMembers: 4,
+    });
+    addSeed({
+      id: 'SEED_CURRENCY_UNION_CLOSED_2026',
+      type: 'currency_union',
+      titleTR: 'Avro Bölgesi Merkez Bankaları Birliği',
+      detailsTR: 'Sıkı mali kriterlere tabi kapalı ortak para ve merkez bankası koordinasyon anlaşması.',
+      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'AUT', 'BEL', 'FIN', 'PRT'],
+      openToJoin: false,
+      maxMembers: 9,
     });
     addSeed({
       id: 'SEED_QUAD_ARMS_2026',
@@ -837,63 +1076,6 @@ export function seedWorldMultilateralAgreements(state: GameState): void {
       members: ['USA', 'RUS'],
       openToJoin: false,
       maxMembers: 2,
-    });
-    addSeed({
-      id: 'SEED_GULF_ENERGY_CLOSED_2026',
-      type: 'energy',
-      titleTR: 'Körfez Özel Enerji İhracat Karteli',
-      detailsTR: 'Seçili enerji üreticileri arasında kapalı üretim ve fiyat koordinasyon anlaşması.',
-      members: ['SAU', 'ARE', 'QAT', 'KWT'],
-      openToJoin: false,
-      maxMembers: 4,
-    });
-    addSeed({
-      id: 'SEED_MUTUAL_AID_2026',
-      type: 'mutual_aid_pact',
-      titleTR: 'Küresel Dayanışma & Yardımlaşma Paktı',
-      detailsTR: 'Kriz dönemlerinde maddi yardım, lojistik destek ve istikrar paylaşımı sağlayan açık birlik.',
-      members: ['BRA', 'ZAF', 'IDN', 'EGY', 'ETH', 'MEX'],
-      openToJoin: true,
-      minJoinRelation: -20,
-      maxMembers: 22,
-    });
-    addSeed({
-      id: 'SEED_SANCTIONS_SHIELD_2026',
-      type: 'sanctions_shield',
-      titleTR: 'Ambargo Kalkanı & Serbest Takas Birliği',
-      detailsTR: 'Yaptırımlara karşı alternatif takas ve finansal dayanışma hattı oluşturan açık pakt.',
-      members: ['RUS', 'IRN', 'CHN', 'BLR', 'VEN'],
-      openToJoin: true,
-      minJoinRelation: -15,
-      maxMembers: 16,
-    });
-    addSeed({
-      id: 'SEED_INTEL_FIVE_EYES_2026',
-      type: 'intelligence_pact',
-      titleTR: 'Beş Gözler Özel İstihbarat Ağı',
-      detailsTR: 'Dış katılıma kapalı yüksek düzeyli istihbarat ve siber güvenlik paylaşım koalisyonu.',
-      members: ['USA', 'GBR', 'CAN', 'AUS', 'NZL'],
-      openToJoin: false,
-      maxMembers: 5,
-    });
-    addSeed({
-      id: 'SEED_REGIONAL_CONFED_2026',
-      type: 'regional_confederation',
-      titleTR: 'Türk & Avrasya İş Birliği Konfederasyonu',
-      detailsTR: 'Ortak savunma, ticaret ve diplomatik dayanışma hedefleyen genişlemeye açık konfederasyon.',
-      members: ['TUR', 'AZE', 'KAZ', 'UZB', 'KGZ'],
-      openToJoin: true,
-      minJoinRelation: -10,
-      maxMembers: 16,
-    });
-    addSeed({
-      id: 'SEED_CURRENCY_UNION_CLOSED_2026',
-      type: 'currency_union',
-      titleTR: 'Avro Bölgesi Merkez Bankaları Birliği',
-      detailsTR: 'Sıkı mali kriterlere tabi kapalı ortak para ve merkez bankası koordinasyon anlaşması.',
-      members: ['DEU', 'FRA', 'ITA', 'ESP', 'NLD', 'AUT', 'BEL'],
-      openToJoin: false,
-      maxMembers: 7,
     });
   }
 }
@@ -3122,4 +3304,251 @@ export function processAiOpenAgreementsMonthly(state: GameState): void {
     }
   }
 }
+
+export function proposeAgreementExpulsion(
+  state: GameState,
+  actorId: string,
+  agreementId: string,
+  targetCountryId: string
+): { ok: boolean; expelled?: boolean; msg: string } {
+  const ag = (state.agreements || []).find((a) => a.id === agreementId);
+  const actor = state.countries[actorId];
+  const target = state.countries[targetCountryId];
+  if (!ag || !actor || !target) return { ok: false, msg: 'Anlaşma veya ülke bulunamadı.' };
+  const members = getAgreementMembers(ag);
+  if (!members.includes(actorId)) return { ok: false, msg: 'Yalnızca üye ülkeler atma oylaması başlatabilir.' };
+  if (!members.includes(targetCountryId)) return { ok: false, msg: 'Hedef ülke bu anlaşmada yer almıyor.' };
+  if (actorId === targetCountryId) return { ok: false, msg: 'Kendinizi oylamayla atamazsınız; feshetme/ayrılma seçeneğini kullanın.' };
+  if (members.length <= 2) {
+    return { ok: false, msg: 'İkili anlaşmalarda atma oylaması yerine anlaşmayı feshedebilirsiniz.' };
+  }
+  if (!ag.expulsionVotes) ag.expulsionVotes = {};
+  if (ag.expulsionVotes[targetCountryId]) {
+    return { ok: false, msg: `${target.nameTR} için zaten aktif bir ihraç oylaması sürüyor.` };
+  }
+
+  const eligibleVoters = members.filter((id) => id !== targetCountryId);
+  const requiredVotes = Math.max(2, Math.floor(eligibleVoters.length / 2) + 1);
+  const yesVotes: string[] = [actorId];
+  const noVotes: string[] = [];
+
+  // AI members immediately cast votes based on relations to initiator & target
+  for (const vId of eligibleVoters) {
+    if (vId === actorId) continue;
+    if (vId === state.playerCountryId) continue;
+    const vc = state.countries[vId];
+    if (!vc) continue;
+    const relTarget = vc.relations?.[targetCountryId]?.score ?? 0;
+    const relActor = vc.relations?.[actorId]?.score ?? 0;
+    if (vc.relations?.[targetCountryId]?.atWar || relTarget <= -20 || (relTarget < 10 && relActor >= 25)) {
+      yesVotes.push(vId);
+    } else {
+      noVotes.push(vId);
+    }
+  }
+
+  ag.expulsionVotes[targetCountryId] = {
+    targetCountryId,
+    initiatedBy: actorId,
+    yesVotes,
+    noVotes,
+    requiredVotes,
+    createdDay: state.day,
+  };
+
+  // Resolve immediately if threshold reached or mathematically impossible
+  if (yesVotes.length >= requiredVotes) {
+    return finalizeExpulsionVote(state, ag, targetCountryId, true);
+  }
+  if (eligibleVoters.length - noVotes.length < requiredVotes) {
+    return finalizeExpulsionVote(state, ag, targetCountryId, false);
+  }
+  return {
+    ok: true,
+    expelled: false,
+    msg: `${target.nameTR} için ihraç oylaması başlatıldı (${yesVotes.length}/${requiredVotes} Evet, ${noVotes.length} Hayır).`,
+  };
+}
+
+export function voteAgreementExpulsion(
+  state: GameState,
+  voterId: string,
+  agreementId: string,
+  targetCountryId: string,
+  supportExpel: boolean
+): { ok: boolean; expelled?: boolean; msg: string } {
+  const ag = (state.agreements || []).find((a) => a.id === agreementId);
+  if (!ag || !ag.expulsionVotes?.[targetCountryId]) {
+    return { ok: false, msg: 'Aktif ihraç oylaması bulunamadı.' };
+  }
+  const members = getAgreementMembers(ag);
+  if (!members.includes(voterId) || voterId === targetCountryId) {
+    return { ok: false, msg: 'Bu oylamada oy kullanma yetkiniz yok.' };
+  }
+  const vote = ag.expulsionVotes[targetCountryId];
+  vote.yesVotes = vote.yesVotes.filter((id) => id !== voterId);
+  vote.noVotes = vote.noVotes.filter((id) => id !== voterId);
+  if (supportExpel) vote.yesVotes.push(voterId);
+  else vote.noVotes.push(voterId);
+
+  const eligibleCount = members.filter((id) => id !== targetCountryId).length;
+  if (vote.yesVotes.length >= vote.requiredVotes) {
+    return finalizeExpulsionVote(state, ag, targetCountryId, true);
+  }
+  if (eligibleCount - vote.noVotes.length < vote.requiredVotes) {
+    return finalizeExpulsionVote(state, ag, targetCountryId, false);
+  }
+  return {
+    ok: true,
+    expelled: false,
+    msg: `Oyunuz kaydedildi (${vote.yesVotes.length}/${vote.requiredVotes} Evet, ${vote.noVotes.length} Hayır).`,
+  };
+}
+
+function finalizeExpulsionVote(
+  state: GameState,
+  ag: TreatyAgreement,
+  targetCountryId: string,
+  passed: boolean
+): { ok: boolean; expelled: boolean; msg: string } {
+  const target = state.countries[targetCountryId];
+  const tName = target?.nameTR || targetCountryId;
+  if (ag.expulsionVotes) delete ag.expulsionVotes[targetCountryId];
+
+  if (!passed) {
+    return {
+      ok: true,
+      expelled: false,
+      msg: `${tName} ihraç oylaması reddedildi; ülke "${ag.titleTR}" içinde kaldı.`,
+    };
+  }
+
+  const nextMembers = getAgreementMembers(ag).filter((id) => id !== targetCountryId);
+  ag.memberCountryIds = nextMembers;
+  if (ag.fromCountryId === targetCountryId && nextMembers[0]) ag.fromCountryId = nextMembers[0];
+  if (ag.toCountryId === targetCountryId && nextMembers[1]) ag.toCountryId = nextMembers[1];
+
+  // Penalty with target
+  if (target?.relations) {
+    for (const mId of nextMembers) {
+      if (target.relations[mId]) target.relations[mId].score = Math.max(-100, target.relations[mId].score - 15);
+      const mc = state.countries[mId];
+      if (mc?.relations?.[targetCountryId]) {
+        mc.relations[targetCountryId].score = Math.max(-100, mc.relations[targetCountryId].score - 10);
+      }
+    }
+  }
+  state.news.unshift(
+    makeNews(
+      state,
+      targetCountryId,
+      'diplomacy',
+      `${tName}, "${ag.titleTR}" Anlaşmasından İhraç Edildi`,
+      `Üye ülkelerin çoğunluk oyuyla ${tName} birlikten çıkarıldı (Kalan üye: ${nextMembers.length}).`,
+      true
+    )
+  );
+  return {
+    ok: true,
+    expelled: true,
+    msg: `${tName} çoğunluk oyuyla "${ag.titleTR}" anlaşmasından ihraç edildi!`,
+  };
+}
+
+export function inviteCountryToAgreement(
+  state: GameState,
+  inviterId: string,
+  agreementId: string,
+  targetCountryId: string
+): { ok: boolean; accepted: boolean; msg: string } {
+  const ag = (state.agreements || []).find((a) => a.id === agreementId);
+  const inviter = state.countries[inviterId];
+  const target = state.countries[targetCountryId];
+  if (!ag || !inviter || !target) return { ok: false, accepted: false, msg: 'Anlaşma veya ülke bulunamadı.' };
+  const members = getAgreementMembers(ag);
+  if (!members.includes(inviterId)) {
+    return { ok: false, accepted: false, msg: 'Yalnızca mevcut üyeler yeni ülke davet edebilir.' };
+  }
+  if (members.includes(targetCountryId)) {
+    return { ok: false, accepted: false, msg: `${target.nameTR} zaten bu anlaşmanın üyesi.` };
+  }
+  if (ag.maxMembers && members.length >= ag.maxMembers) {
+    ag.maxMembers = members.length + 4;
+  }
+  if (members.some((mId) => target.relations?.[mId]?.atWar)) {
+    return { ok: false, accepted: false, msg: `${target.nameTR} mevcut üyelerden biriyle savaş halinde olduğu için katılamaz.` };
+  }
+
+  const relToInviter = target.relations?.[inviterId]?.score ?? 0;
+  const avgRel =
+    members.reduce((sum, mId) => sum + (target.relations?.[mId]?.score ?? 0), 0) / Math.max(1, members.length);
+  const isAllied = (target.relations?.[inviterId]?.allianceUntilDay || 0) > state.day;
+  const accepts =
+    targetCountryId === state.playerCountryId
+      ? false
+      : isAllied || relToInviter >= 10 || avgRel >= 5 || (relToInviter >= -5 && members.length >= 4);
+
+  if (targetCountryId === state.playerCountryId) {
+    if (!ag.pendingInvites) ag.pendingInvites = [];
+    if (!ag.pendingInvites.some((pi) => pi.countryId === targetCountryId)) {
+      ag.pendingInvites.push({ countryId: targetCountryId, invitedBy: inviterId, day: state.day });
+    }
+    return {
+      ok: true,
+      accepted: false,
+      msg: `${inviter.nameTR}, sizi "${ag.titleTR}" anlaşmasına davet etti.`,
+    };
+  }
+
+  if (!accepts) {
+    return {
+      ok: true,
+      accepted: false,
+      msg: `${target.nameTR}, "${ag.titleTR}" katılım teklifini reddetti (İlişki: ${Math.round(relToInviter)}).`,
+    };
+  }
+
+  // Add directly even if agreement is closed (member invitation overrides openToJoin)
+  members.push(targetCountryId);
+  ag.memberCountryIds = members;
+  if (!target.relations) target.relations = {};
+  const grantAlliance =
+    ag.type === 'defense_alliance' ||
+    ag.type === 'military_coalition' ||
+    ag.type === 'regional_confederation' ||
+    ag.type === 'arms_supply_alliance';
+  const expiry = Math.max(state.day + 180, ag.expiresDay);
+  for (const mId of members) {
+    if (mId === targetCountryId) continue;
+    const mc = state.countries[mId];
+    if (!mc) continue;
+    if (!mc.relations) mc.relations = {};
+    target.relations[mId] = {
+      ...(target.relations[mId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+      score: Math.min(100, (target.relations[mId]?.score ?? 0) + (grantAlliance ? 10 : 5)),
+      allianceUntilDay: grantAlliance ? Math.max(target.relations[mId]?.allianceUntilDay || 0, expiry) : (target.relations[mId]?.allianceUntilDay || 0),
+    };
+    mc.relations[targetCountryId] = {
+      ...(mc.relations[targetCountryId] || { score: 0, atWar: false, allianceUntilDay: 0, nonAggressionUntilDay: 0, militaryAccess: false, embargo: false, casusBelliUntilDay: 0, truceUntilDay: 0, lastEnvoyDay: 0 }),
+      score: Math.min(100, (mc.relations[targetCountryId]?.score ?? 0) + (grantAlliance ? 10 : 5)),
+      allianceUntilDay: grantAlliance ? Math.max(mc.relations[targetCountryId]?.allianceUntilDay || 0, expiry) : (mc.relations[targetCountryId]?.allianceUntilDay || 0),
+    };
+  }
+  state.news.unshift(
+    makeNews(
+      state,
+      targetCountryId,
+      'diplomacy',
+      `${target.nameTR} Davetle "${ag.titleTR}" Anlaşmasına Katıldı`,
+      `${inviter.nameTR} tarafından davet edilen ${target.nameTR}, anlaşmanın ${members.length}. üyesi oldu.`,
+      grantAlliance
+    )
+  );
+  return {
+    ok: true,
+    accepted: true,
+    msg: `${target.nameTR} teklifi kabul etti ve "${ag.titleTR}" anlaşmasına katıldı (${members.length} üye)!`,
+  };
+}
+
 

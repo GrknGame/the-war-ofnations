@@ -272,6 +272,25 @@ export function proposeCouncilResolution(
     return { ok: false, msg: 'Tasarı sunmak için Konsey üyeliği (Daimi 5 veya 10 Dönem Üyesi) gerekiyor.' };
   }
 
+  if (type === 'peacekeeping_ceasefire') {
+    if (!targetCountryId || !state.countries[targetCountryId]) {
+      return { ok: false, msg: 'Ateşkes çağrısı için geçerli bir hedef ülke seçin.' };
+    }
+    const targetC = state.countries[targetCountryId];
+    const inActiveWar = Object.values(state.wars || {}).some(
+      (w) => w.attackers.includes(targetCountryId) || w.defenders.includes(targetCountryId)
+    );
+    const hasRecentTruce = Object.values(targetC.relations || {}).some(
+      (rel) => rel?.truceUntilDay && rel.truceUntilDay > state.day
+    );
+    if (!inActiveWar && !hasRecentTruce) {
+      return {
+        ok: false,
+        msg: `${targetC.nameTR} şu anda bir savaşta değil ve yakın tarihli bir ateşkes/savaş çıkışı bulunmuyor.`,
+      };
+    }
+  }
+
   const influence = wc.diplomaticInfluence[proposerId] ?? 20;
   if (influence < 10) return { ok: false, msg: 'Önerge sunmak için en az 10 Diplomatik Nüfuz gerekiyor.' };
   wc.diplomaticInfluence[proposerId] = influence - 10;

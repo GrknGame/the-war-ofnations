@@ -897,15 +897,20 @@ export function divertToSecretTreasury(
 export function printUnbackedMoney(state: GameState, countryId: string, amount: number): { ok: boolean; msg: string } {
   const c = state.countries[countryId];
   if (!c || c.isOppositionMode) return { ok: false, msg: 'İktidarda değilsiniz.' };
-  addMoney(state, countryId, amount);
-  c.economy.printedMoneyThisYear += amount;
-  const ratio = amount / Math.max(10000, c.economy.monthlyIncome * 4);
-  const inflJump = Math.max(2.5, Math.min(28, ratio * 12));
+  const safeBaseUsd = Math.max(250, Math.min(2500, Math.round(amount)));
+  const beforeTreasury = c.economy.treasury;
+  addMoney(state, countryId, safeBaseUsd);
+  const actualAddedBase = c.economy.treasury - beforeTreasury;
+  c.economy.printedMoneyThisYear += actualAddedBase;
+  const ratio = actualAddedBase / Math.max(5000, (c.economy.monthlyIncome || 1500) * 3);
+  const inflJump = Math.max(1.2, Math.min(12, ratio * 6.5));
   c.economy.inflation = Math.min(400, +(c.economy.inflation + inflJump).toFixed(1));
-  c.usdRate = +(c.usdRate * (1 + inflJump * 0.012)).toFixed(3);
+  // Show exact local currency added BEFORE inflating FX rate so button label matches credited amount 1:1
+  const creditedStr = formatCurrencyAmount(actualAddedBase, c, { showBaseUsdRef: true });
+  c.usdRate = +(c.usdRate * (1 + inflJump * 0.008)).toFixed(3);
   return {
     ok: true,
-    msg: `${formatCurrencyAmount(amount, c)} basıldı. Enflasyon +%${inflJump.toFixed(1)} arttı!`,
+    msg: `${creditedStr} emisyon yapıldı. Enflasyon +%${inflJump.toFixed(1)} arttı.`,
   };
 }
 

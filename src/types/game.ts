@@ -704,6 +704,22 @@ export interface TreatyAgreement {
   minJoinRelation?: number;
   maxMembers?: number;
   isGlobalSeed?: boolean;
+  expulsionVotes?: Record<
+    string,
+    {
+      targetCountryId: string;
+      initiatedBy: string;
+      yesVotes: string[];
+      noVotes: string[];
+      requiredVotes: number;
+      createdDay: number;
+    }
+  >;
+  pendingInvites?: Array<{
+    countryId: string;
+    invitedBy: string;
+    day: number;
+  }>;
 }
 
 export interface AgreementProposal {

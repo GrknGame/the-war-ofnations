@@ -37,12 +37,15 @@ import {
   counterAgreementProposal,
   getAgreementMembers,
   getCountryCommodityTradeCapacity,
+  inviteCountryToAgreement,
   isMultilateralAgreementType,
   joinExistingAgreement,
+  proposeAgreementExpulsion,
   proposeNewAgreement,
   respondAgreementProposal,
   terminateAgreement,
   toggleAgreementOpenToJoin,
+  voteAgreementExpulsion,
 } from '../engine/internationalTrade';
 import { cancelTradeContract } from '../engine/economy';
 import { STRATEGIC_STRAITS } from '../engine/waterControl';
@@ -166,6 +169,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
   const [partnerChipFilter, setPartnerChipFilter] = useState<string | null>(null);
   const [selectedAgreementId, setSelectedAgreementId] = useState<string | null>(null);
   const [confirmTerminateId, setConfirmTerminateId] = useState<string | null>(null);
+  const [inviteTargetId, setInviteTargetId] = useState<string>('');
 
   const playerC = state.countries[state.playerCountryId];
 
@@ -790,7 +794,7 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setWorldSubTab('joinable')}
-                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors leading-snug ${
                   worldSubTab === 'joinable'
                     ? 'bg-emerald-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
@@ -798,20 +802,20 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
               >
                 {lang === 'en'
                   ? `Joinable Treaties (${worldJoinableAgreements.length})`
-                  : `Katılınabilir (${worldJoinableAgreements.length})`}
+                  : `Katılınabilir Anlaşma & Sözleşmeler (${worldJoinableAgreements.length})`}
               </button>
               <button
                 type="button"
                 onClick={() => setWorldSubTab('closed')}
-                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                className={`py-2 px-2 rounded-md text-[10px] font-semibold transition-colors leading-snug ${
                   worldSubTab === 'closed'
                     ? 'bg-slate-700 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {lang === 'en'
-                  ? `Closed / Exclusive (${worldClosedAgreements.length})`
-                  : `Katılınamaz (${worldClosedAgreements.length})`}
+                  ? `Closed Treaties (${worldClosedAgreements.length})`
+                  : `Katılınamaz Anlaşma & Sözleşmeler (${worldClosedAgreements.length})`}
               </button>
             </div>
 
@@ -1438,9 +1442,9 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                   <b className="text-slate-100">{selectedAgreement.settlementCode || selectedAgreement.settlementCurrency || 'USD'}</b>
                 </div>
               </div>
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="pt-2 border-t border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="text-slate-400">
+                  <span className="text-slate-300 font-semibold">
                     {t('agMembersLabel')} ({getAgreementMembers(selectedAgreement).length}/{selectedAgreement.maxMembers || 16})
                   </span>
                   <ActionButton
@@ -1449,15 +1453,103 @@ export const AgreementsPanel: React.FC<AgreementsPanelProps> = ({
                     onClick={() => runAction((d) => toggleAgreementOpenToJoin(d, playerC.id, selectedAgreement.id).msg)}
                   >
                     {selectedAgreement.openToJoin
-                      ? (lang === 'en' ? 'Close to New Members' : 'Yeni Katılıma Kapat')
-                      : (lang === 'en' ? 'Open to New Members' : 'Diğer Ülkelere Aç')}
+                      ? (lang === 'en' ? 'Close Entry' : 'Yeni Katılıma Kapat')
+                      : (lang === 'en' ? 'Open Entry' : 'Diğer Ülkelere Aç')}
                   </ActionButton>
                 </div>
-                <div className="text-[10px] text-slate-300 leading-relaxed">
-                  {getAgreementMembers(selectedAgreement)
-                    .map((id) => state.countries[id]?.nameTR || id)
-                    .join(' · ')}
-                </div>
+
+                {/* Member list with expulsion vote controls */}
+                {(() => {
+                  const members = getAgreementMembers(selectedAgreement);
+                  const canExpel = members.length > 2;
+                  const inviteCandidates = partners.filter((c) => !members.includes(c.id));
+                  const activeInviteId = inviteTargetId && !members.includes(inviteTargetId)
+                    ? inviteTargetId
+                    : inviteCandidates[0]?.id || '';
+                  return (
+                    <>
+                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-800/70 rounded-lg bg-[#0b1220] border border-slate-800">
+                        {members.map((mId) => {
+                          const mc = state.countries[mId];
+                          const isMe = mId === playerC.id;
+                          const ev = selectedAgreement.expulsionVotes?.[mId];
+                          return (
+                            <div key={mId} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+                              <div className="min-w-0">
+                                <div className="text-slate-100 font-medium truncate">
+                                  {mc ? getCountryNameIntl(mc, lang) : mId}
+                                  {isMe && <span className="ml-1.5 text-[9.5px] text-amber-300">{lang === 'en' ? '(You)' : '(Siz)'}</span>}
+                                </div>
+                                {ev && (
+                                  <div className="text-[9.5px] font-mono-num text-rose-300 mt-0.5">
+                                    {lang === 'en'
+                                      ? `Expel vote: ${ev.yesVotes.length}/${ev.requiredVotes} Yes · ${ev.noVotes.length} No`
+                                      : `İhraç oylaması: ${ev.yesVotes.length}/${ev.requiredVotes} Evet · ${ev.noVotes.length} Hayır`}
+                                  </div>
+                                )}
+                              </div>
+                              {!isMe && canExpel && (
+                                ev ? (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => runAction((d) => voteAgreementExpulsion(d, playerC.id, selectedAgreement.id, mId, true).msg)}
+                                      className="px-1.5 py-0.5 rounded bg-rose-700 hover:bg-rose-600 text-white text-[9.5px] font-semibold"
+                                    >
+                                      {lang === 'en' ? 'Expel' : 'Evet'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => runAction((d) => voteAgreementExpulsion(d, playerC.id, selectedAgreement.id, mId, false).msg)}
+                                      className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-100 text-[9.5px] font-semibold"
+                                    >
+                                      {lang === 'en' ? 'Keep' : 'Hayır'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => runAction((d) => proposeAgreementExpulsion(d, playerC.id, selectedAgreement.id, mId).msg)}
+                                    className="px-2 py-0.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-200 text-[9.5px] font-semibold shrink-0 transition"
+                                  >
+                                    {lang === 'en' ? 'Vote Expel' : 'Atma Oyu'}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Invite new country to active agreement */}
+                      {inviteCandidates.length > 0 && (
+                        <div className="pt-1 flex items-center gap-1.5">
+                          <select
+                            value={activeInviteId}
+                            onChange={(e) => setInviteTargetId(e.target.value)}
+                            className="flex-1 min-w-0 bg-[#0b1220] border border-slate-700 rounded-lg px-2 py-1.5 text-[10.5px] text-slate-100 outline-none"
+                          >
+                            {inviteCandidates.slice(0, 80).map((ic) => (
+                              <option key={ic.id} value={ic.id}>
+                                #{ic.globalRank} {getCountryNameIntl(ic, lang)}
+                              </option>
+                            ))}
+                          </select>
+                          <ActionButton
+                            size="xs"
+                            variant="success"
+                            onClick={() =>
+                              activeInviteId &&
+                              runAction((d) => inviteCountryToAgreement(d, playerC.id, selectedAgreement.id, activeInviteId).msg)
+                            }
+                          >
+                            <Plus className="w-3 h-3" /> {lang === 'en' ? 'Invite' : 'Katılım Teklif Et'}
+                          </ActionButton>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </PanelCard>
 

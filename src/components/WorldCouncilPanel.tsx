@@ -263,12 +263,30 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
 
                 <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
                   {resolutionBtns.map((rb) => {
-                    const disabled = myRole === 'observer' || myInfluence < 10;
+                    const isCeasefire = rb.type === 'peacekeeping_ceasefire';
+                    const targetC = state.countries[targetCountryId];
+                    const targetAtWar = Boolean(
+                      targetCountryId &&
+                        Object.values(state.wars || {}).some(
+                          (w) => w.attackers.includes(targetCountryId) || w.defenders.includes(targetCountryId)
+                        )
+                    );
+                    const targetRecentWar = Boolean(
+                      targetC &&
+                        Object.values(targetC.relations || {}).some((r) => (r?.truceUntilDay || 0) > state.day)
+                    );
+                    const ceasefireBlocked = isCeasefire && !targetAtWar && !targetRecentWar;
+                    const disabled = myRole === 'observer' || myInfluence < 10 || ceasefireBlocked;
                     return (
                       <button
                         key={rb.type}
                         type="button"
                         disabled={disabled}
+                        title={
+                          ceasefireBlocked
+                            ? 'Ateşkes çağrısı yalnızca savaşta olan veya yakın zamanda savaştan çıkmış ülkeler için verilebilir.'
+                            : undefined
+                        }
                         onClick={() =>
                           runAction((d) => {
                             const res = proposeCouncilResolution(
@@ -287,7 +305,14 @@ export const WorldCouncilPanel: React.FC<WorldCouncilPanelProps> = ({
                         }
                         className="w-full text-left px-2.5 py-1.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 disabled:opacity-45 flex items-center justify-between gap-2 text-[11px]"
                       >
-                        <span className="font-medium text-slate-100 truncate">{rb.label}</span>
+                        <span className="min-w-0">
+                          <span className="font-medium text-slate-100 truncate block">{rb.label}</span>
+                          {ceasefireBlocked && (
+                            <span className="text-[9px] text-amber-300/90 block">
+                              Savaşta veya ateşkes sürecinde değil
+                            </span>
+                          )}
+                        </span>
                         <span className="font-mono-num text-[10px] text-amber-300 shrink-0">10 Nüfuz</span>
                       </button>
                     );

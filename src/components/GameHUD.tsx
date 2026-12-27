@@ -124,10 +124,12 @@ import {
   attemptEarlyCoronation,
   attemptExileHostTakeover,
   banPoliticalParty,
+  breakPartyAlliance,
   computeInstabilityCoupRisk,
   createPlayerFaction,
   exileAction,
   factionAction,
+  formPartyAlliance,
   fundForeignFaction,
   launchForeignFactionCivilWar,
   oppositionAttemptCoup,
@@ -158,7 +160,6 @@ import {
   airStrikeProvince,
   assignAirTransportToArmy,
   assignArmyCommander,
-  buyEmergencyOil,
   computeCountryFuelProfile,
   destroyBridge,
   formatWarDuration,
@@ -681,6 +682,7 @@ const GameHUDInner: React.FC<Props> = ({
   const [bondAmount, setBondAmount] = useState<number>(10000);
   const [bondRollover, setBondRollover] = useState<boolean>(false);
   const [relationsCardOpen, setRelationsCardOpen] = useState(true);
+  const [regionsCardOpen, setRegionsCardOpen] = useState(false);
   const [expandedRelSections, setExpandedRelSections] = useState<Record<string, boolean>>({});
   const [econSubTab, setEconSubTab] = useState<'budget' | 'chains' | 'logistics' | 'market'>('budget');
   const [budgetSection, setBudgetSection] = useState<'overview' | 'tax' | 'spending'>('overview');
@@ -740,7 +742,7 @@ const GameHUDInner: React.FC<Props> = ({
       orgAutoOpenedRef.current = true;
       onSetTab('org_hq');
     }
-    const forbidden = new Set<HudTab>(['politics', 'diplomacy', 'agreements', 'construction', 'municipalities', 'disasters']);
+    const forbidden = new Set<HudTab>(['politics', 'diplomacy', 'construction', 'municipalities', 'disasters']);
     if (activeTab && forbidden.has(activeTab)) {
       onSetTab('org_hq');
     }
@@ -1971,27 +1973,6 @@ const GameHUDInner: React.FC<Props> = ({
                             </button>
                           </div>
 
-                          {/* Quick Emergency Oil Purchase */}
-                          <div className="p-2.5 cmd-surface flex items-center justify-between gap-2 text-[11px]">
-                            <div className="min-w-0">
-                              <div className="text-slate-200 font-semibold">
-                                {isTr ? 'Petrol Stoku' : 'Oil Reserve'}: <span className="font-mono-num text-amber-300">{Math.round(playerC.economy.resources.oil)}</span>
-                                {fuelProfile && (
-                                  <span className="text-[10px] text-slate-400 ml-1.5 font-mono-num">
-                                    ({fuelProfile.monthsRemaining >= 999 ? '∞' : isTr ? `${fuelProfile.monthsRemaining} ay yeter` : `${fuelProfile.monthsRemaining} mo`})
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => mutate((d) => buyEmergencyOil(d, playerC.id).msg)}
-                              className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-semibold text-[10px] whitespace-nowrap shrink-0 transition"
-                            >
-                              {isTr ? 'Acil Petrol (+60)' : 'Buy Oil (+60)'}
-                            </button>
-                          </div>
-
                           {/* Ask Economic Advisor */}
                           <div className="space-y-2">
                             <button
@@ -3189,17 +3170,25 @@ const GameHUDInner: React.FC<Props> = ({
                                   type="button"
                                   disabled={playerC.isOppositionMode || unionInfo.isShared}
                                   onClick={() => mutate((d) => interveneFxMarket(d, playerC.id, 3000).msg)}
-                                  className="py-1.5 px-2 rounded bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-40 border border-sky-500/40 text-sky-200 font-semibold text-[10px]"
+                                  className="py-1.5 px-2 rounded bg-sky-600/25 hover:bg-sky-600/40 disabled:opacity-40 border border-sky-500/40 text-sky-200 font-semibold text-[10px] leading-tight"
                                 >
-                                  {t(lang, 'cbFxIntervene')} ($3K)
+                                  <div>{t(lang, 'cbFxIntervene')}</div>
+                                  <div className="font-mono-num text-[9px] text-sky-300/90 mt-0.5">
+                                    $3K{playerC.currencyCode !== 'USD' ? ` ≈ ${formatCurrencyAmount(3000, playerC, { lang, compact: true })}` : ''}
+                                  </div>
                                 </button>
                                 <button
                                   type="button"
                                   disabled={!unionInfo.canPrintOwnCurrency || playerC.isOppositionMode}
-                                  onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 10000).msg)}
-                                  className="py-1.5 px-2 rounded bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 border border-rose-500/40 text-rose-200 font-semibold text-[10px]"
+                                  onClick={() => mutate((d) => printUnbackedMoney(d, playerC.id, 1500).msg)}
+                                  className="py-1.5 px-2 rounded bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 border border-rose-500/40 text-rose-200 font-semibold text-[10px] leading-tight"
                                 >
-                                  {unionInfo.canPrintOwnCurrency ? 'Emisyon (+10K)' : 'Ortak Birimde Kapalı'}
+                                  <div>{unionInfo.canPrintOwnCurrency ? (lang === 'en' ? 'Print Money' : 'Emisyon') : (lang === 'en' ? 'Disabled (Shared)' : 'Ortak Birimde Kapalı')}</div>
+                                  {unionInfo.canPrintOwnCurrency && (
+                                    <div className="font-mono-num text-[9px] text-rose-300/90 mt-0.5">
+                                      +{formatCurrencyAmount(1500, playerC, { lang, compact: true })}
+                                    </div>
+                                  )}
                                 </button>
                               </div>
                             </div>
@@ -4421,30 +4410,63 @@ const GameHUDInner: React.FC<Props> = ({
 
                         <div className="space-y-1">
                           <div className="font-semibold text-slate-300">{lang === 'en' ? 'Political Parties' : 'Siyasi Partiler'}</div>
-                          {playerC.parties.map((p) => {
-                            const muniCount = ownProvsList.filter((pr) => pr.mayorPartyId === p.id).length;
-                            return (
-                              <div key={p.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800">
-                                <div className="min-w-0">
-                                  <div className={`truncate flex items-center gap-1.5 ${p.isBanned ? 'line-through text-slate-500' : 'text-slate-100'}`}>
-                                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: p.allianceColor || '#64748b' }} />
-                                    <span className="truncate">{p.name} ({p.popularity}%)</span>
+                          {(() => {
+                            const myParty = playerC.parties.find((x) => x.isRuling) || playerC.parties[0];
+                            return playerC.parties.map((p) => {
+                              const muniCount = ownProvsList.filter((pr) => pr.mayorPartyId === p.id).length;
+                              const isSelf = myParty && p.id === myParty.id;
+                              const isAllied = Boolean(myParty && !isSelf && p.allianceName && myParty.allianceName && p.allianceName === myParty.allianceName);
+                              return (
+                                <div key={p.id} className="px-2.5 py-1.5 cmd-surface space-y-1.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className={`truncate flex items-center gap-1.5 ${p.isBanned ? 'line-through text-slate-500' : 'text-slate-100'}`}>
+                                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: p.allianceColor || '#64748b' }} />
+                                        <span className="truncate font-medium">{p.name}</span>
+                                        <span className="font-mono-num text-[10px] text-amber-300 shrink-0">%{p.popularity}</span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                        {p.allianceName && <span style={{ color: p.allianceColor || '#94a3b8' }}>{p.allianceName}</span>}
+                                        {p.leaderName && <span> · {p.leaderName}</span>}
+                                        <span className="text-sky-300 font-mono-num"> · {muniCount} {lang === 'en' ? 'cities' : 'belediye'}</span>
+                                        {p.isRuling ? <span className="ml-1 text-amber-400">{lang === 'en' ? '· Ruling' : '· İktidar'}</span> : null}
+                                      </div>
+                                    </div>
+                                    {!playerC.isOppositionMode && !p.isRuling && !p.isBanned && (
+                                      <button
+                                        type="button"
+                                        onClick={() => mutate((d) => banPoliticalParty(d, playerC.id, p.id).msg)}
+                                        className="text-[10px] text-rose-400 hover:underline shrink-0"
+                                      >
+                                        {lang === 'en' ? 'Ban' : 'Kapat'}
+                                      </button>
+                                    )}
                                   </div>
-                                  <div className="text-[10px] text-slate-400 truncate">
-                                    {p.allianceName && <span style={{ color: p.allianceColor || '#94a3b8' }}>{p.allianceName}</span>}
-                                    {p.leaderName && <span> · {p.leaderName}</span>}
-                                    <span className="text-sky-300 font-mono-num"> · {muniCount} {lang === 'en' ? 'cities' : 'belediye'}</span>
-                                    {p.isRuling ? <span className="ml-1 text-amber-400">· İktidar</span> : null}
-                                  </div>
+                                  {!isSelf && !p.isBanned && (
+                                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-800/70">
+                                      {isAllied ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => breakPartyAlliance(d, playerC.id, p.id).msg)}
+                                          className="px-2 py-1 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-200 font-semibold text-[9.5px] transition"
+                                        >
+                                          {lang === 'en' ? 'End Alliance' : 'İttifakı Sonlandır'}
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => mutate((d) => formPartyAlliance(d, playerC.id, p.id).msg)}
+                                          className="px-2 py-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-200 font-semibold text-[9.5px] transition"
+                                        >
+                                          {lang === 'en' ? 'Form Alliance' : 'İttifak Yap'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
-                                {!playerC.isOppositionMode && !p.isRuling && !p.isBanned && (
-                                  <button onClick={() => mutate((d) => banPoliticalParty(d, playerC.id, p.id).msg)} className="text-[11px] text-rose-400 hover:underline shrink-0">
-                                    Kapat (Lawfare)
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
+                              );
+                            });
+                          })()}
                         </div>
                       </div>
                     );
@@ -4932,7 +4954,7 @@ const GameHUDInner: React.FC<Props> = ({
                                       {pol.months} {lang === 'en' ? 'mo' : 'ay'} · {pol.crossBorderApproved ? (lang === 'en' ? 'Cross-Border OK' : 'Sınır Ötesi Onaylı') : (lang === 'en' ? 'Domestic Only' : 'Yurtiçi')}
                                     </span>
                                   </div>
-                                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                                  <div className="space-y-1.5 max-h-80 overflow-y-auto pr-0.5">
                                     {PARLIAMENT_MOTIONS_CATALOG.map((mot) => (
                                       <div
                                         key={mot.id}
@@ -6429,7 +6451,8 @@ const GameHUDInner: React.FC<Props> = ({
                   })()}
 
                   {!state.statelessOrg?.active && milSubTab === 'intel' && (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
+                      {/* Clean 3-KPI Telemetry Header */}
                       <div className="grid grid-cols-3 gap-1.5">
                         <div className="cmd-kpi-cell">
                           <div className="cmd-section-label">{lang === 'en' ? 'Target' : 'Hedef Ülke'}</div>
@@ -6448,6 +6471,8 @@ const GameHUDInner: React.FC<Props> = ({
                           </div>
                         </div>
                       </div>
+
+                      {/* Segmented Mode Switcher */}
                       <div className="cmd-subtabs grid grid-cols-2 gap-1 text-[10px]">
                         <button
                           type="button"
@@ -6458,7 +6483,7 @@ const GameHUDInner: React.FC<Props> = ({
                               : 'text-slate-300 hover:bg-slate-800'
                           }`}
                         >
-                          {lang === 'en' ? 'Covert Operations' : 'Gizli Operasyonlar'}
+                          {lang === 'en' ? 'Covert Operations' : 'İstihbarat & Operasyonlar'}
                         </button>
                         <button
                           type="button"
@@ -6483,7 +6508,8 @@ const GameHUDInner: React.FC<Props> = ({
                           mutate={mutate}
                         />
                       ) : (
-                        <>
+                        <div className="space-y-2.5">
+                          {/* Section 1: Continuous Intel Auto-Budget */}
                           {(() => {
                             const icfg = playerC.economy.intelAutoBudget || {
                               enabled: false,
@@ -6493,16 +6519,16 @@ const GameHUDInner: React.FC<Props> = ({
                               totalInvested: 0,
                             };
                             return (
-                              <div className="p-2.5 cmd-surface space-y-2 text-[10px]">
+                              <div className="cmd-surface p-2.5 space-y-2 text-[10px]">
                                 <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <div className="font-semibold text-sky-300 text-[11px]">
-                                      {lang === 'en' ? 'Continuous Intel Auto-Budget' : 'Otomatik İstihbarat Bütçesi'}
+                                  <div className="min-w-0">
+                                    <div className="cmd-section-label text-sky-300">
+                                      {lang === 'en' ? 'Auto-Intel Budget' : 'Otomatik İstihbarat Bütçesi'}
                                     </div>
-                                    <div className="text-[9px] text-slate-400">
+                                    <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
                                       {lang === 'en'
-                                        ? 'Runs every month automatically without manual clicking.'
-                                        : 'Her ay otomatik bütçe harcayarak kesintisiz istihbarat üretir.'}
+                                        ? `Monthly ${formatCurrencyAmount(icfg.monthlyUsd, playerC, { lang })} · Readiness %${Math.round(icfg.opsReadiness)}`
+                                        : `Aylık ${formatCurrencyAmount(icfg.monthlyUsd, playerC, { lang })} · Hazırlık %${Math.round(icfg.opsReadiness)}`}
                                     </div>
                                   </div>
                                   <button
@@ -6513,24 +6539,23 @@ const GameHUDInner: React.FC<Props> = ({
                                         return setIntelAutoBudget(d, playerC.id, { enabled: !icfg.enabled }).msg;
                                       })
                                     }
-                                    className={`px-2.5 py-1 rounded font-bold whitespace-nowrap transition ${
+                                    className={`px-2.5 py-1 rounded font-bold whitespace-nowrap shrink-0 transition ${
                                       icfg.enabled
                                         ? 'bg-emerald-500 text-slate-950'
                                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                                     }`}
                                   >
-                                    {icfg.enabled ? (lang === 'en' ? 'ACTIVE' : 'AÇIK') : (lang === 'en' ? 'OFF' : 'KAPALI')}
+                                    {icfg.enabled ? (lang === 'en' ? 'ON' : 'AÇIK') : (lang === 'en' ? 'OFF' : 'KAPALI')}
                                   </button>
                                 </div>
 
-                                <div className="flex items-center justify-between font-mono-num text-[10px]">
-                                  <span className="text-slate-300">
-                                    {lang === 'en' ? 'Monthly:' : 'Aylık:'} <b className="text-amber-300">{formatCurrencyAmount(icfg.monthlyUsd, playerC, { lang })}</b>
-                                  </span>
-                                  <span className="text-sky-300">
-                                    {lang === 'en' ? 'Readiness' : 'Hazırlık'} %{Math.round(icfg.opsReadiness)}
-                                  </span>
+                                <div className="w-full h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                                  <div
+                                    className="h-full bg-sky-500 transition-all"
+                                    style={{ width: `${Math.min(100, Math.max(2, Math.round(icfg.opsReadiness)))}%` }}
+                                  />
                                 </div>
+
                                 <input
                                   type="range"
                                   min={50}
@@ -6545,7 +6570,8 @@ const GameHUDInner: React.FC<Props> = ({
                                   }
                                   className="w-full accent-sky-500 h-1"
                                 />
-                                <div className="grid grid-cols-2 gap-1 text-[9px]">
+
+                                <div className="grid grid-cols-2 gap-1 text-[9.5px]">
                                   {([
                                     ['counter_intel', lang === 'en' ? 'Counter-Intel' : 'Karşı İstihbarat'],
                                     ['espionage', lang === 'en' ? 'Espionage' : 'Dış İstihbarat'],
@@ -6563,8 +6589,8 @@ const GameHUDInner: React.FC<Props> = ({
                                       }
                                       className={`py-1 rounded font-semibold border transition ${
                                         icfg.focus === fId
-                                          ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                          ? 'bg-sky-500/20 border-sky-400/70 text-sky-100'
+                                          : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
                                       }`}
                                     >
                                       {fLbl}
@@ -6575,101 +6601,121 @@ const GameHUDInner: React.FC<Props> = ({
                             );
                           })()}
 
-                          <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                            <span>{lang === 'en' ? 'Target Country:' : 'Hedef Ülke:'} <strong className="text-amber-300">{targetC?.nameTR}</strong></span>
-                            <select
-                              value={targetCountryId}
-                              onChange={(e) => setTargetCountryId(e.target.value)}
-                              className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[10px] text-slate-100 max-w-[140px]"
-                            >
-                              {foreignTargetCountries.slice(0, 80).map((fc) => (
-                                <option key={fc.id} value={fc.id}>{fc.nameTR}</option>
+                          {/* Section 2: Target Country Selector + Covert Operations (Hairline List) */}
+                          <div className="cmd-surface overflow-hidden">
+                            <div className="px-2.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-2 bg-slate-950/40">
+                              <span className="cmd-section-label text-amber-300">
+                                {lang === 'en' ? 'Target & Covert Ops' : 'Hedef & Gizli Operasyonlar'}
+                              </span>
+                              <select
+                                value={targetCountryId}
+                                onChange={(e) => setTargetCountryId(e.target.value)}
+                                className="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-[10px] text-slate-100 max-w-[150px] outline-none"
+                              >
+                                {foreignTargetCountries.slice(0, 80).map((fc) => (
+                                  <option key={fc.id} value={fc.id}>{lang === 'en' ? fc.nameEN : fc.nameTR}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="divide-y divide-slate-800/70">
+                              {[
+                                { type: 'smear', cost: 2500, label: lang === 'en' ? 'Smear Campaign' : 'Karalama Kampanyası', desc: lang === 'en' ? 'Reduces rival legitimacy (-16)' : 'Rakip meşruiyetini -16 düşürür' },
+                                { type: 'false_flag', cost: 3000, label: lang === 'en' ? 'False Flag Operation' : 'Sahte Bayrak Operasyonu', desc: lang === 'en' ? 'Generates 2-year casus belli' : '2 yıllık Savaş Sebebi üretir' },
+                                { type: 'split_faction', cost: 2500, label: lang === 'en' ? 'Split Internal Faction' : 'İç Örgüt Bölme', desc: lang === 'en' ? 'Weakens largest rival faction' : 'Hedef ülkedeki en büyük örgütü zayıflatır' },
+                                { type: 'accident', cost: 4500, label: lang === 'en' ? 'Suspicious Accident' : 'Şüpheli Kaza / Suikast', desc: lang === 'en' ? 'Covertly eliminates rival leader' : 'Rakip lideri gizlice tasfiye eder' },
+                                { type: 'blackmail_marriage', cost: 2000, label: lang === 'en' ? 'Blackmail & Hush Money' : 'Şantaj & Sus Payı', desc: lang === 'en' ? `Adds +${formatCurrencyAmount(25000, playerC, { lang, compact: true })} covert fund` : `Gizli kasaya +${formatCurrencyAmount(25000, playerC, { lang, compact: true })} sağlar` },
+                              ].map((op) => (
+                                <button
+                                  key={op.type}
+                                  type="button"
+                                  onClick={() =>
+                                    mutate((d) =>
+                                      launchIntriguePlot(
+                                        d,
+                                        playerC.id,
+                                        op.type as 'smear',
+                                        targetC?.leaderId,
+                                        targetC?.id,
+                                        op.cost
+                                      ).msg
+                                    )
+                                  }
+                                  className="w-full px-2.5 py-2 hover:bg-slate-800/60 flex items-center justify-between gap-2 text-left transition"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-[11px] text-slate-100 truncate">{op.label}</div>
+                                    <div className="text-[9.5px] text-slate-400 truncate">{op.desc}</div>
+                                  </div>
+                                  <span className="font-mono-num text-[10px] font-semibold text-amber-300 shrink-0">
+                                    {formatCurrencyAmount(op.cost, playerC, { lang, compact: true })}
+                                  </span>
+                                </button>
                               ))}
-                            </select>
+                            </div>
                           </div>
-                          {[
-                            { type: 'smear', cost: 2500, label: lang === 'en' ? `Smear Campaign (${formatCurrencyAmount(2500, playerC, { lang })})` : `Karalama Kampanyası (${formatCurrencyAmount(2500, playerC, { lang })})`, desc: lang === 'en' ? 'Reduces rival legitimacy by -16.' : 'Rakibin meşruiyetini -16 düşürür.' },
-                            { type: 'false_flag', cost: 3000, label: lang === 'en' ? `False Flag Operation (${formatCurrencyAmount(3000, playerC, { lang })})` : `Sahte Bayrak Operasyonu (${formatCurrencyAmount(3000, playerC, { lang })})`, desc: lang === 'en' ? 'Creates a 2-year casus belli.' : '2 yıllık meşru Savaş Sebebi üretir.' },
-                            { type: 'split_faction', cost: 2500, label: lang === 'en' ? `Split Internal Faction (${formatCurrencyAmount(2500, playerC, { lang })})` : `İç Örgüt Bölme (${formatCurrencyAmount(2500, playerC, { lang })})`, desc: lang === 'en' ? 'Weakens the largest rival faction.' : 'Hedef ülkedeki en büyük örgütün gücünü kırar.' },
-                            { type: 'accident', cost: 4500, label: lang === 'en' ? `Suspicious Accident (${formatCurrencyAmount(4500, playerC, { lang })})` : `Şüpheli Kaza / Suikast (${formatCurrencyAmount(4500, playerC, { lang })})`, desc: lang === 'en' ? 'Covertly eliminates rival leader.' : 'Rakip lideri gizlice tasfiye eder.' },
-                            { type: 'blackmail_marriage', cost: 2000, label: lang === 'en' ? `Blackmail & Hush Money (${formatCurrencyAmount(2000, playerC, { lang })})` : `Şantaj & Sus Payı (${formatCurrencyAmount(2000, playerC, { lang })})`, desc: lang === 'en' ? `Adds +${formatCurrencyAmount(25000, playerC, { lang })} to covert fund.` : `Gizli kasaya +${formatCurrencyAmount(25000, playerC, { lang })} gelir sağlar.` },
-                          ].map((op) => (
-                            <button
-                              key={op.type}
-                              onClick={() =>
-                                mutate((d) =>
-                                  launchIntriguePlot(
-                                    d,
-                                    playerC.id,
-                                    op.type as 'smear',
-                                    targetC?.leaderId,
-                                    targetC?.id,
-                                    op.cost
-                                  ).msg
-                                )
-                              }
-                              className="w-full p-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-left transition"
-                            >
-                              <div className="font-semibold text-slate-100">{op.label}</div>
-                              <div className="text-[10px] text-slate-400">{op.desc}</div>
-                            </button>
-                          ))}
 
+                          {/* Section 3: Cyber & Dossier Operations */}
                           {targetC && (
-                            <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5 text-[11px]">
-                              <div className="font-semibold text-sky-300">{lang === 'en' ? 'Modern Intel & Cyber Ops' : 'Modern İstihbarat & Siber Operasyonlar'}</div>
-                              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                            <div className="cmd-surface p-2.5 space-y-2 text-[10px]">
+                              <div className="cmd-section-label text-sky-300">
+                                {lang === 'en' ? 'Cyber & Dossier Actions' : 'Siber & Dosya Operasyonları'}
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => launchCyberAttack(d, playerC.id, targetC.id).msg)}
-                                  className="py-1.5 px-2 rounded bg-slate-950 hover:bg-slate-800 border border-sky-500/40 text-sky-200"
+                                  className="py-1.5 px-2 rounded bg-slate-950/80 hover:bg-slate-800 border border-sky-500/35 text-sky-200 text-left transition"
                                 >
-                                  {lang === 'en' ? `Cyber Attack (${formatCurrencyAmount(3200, playerC, { lang })})` : `Siber Saldırı (${formatCurrencyAmount(3200, playerC, { lang })})`}
+                                  <div className="font-semibold">{lang === 'en' ? 'Cyber Attack' : 'Siber Saldırı'}</div>
+                                  <div className="font-mono-num text-[9px] text-slate-400">{formatCurrencyAmount(3200, playerC, { lang, compact: true })}</div>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => compileLeaderDossier(d, playerC.id, targetC.id).msg)}
-                                  className="py-1.5 px-2 rounded bg-slate-950 hover:bg-slate-800 border border-amber-500/40 text-amber-200"
+                                  className="py-1.5 px-2 rounded bg-slate-950/80 hover:bg-slate-800 border border-amber-500/35 text-amber-200 text-left transition"
                                 >
-                                  {lang === 'en' ? `Leader Dossier (${formatCurrencyAmount(2400, playerC, { lang })})` : `Lider Dosyası (${formatCurrencyAmount(2400, playerC, { lang })})`}
+                                  <div className="font-semibold">{lang === 'en' ? 'Leader Dossier' : 'Lider Dosyası'}</div>
+                                  <div className="font-mono-num text-[9px] text-slate-400">{formatCurrencyAmount(2400, playerC, { lang, compact: true })}</div>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => plantAgencyMole(d, playerC.id, targetC.id).msg)}
-                                  className="py-1.5 px-2 rounded bg-slate-950 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200"
+                                  className="py-1.5 px-2 rounded bg-slate-950/80 hover:bg-slate-800 border border-emerald-500/35 text-emerald-200 text-left transition"
                                 >
-                                  {lang === 'en' ? `Plant Mole (${formatCurrencyAmount(3500, playerC, { lang })})` : `Köstebek Sok (${formatCurrencyAmount(3500, playerC, { lang })})`}
+                                  <div className="font-semibold">{lang === 'en' ? 'Plant Mole' : 'Köstebek Sok'}</div>
+                                  <div className="font-mono-num text-[9px] text-slate-400">{formatCurrencyAmount(3500, playerC, { lang, compact: true })}</div>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => interfereForeignElection(d, playerC.id, targetC.id).msg)}
-                                  className="py-1.5 px-2 rounded bg-slate-950 hover:bg-slate-800 border border-rose-500/40 text-rose-200"
+                                  className="py-1.5 px-2 rounded bg-slate-950/80 hover:bg-slate-800 border border-rose-500/35 text-rose-200 text-left transition"
                                 >
-                                  {lang === 'en' ? `Rig Election (${formatCurrencyAmount(3000, playerC, { lang })})` : `Seçime Müdahale (${formatCurrencyAmount(3000, playerC, { lang })})`}
+                                  <div className="font-semibold">{lang === 'en' ? 'Rig Election' : 'Seçime Müdahale'}</div>
+                                  <div className="font-mono-num text-[9px] text-slate-400">{formatCurrencyAmount(3000, playerC, { lang, compact: true })}</div>
                                 </button>
                               </div>
                               {playerC.blackmailDossiers?.[targetC.id] && (
                                 <button
                                   type="button"
                                   onClick={() => mutate((d) => blackmailWithDossier(d, playerC.id, targetC.id).msg)}
-                                  className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px]"
+                                  className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px] transition"
                                 >
-                                  {lang === 'en' ? `Blackmail (${playerC.blackmailDossiers[targetC.id].strength}%)` : `Hazır Dosyayla Şantaj Yap (Güç: %${playerC.blackmailDossiers[targetC.id].strength})`}
+                                  {lang === 'en' ? `Execute Blackmail (${playerC.blackmailDossiers[targetC.id].strength}%)` : `Hazır Dosyayla Şantaj Yap (Güç: %${playerC.blackmailDossiers[targetC.id].strength})`}
                                 </button>
                               )}
                             </div>
                           )}
 
-                          {/* State Proxy Sect / Armed Group Sponsoring & Tasking */}
-                          {!state.statelessOrg?.active && (() => {
+                          {/* Section 4: Proxy Sect / Armed Group Sponsoring */}
+                          {(() => {
                             const pickedProxyTarget = proxyOrgTargetId || targetC?.id || foreignTargetCountries[0]?.id || '';
                             const sponsoredGroups = Object.values(state.armedGroups || {}).filter(
                               (g) => g && g.status !== 'dissolved' && g.sponsorStateIds?.includes(playerC.id)
                             );
                             return (
-                              <div className="p-2.5 rounded-lg bg-slate-900 border border-purple-700/45 space-y-2 text-[10px]">
-                                <div className="font-semibold text-purple-300">
-                                  {lang === 'en' ? 'Found & Task Proxy Sect / Org' : 'Vekil Tarikat / Örgüt Kur & Görevlendir'}
+                              <div className="cmd-surface p-2.5 space-y-2 text-[10px]">
+                                <div className="cmd-section-label text-purple-300">
+                                  {lang === 'en' ? 'Proxy Sect / Armed Group' : 'Vekil Tarikat / Örgüt Yönetimi'}
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <select
@@ -6707,17 +6753,17 @@ const GameHUDInner: React.FC<Props> = ({
                                         return lang === 'en' ? r.msgEN : r.msgTR;
                                       })
                                     }
-                                    className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold whitespace-nowrap shrink-0"
+                                    className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-semibold whitespace-nowrap shrink-0 transition"
                                   >
                                     {lang === 'en'
-                                      ? `Found (${formatCurrencyAmount(STATE_CREATE_ORG_COST_USD, playerC, { lang })})`
-                                      : `Kur (${formatCurrencyAmount(STATE_CREATE_ORG_COST_USD, playerC, { lang })})`}
+                                      ? `Found (${formatCurrencyAmount(STATE_CREATE_ORG_COST_USD, playerC, { lang, compact: true })})`
+                                      : `Kur (${formatCurrencyAmount(STATE_CREATE_ORG_COST_USD, playerC, { lang, compact: true })})`}
                                   </button>
                                 </div>
                                 {sponsoredGroups.length > 0 && (
-                                  <div className="space-y-1.5 pt-1 border-t border-slate-800">
+                                  <div className="space-y-1.5 pt-1.5 border-t border-slate-800">
                                     {sponsoredGroups.slice(0, 5).map((sg) => (
-                                      <div key={sg.id} className="p-2 rounded bg-slate-950 border border-slate-800 space-y-1">
+                                      <div key={sg.id} className="p-2 rounded bg-slate-950/70 border border-slate-800 space-y-1">
                                         <div className="flex justify-between gap-2">
                                           <span className="font-semibold text-purple-200 truncate">{sg.name}</span>
                                           <span className="font-mono-num text-[9px] text-slate-400 shrink-0">{sg.fighters.toLocaleString('tr-TR')}</span>
@@ -6733,9 +6779,9 @@ const GameHUDInner: React.FC<Props> = ({
                                                   return lang === 'en' ? r.msgEN : r.msgTR;
                                                 })
                                               }
-                                              className="py-1 px-1 rounded bg-slate-900 hover:bg-purple-900/50 border border-slate-800 text-[8.5px] text-slate-200 truncate"
+                                              className="py-1 px-1.5 rounded bg-slate-900 hover:bg-purple-900/50 border border-slate-800 text-[8.5px] text-slate-200 truncate"
                                             >
-                                              {lang === 'en' ? pm.titleEN : pm.titleTR} ({formatCurrencyAmount(pm.costUsd, playerC, { lang })})
+                                              {lang === 'en' ? pm.titleEN : pm.titleTR} ({formatCurrencyAmount(pm.costUsd, playerC, { lang, compact: true })})
                                             </button>
                                           ))}
                                         </div>
@@ -6747,16 +6793,25 @@ const GameHUDInner: React.FC<Props> = ({
                             );
                           })()}
 
-                          <div className="p-2.5 rounded-lg bg-purple-950/30 border border-purple-700/40 space-y-1.5">
-                            <div className="font-semibold text-purple-300">{lang === 'en' ? 'Secret Affair & Illegitimate Heir' : 'Gizli Aşk & Evlilik Dışı Varis'}</div>
+                          {/* Section 5: Compact Personal Secret Affair Row */}
+                          <div className="cmd-surface px-2.5 py-2 flex items-center justify-between gap-2 text-[10px]">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-purple-300 truncate">
+                                {lang === 'en' ? 'Secret Affair & Heir' : 'Gizli İlişki & Varis'}
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {lang === 'en' ? '+Faction loyalty / Leak risk' : '+Örgüt sadakati / İfşa riski'}
+                              </div>
+                            </div>
                             <button
+                              type="button"
                               onClick={() => mutate((d) => haveSecretAffair(d, playerC.id, 'faction_leader').msg)}
-                              className="w-full py-1.5 rounded bg-purple-700/60 hover:bg-purple-600 text-white text-[10px] font-semibold"
+                              className="px-2.5 py-1 rounded bg-purple-700/70 hover:bg-purple-600 text-white font-semibold whitespace-nowrap shrink-0 transition"
                             >
-                              {lang === 'en' ? 'Start Secret Affair (+Loyalty / Leak Risk)' : 'Gizli İlişki Başlat (+Örgüt Sadakati / İfşa Riski!)'}
+                              {lang === 'en' ? 'Start' : 'Başlat'}
                             </button>
                           </div>
-                        </>
+                        </div>
                       )}
                     </div>
                   )}
@@ -9924,70 +9979,83 @@ const GameHUDInner: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* Inline Provinces & Regions Summary directly inside Country Profile */}
-                <div className="rounded-lg bg-slate-900/90 border border-slate-800 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-amber-300 flex items-center gap-1">
+                {/* Collapsible Provinces & Regions Summary directly inside Country Profile */}
+                <div className="rounded-lg bg-slate-900/90 border border-slate-800 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setRegionsCardOpen((v) => !v)}
+                    className="w-full px-2.5 py-2 flex items-center justify-between gap-2 hover:bg-slate-800/60 transition text-left"
+                  >
+                    <span className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5 min-w-0">
+                      {regionsCardOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      {lang === 'en' ? 'Provinces & Regions' : 'İller & Bölgeler'}
+                      <span className="truncate">{lang === 'en' ? 'Provinces & Regions' : 'İller & Bölgeler'}</span>
                     </span>
-                    <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-semibold">
+                    <span className="text-[10px] font-mono-num text-slate-300 font-semibold shrink-0">
                       {selProvCount} {selUnitLabel}
                     </span>
-                  </div>
-                  {selTopRegions.length > 0 ? (
-                    <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
-                      {selTopRegions.map((reg) => {
-                        const rPop =
-                          reg.population >= 1_000_000
-                            ? `${(reg.population / 1_000_000).toFixed(1)}M`
-                            : reg.population >= 1000
-                            ? `${Math.round(reg.population / 1000)}K`
-                            : String(reg.population);
-                        return (
-                          <button
-                            key={reg.key}
-                            type="button"
-                            onClick={() => {
-                              onSelectProvince(reg.representativeProvId);
-                              onFocusProvince(reg.representativeProvId);
-                              setProvInspectorTab('detail');
-                            }}
-                            className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-950/75 hover:bg-slate-800 border border-slate-800/80 text-[10px] transition"
-                          >
-                            <span className="truncate text-slate-100 font-medium">
-                              {reg.isCapital ? '★ ' : ''}
-                              {lang === 'en' ? reg.nameEN : reg.nameTR}
-                            </span>
-                            <span className="font-mono-num text-slate-400 shrink-0">
-                              {rPop} · <span className="text-amber-300">{RESOURCE_INFO_TR[reg.primaryResource] || reg.primaryResource}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="text-[10px] text-slate-500">
-                      {lang === 'en' ? 'No provinces under direct control.' : 'Doğrudan kontrol altında il bulunmuyor.'}
+                  </button>
+                  {regionsCardOpen && (
+                    <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-800/80 space-y-2">
+                      {selTopRegions.length > 0 ? (
+                        <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                          {selTopRegions.map((reg) => {
+                            const rPop =
+                              reg.population >= 1_000_000
+                                ? `${(reg.population / 1_000_000).toFixed(1)}M`
+                                : reg.population >= 1000
+                                ? `${Math.round(reg.population / 1000)}K`
+                                : String(reg.population);
+                            return (
+                              <button
+                                key={reg.key}
+                                type="button"
+                                onClick={() => {
+                                  onSelectProvince(reg.representativeProvId);
+                                  onFocusProvince(reg.representativeProvId);
+                                  setProvInspectorTab('detail');
+                                }}
+                                className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-950/75 hover:bg-slate-800 border border-slate-800/80 text-[10px] transition"
+                              >
+                                <span className="truncate text-slate-100 font-medium">
+                                  {reg.isCapital ? '★ ' : ''}
+                                  {lang === 'en' ? reg.nameEN : reg.nameTR}
+                                </span>
+                                <span className="font-mono-num text-slate-400 shrink-0">
+                                  {rPop} · <span className="text-amber-300">{RESOURCE_INFO_TR[reg.primaryResource] || reg.primaryResource}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-500">
+                          {lang === 'en' ? 'No provinces under direct control.' : 'Doğrudan kontrol altında il bulunmuyor.'}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <button
+                          onClick={() => onFocusCountry(selC.id)}
+                          className="py-1.5 px-2 rounded bg-sky-600/80 hover:bg-sky-500 text-white font-semibold text-[11px]"
+                        >
+                          {lang === 'en' ? 'Zoom to Borders' : 'İlleri Gör (Yakınlaş)'}
+                        </button>
+                        <button
+                          onClick={() => {
+                            setProvStatsPanelOpen(true);
+                            setProvInspectorTab('list');
+                          }}
+                          className="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-[11px]"
+                        >
+                          {lang === 'en' ? `All (${selProvCount})` : `Tüm Liste (${selProvCount})`}
+                        </button>
+                      </div>
                     </div>
                   )}
-                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                    <button
-                      onClick={() => onFocusCountry(selC.id)}
-                      className="py-1.5 px-2 rounded bg-sky-600/80 hover:bg-sky-500 text-white font-semibold text-[11px]"
-                    >
-                      {lang === 'en' ? 'Zoom to Borders' : 'İlleri Gör (Yakınlaş)'}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setProvStatsPanelOpen(true);
-                        setProvInspectorTab('list');
-                      }}
-                      className="py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-[11px]"
-                    >
-                      {lang === 'en' ? `All (${selProvCount})` : `Tüm Liste (${selProvCount})`}
-                    </button>
-                  </div>
                 </div>
 
                 {/* Relations & Ties Card ("İlişkiler & Bağlar" + "Haritada Göster") */}

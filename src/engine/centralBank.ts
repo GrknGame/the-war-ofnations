@@ -359,17 +359,18 @@ export function interveneFxMarket(
   }
   const cb = ensureCentralBankState(state, c);
   const availFx = c.economy.tradeProfile?.fxReservesUsd || 0;
-  const spend = Math.min(availFx, Math.max(500, Math.round(fxSpendUsd)));
-  if (spend < 500 || !c.economy.tradeProfile) {
+  const spendUsd = Math.min(availFx, Math.max(500, Math.round(fxSpendUsd)));
+  if (spendUsd < 500 || !c.economy.tradeProfile) {
     return { ok: false, msg: 'Kur savunması için yeterli döviz rezervi yok.' };
   }
-  c.economy.tradeProfile.fxReservesUsd = Math.max(0, availFx - spend);
-  cb.fxDefenseSpentUsd += spend;
-  const supportStrength = Math.min(0.06, Math.max(0.012, spend / Math.max(25000, availFx * 2)));
+  const localEquiv = Math.round(spendUsd * Math.max(0.01, c.usdRate || 1));
+  c.economy.tradeProfile.fxReservesUsd = Math.max(0, availFx - spendUsd);
+  cb.fxDefenseSpentUsd += spendUsd;
+  const supportStrength = Math.min(0.06, Math.max(0.012, spendUsd / Math.max(25000, availFx * 2)));
   c.usdRate = Math.max(c.baseUsdRate * 0.45, +(c.usdRate * (1 - supportStrength)).toFixed(3));
   return {
     ok: true,
-    msg: `$${spend.toLocaleString('tr-TR')} döviz satışı ile kur savunuldu (${c.currencyCode} +%${(supportStrength * 100).toFixed(1)}).`,
+    msg: `$${spendUsd.toLocaleString('tr-TR')} USD (≈ ${localEquiv.toLocaleString('tr-TR')} ${c.currencyCode}) döviz rezerviyle kur savunuldu (${c.currencyCode} +%${(supportStrength * 100).toFixed(1)}).`,
   };
 }
 

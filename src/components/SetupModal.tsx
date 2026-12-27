@@ -11,6 +11,9 @@ import {
   Image as ImageIcon,
   Check,
   X,
+  Crown,
+  Landmark,
+  Shield,
 } from 'lucide-react';
 import {
   GOVERNMENTS,
@@ -565,7 +568,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
 
       {/* Main Spacious Workspace */}
       <main className="relative z-10 flex-1 max-w-[1160px] w-full mx-auto p-5 lg:p-7 overflow-y-auto">
-        <div className={`grid gap-6 items-start ${setupStep === 1 ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1 max-w-[920px] mx-auto'}`}>
+        <div className={`grid gap-6 items-start ${setupStep === 1 ? 'grid-cols-1 lg:grid-cols-12' : setupStep === 3 || setupStep === 4 ? 'grid-cols-1 lg:grid-cols-12 max-w-[1060px] mx-auto' : 'grid-cols-1 max-w-[960px] mx-auto'}`}>
         {/* Step 1: Scenario & Country Selection */}
         <div className={`${setupStep === 1 ? 'lg:col-span-5' : 'hidden'} space-y-5`}>
           <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-3">
@@ -737,8 +740,8 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
         </div>
 
         {/* Step 2 & 3: Role, Identity, Leader & Traits */}
-        <div className={`${setupStep === 2 || setupStep === 3 ? 'block' : 'hidden'} space-y-5`}>
-          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-6 shadow-xl space-y-5">
+        <div className={`${setupStep === 2 ? 'lg:col-span-12 block max-w-[960px] mx-auto w-full' : setupStep === 3 ? 'lg:col-span-7 block' : 'hidden'} space-y-5`}>
+          <div className="bg-[#091220]/82 backdrop-blur-xl border border-white/[0.09] rounded-2xl p-6 shadow-2xl space-y-6">
             <div className={`${setupStep === 3 ? 'flex' : 'hidden'} items-center justify-between gap-2`}>
               <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
                 {isEn ? 'Leader & Appearance' : 'Lider & Görünüm'}
@@ -769,25 +772,56 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             </div>
 
-            {/* Play Role Toggle: Ruling Government vs Opposition vs Sect/Org */}
-            <div className={`${setupStep === 2 ? 'block' : 'hidden'} space-y-3`}>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-amber-300 font-semibold uppercase tracking-[0.14em]">
-                  {isEn ? 'Starting Role' : 'Başlangıç Rolü'}
-                </span>
-                <div className="flex flex-wrap gap-1 bg-slate-900 rounded-lg p-0.5">
+            {/* Play Role Cards: Ruling Government vs Opposition vs Sect/Org */}
+            <div className={`${setupStep === 2 ? 'block' : 'hidden'} space-y-5`}>
+              <div className="space-y-2.5">
+                <div className="flex items-end justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">
+                      {isEn ? 'Starting Role & Identity' : 'Başlangıç Rolü & Kimlik'}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {isEn
+                        ? `Choose how you will begin your campaign in ${selectedCountryDisplay}.`
+                        : `${selectedCountryDisplay} içinde hangi konumda başlayacağınızı seçin.`}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono-num text-slate-500 uppercase tracking-wider shrink-0">
+                    {scenarioId}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setStartAsOpposition(false);
                       setStartAsSectLeader(false);
                     }}
-                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
-                      !startAsOpposition && !startAsSectLeader ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    className={`group p-4 rounded-xl border text-left transition flex flex-col gap-2 ${
+                      !startAsOpposition && !startAsSectLeader
+                        ? 'bg-amber-500/12 border-amber-400/65 text-amber-50 shadow-[0_0_28px_rgba(245,158,11,0.10)]'
+                        : 'bg-slate-950/60 border-white/[0.08] text-slate-300 hover:border-white/20 hover:bg-slate-900/60'
                     }`}
                   >
-                    {isEn ? 'Ruling Leader' : 'İktidar'}
+                    <div className="flex items-center justify-between">
+                      <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                        !startAsOpposition && !startAsSectLeader
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-white/[0.05] text-amber-300'
+                      }`}>
+                        <Crown className="w-4 h-4" />
+                      </span>
+                      {!startAsOpposition && !startAsSectLeader && <Check className="w-4 h-4 text-amber-300" />}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold">{isEn ? 'Ruling Leader' : 'İktidar Lideri'}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                        {isEn ? 'Command the state, treasury, diplomacy, and armies.' : 'Devleti, hazineyi, diplomasiyi ve orduları doğrudan yönet.'}
+                      </div>
+                    </div>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -800,12 +834,30 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         setLeaderName(scenarioParties[1].leaderName || '');
                       }
                     }}
-                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
-                      startAsOpposition && !startAsSectLeader ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                    className={`group p-4 rounded-xl border text-left transition flex flex-col gap-2 ${
+                      startAsOpposition && !startAsSectLeader
+                        ? 'bg-sky-500/12 border-sky-400/65 text-sky-50 shadow-[0_0_28px_rgba(14,165,233,0.10)]'
+                        : 'bg-slate-950/60 border-white/[0.08] text-slate-300 hover:border-white/20 hover:bg-slate-900/60'
                     }`}
                   >
-                    {isEn ? 'Opposition' : 'Muhalefet'}
+                    <div className="flex items-center justify-between">
+                      <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                        startAsOpposition && !startAsSectLeader
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'bg-white/[0.05] text-sky-300'
+                      }`}>
+                        <Landmark className="w-4 h-4" />
+                      </span>
+                      {startAsOpposition && !startAsSectLeader && <Check className="w-4 h-4 text-sky-300" />}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold">{isEn ? 'Opposition' : 'Muhalefet'}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                        {isEn ? 'Build rallies, media, and alliances to win power.' : 'Miting, medya ve ittifaklarla seçimde iktidarı kazan.'}
+                      </div>
+                    </div>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -816,17 +868,35 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                         setOrgName(orgKind === 'sect' ? 'Yeni Şafak Tarikatı' : 'Özgürlük Cephesi');
                       }
                     }}
-                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition ${
-                      startAsSectLeader ? 'bg-purple-500 text-white' : 'text-slate-400 hover:text-white'
+                    className={`group p-4 rounded-xl border text-left transition flex flex-col gap-2 ${
+                      startAsSectLeader
+                        ? 'bg-purple-500/14 border-purple-400/65 text-purple-50 shadow-[0_0_28px_rgba(168,85,247,0.12)]'
+                        : 'bg-slate-950/60 border-white/[0.08] text-slate-300 hover:border-white/20 hover:bg-slate-900/60'
                     }`}
                   >
-                    {isEn ? 'Sect / Org' : 'Tarikat / Örgüt'}
+                    <div className="flex items-center justify-between">
+                      <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                        startAsSectLeader
+                          ? 'bg-purple-500 text-white'
+                          : 'bg-white/[0.05] text-purple-300'
+                      }`}>
+                        <Shield className="w-4 h-4" />
+                      </span>
+                      {startAsSectLeader && <Check className="w-4 h-4 text-purple-300" />}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold">{isEn ? 'Sect / Org' : 'Tarikat / Örgüt'}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                        {isEn ? 'Start landless, grow power & followers, found a state.' : 'Topraksız başla, güçlen, halk desteğiyle devlet kur.'}
+                      </div>
+                    </div>
                   </button>
                 </div>
               </div>
+
               {startAsOpposition && !startAsSectLeader && (
-                <div className="space-y-1.5 text-[10px] text-sky-200/95">
-                  <div>
+                <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
+                  <div className="text-[11px] text-sky-200/90 leading-relaxed">
                     {isEn
                       ? 'Start in opposition and campaign (rallies, media, coalitions) until the election in 18 months!'
                       : 'Muhalefette başla; 18 ay sonraki seçime kadar miting, medya, teşkilat ve ittifakla iktidarı kazan!'}
@@ -1792,45 +1862,50 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               </div>
             )}
           </div>
+        </div>
 
-          {/* 2 Leader Traits (shown in Step 3) */}
-          <div className={`${setupStep === 3 ? 'block' : 'hidden'} bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-5 shadow-xl space-y-2.5`}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+        {/* 2 Leader Traits (aligned cleanly alongside Leader & Appearance in Step 3) */}
+        <div className={`${setupStep === 3 ? 'lg:col-span-5 block' : 'hidden'} bg-[#091220]/82 backdrop-blur-xl border border-white/[0.09] rounded-2xl p-5 shadow-2xl space-y-3 lg:sticky lg:top-0`}>
+          <div className="flex items-center justify-between border-b border-white/[0.07] pb-2.5">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">
                 {t.traits}
               </span>
-              <span className="text-[11px] text-slate-400 tabular-nums">{traits.length}/2</span>
+              <p className="text-[10.5px] text-slate-400 mt-0.5">
+                {isEn ? 'Select up to 2 defining traits.' : 'Liderin tarzını belirleyen en fazla 2 özellik seç.'}
+              </p>
             </div>
-            <div className="grid grid-cols-1 gap-1.5">
-              {LEADER_TRAITS.map((tr) => {
-                const active = traits.includes(tr.id);
-                return (
-                  <button
-                    key={tr.id}
-                    type="button"
-                    onClick={() => toggleTrait(tr.id)}
-                    className={`text-left p-2.5 rounded-xl border text-xs transition ${
-                      active
-                        ? 'bg-amber-500/15 border-amber-400/70 text-amber-100'
-                        : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/20'
-                    }`}
-                  >
-                    <div className="font-semibold">{isEn ? tr.nameEN : tr.nameTR}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{isEn ? tr.descEN : tr.descTR}</div>
-                  </button>
-                );
-              })}
-            </div>
+            <span className="text-xs font-mono-num font-bold text-amber-300 tabular-nums shrink-0">{traits.length}/2</span>
+          </div>
+          <div className="grid grid-cols-1 gap-1.5">
+            {LEADER_TRAITS.map((tr) => {
+              const active = traits.includes(tr.id);
+              return (
+                <button
+                  key={tr.id}
+                  type="button"
+                  onClick={() => toggleTrait(tr.id)}
+                  className={`text-left p-2.5 rounded-xl border text-xs transition ${
+                    active
+                      ? 'bg-amber-500/15 border-amber-400/70 text-amber-100'
+                      : 'bg-slate-950/60 border-white/10 text-slate-300 hover:border-white/20'
+                  }`}
+                >
+                  <div className="font-semibold">{isEn ? tr.nameEN : tr.nameTR}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{isEn ? tr.descEN : tr.descTR}</div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Step 4: People / Ethnicity, Religion & Government */}
-        <div className={`${setupStep === 4 ? 'block' : 'hidden'} space-y-5`}>
-          <div className="bg-[#09111f]/78 backdrop-blur-xl border border-white/12 rounded-2xl p-6 shadow-xl space-y-5">
-            {/* People */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300">
+        {/* Step 4: People / Ethnicity, Religion & Government (Sleek 2-column desktop layout) */}
+        <div className={`${setupStep === 4 ? 'lg:col-span-12 block' : 'hidden'}`}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left Column: People / Ethnicity */}
+            <div className="lg:col-span-6 bg-[#091220]/82 backdrop-blur-xl border border-white/[0.09] rounded-2xl p-5 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+                <label className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">
                   {isEn ? 'People / Ethnicity (38)' : 'Halk / Etnik Köken (38)'}
                 </label>
                 {isAltHistory && (
@@ -1861,7 +1936,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                 </select>
               </div>
 
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+              <div className="max-h-[420px] overflow-y-auto space-y-1.5 pr-1">
                 {filteredPeoples.map((p) => {
                   const selected = peopleId === p.id;
                   const grp = PEOPLE_GROUPS.find((g) => g.id === p.groupId);
@@ -1902,11 +1977,12 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               )}
             </div>
 
-            {/* Religion */}
-            <div className="pt-2 border-t border-white/10">
-              <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300 block mb-2">
-                {t.religion} ({isEn ? '10' : '10 Seçenek'})
-              </label>
+            {/* Right Column: Religion & Government System */}
+            <div className="lg:col-span-6 space-y-5">
+              <div className="bg-[#091220]/82 backdrop-blur-xl border border-white/[0.09] rounded-2xl p-5 shadow-2xl space-y-2.5">
+                <label className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300 block border-b border-white/[0.07] pb-2">
+                  {t.religion} ({isEn ? '10' : '10 Seçenek'})
+                </label>
               <select
                 value={religionId}
                 onChange={(e) => setReligionId(e.target.value)}
@@ -1926,11 +2002,10 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
               )}
             </div>
 
-            {/* Government */}
-            <div className="pt-2 border-t border-white/10">
-              <label className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-300 block mb-2">
-                {t.government} ({isEn ? '5 Systems' : '5 Sistem'})
-              </label>
+              <div className="bg-[#091220]/82 backdrop-blur-xl border border-white/[0.09] rounded-2xl p-5 shadow-2xl space-y-2.5">
+                <label className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300 block border-b border-white/[0.07] pb-2">
+                  {t.government} ({isEn ? '5 Systems' : '5 Sistem'})
+                </label>
               <div className="space-y-1.5">
                 {GOVERNMENTS.map((g) => (
                   <button
@@ -1960,6 +2035,7 @@ export const SetupModal: React.FC<Props> = ({ mapData, lang, onCancel, onStart }
                     : 'Seçimsiz otoriter yönetim; darbe ve yaptırım riski.'}
                 </div>
               )}
+              </div>
             </div>
           </div>
         </div>

@@ -646,7 +646,9 @@ export function buildGlobeCache(mapData: WorldMapRaw): GlobeCache {
     const my = (e.ay + e.by) * 0.5;
     let nx = -dy / len;
     let ny = dx / len;
-    const probe = Math.min(0.45, Math.max(0.08, len * 0.28));
+    const probe = groupedCores.has(e.c1)
+      ? Math.min(1.05, Math.max(0.14, len * 0.42))
+      : Math.min(0.45, Math.max(0.08, len * 0.28));
     let qx = mx + nx * probe;
     let qy = my + ny * probe;
     if (pointInRingXYFast(qx, qy, p1.rawRing)) {
@@ -1185,13 +1187,15 @@ export function drawOrthographicGlobe(
   const uz = -sinLat * cosLon;
 
   const showProvinces = zoom >= 1.0 && !(isDragging && zoom < 1.3);
-  const showProvLabels = zoom >= 2.75 && !isDragging;
-  const showProvSubInfo = zoom >= 3.8 && !isDragging;
-  const showRivers = zoom >= 1.5 && !isDragging;
-  const showCanals = zoom >= 1.8;
-  const showStraits = zoom >= 1.35;
-  const showBuildingBadges = zoom >= 3.1 && !isDragging;
-  const showFullArmyCounters = zoom >= 1.35;
+  const showProvLabels = zoom >= 3.2 && !isDragging;
+  const showProvSubInfo = zoom >= 4.2 && !isDragging;
+  const showRivers = zoom >= 2.4 && !isDragging;
+  const showCanals = zoom >= 2.8 && !isDragging;
+  const showStraits = zoom >= 3.2 && !isDragging;
+  const showBuildingBadges = zoom >= 4.2 && !isDragging;
+  const showCapitalDots = zoom >= 3.2 && !isDragging;
+  const showAntarcticBases = zoom >= 3.0 && !isDragging;
+  const showFullArmyCounters = zoom >= 2.8;
   const playerIso = state.playerCountryId;
   const selArmySet = selectedArmyIds.length > 0 ? new Set(selectedArmyIds) : null;
   const isHugeRadius = radius > Math.max(cw, ch) * 0.6;
@@ -1632,10 +1636,10 @@ export function drawOrthographicGlobe(
     const spPts = liveP.poly.map(([wx, wy]) => worldPtToSphere(wx, wy));
     ctx.beginPath();
     if (traceFrontRing(ctx, spPts, rx, ry, rz, ux, uy, uz, fx, fy, fz, cx, cy, radius)) {
-      ctx.fillStyle = state.countries[liveP.owner]?.color || '#64748b';
+      ctx.fillStyle = dominantFillByCore[liveP.owner] || '#1c2536';
       ctx.fill();
       if (isSelProv) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
         ctx.fill();
       } else if (isHovProv) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
@@ -1647,11 +1651,11 @@ export function drawOrthographicGlobe(
       ctx.strokeStyle = isSelProv
         ? '#fbbf24'
         : isHovProv
-        ? '#ffffff'
+        ? '#e2e8f0'
         : liveP.owner === playerIso
-        ? 'rgba(186, 230, 253, 0.94)'
-        : 'rgba(2, 6, 23, 0.9)';
-      ctx.lineWidth = isSelProv ? Math.max(1.8, 2.2 * effDpr) : borderLineW * 1.15;
+        ? 'rgba(56, 189, 248, 0.85)'
+        : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = isSelProv ? Math.max(1.6, 2.0 * effDpr) : Math.max(0.55, borderLineW * 0.78);
       ctx.stroke();
     }
 
@@ -1919,23 +1923,25 @@ export function drawOrthographicGlobe(
     ctx.stroke();
   }
 
-  // 6f. Antarctic Research Bases
-  for (let i = 0; i < cache.antarcticaBases.length; i++) {
-    const base = cache.antarcticaBases[i];
-    const vz = base.x * fx + base.y * fy + base.z * fz;
-    if (vz < 0.08) continue;
-    const bx = cx + (base.x * rx + base.y * ry + base.z * rz) * radius;
-    const by = cy - (base.x * ux + base.y * uy + base.z * uz) * radius;
-    if (bx < -20 || bx > cw + 20 || by < -20 || by > ch + 20) continue;
-    const isMine = base.countryIso3 === playerIso;
-    const sz = (isMine ? 3.8 : 2.8) * effDpr;
-    ctx.beginPath();
-    ctx.arc(bx, by, sz, 0, Math.PI * 2);
-    ctx.fillStyle = isMine ? '#f59e0b' : state.countries[base.countryIso3]?.color || '#38bdf8';
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = Math.max(0.7, 0.85 * effDpr);
-    ctx.stroke();
+  // 6f. Antarctic Research Bases (only shown when closely zoomed in)
+  if (showAntarcticBases) {
+    for (let i = 0; i < cache.antarcticaBases.length; i++) {
+      const base = cache.antarcticaBases[i];
+      const vz = base.x * fx + base.y * fy + base.z * fz;
+      if (vz < 0.08) continue;
+      const bx = cx + (base.x * rx + base.y * ry + base.z * rz) * radius;
+      const by = cy - (base.x * ux + base.y * uy + base.z * uz) * radius;
+      if (bx < -20 || bx > cw + 20 || by < -20 || by > ch + 20) continue;
+      const isMine = base.countryIso3 === playerIso;
+      const sz = (isMine ? 3.8 : 2.8) * effDpr;
+      ctx.beginPath();
+      ctx.arc(bx, by, sz, 0, Math.PI * 2);
+      ctx.fillStyle = isMine ? '#f59e0b' : state.countries[base.countryIso3]?.color || '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(0.7, 0.85 * effDpr);
+      ctx.stroke();
+    }
   }
 
   // 6g. Strategic Straits markers
@@ -1980,26 +1986,28 @@ export function drawOrthographicGlobe(
     }
   }
 
-  // 6h. Province Capital Stars & Building Mini-Badges
-  for (let i = 0; i < cache.provinces.length; i++) {
-    const p = cache.provinces[i];
-    if (cache.groupedCores.has(p.core) && !state.provinces[p.id]?.isCapital) continue;
-    const liveProv = state.provinces[p.id];
-    if (!Boolean(liveProv?.isCapital ?? p.isCapital)) continue;
-    const vz = p.centerX * fx + p.centerY * fy + p.centerZ * fz;
-    if (vz < 0.14) continue;
-    const sx = cx + (p.centerX * rx + p.centerY * ry + p.centerZ * rz) * radius;
-    const sy = cy - (p.centerX * ux + p.centerY * uy + p.centerZ * uz) * radius;
-    if (sx < -20 || sx > cw + 20 || sy < -20 || sy > ch + 20) continue;
-    const isMine = liveProv?.owner === playerIso;
-    const r = (isMine ? 3.8 : 2.5) * effDpr;
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fillStyle = isMine ? '#fbbf24' : '#f8fafc';
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = Math.max(0.75, 0.9 * effDpr);
-    ctx.stroke();
+  // 6h. Province Capital Stars & Building Mini-Badges (hidden when zoomed out to keep globe spotless)
+  if (showCapitalDots) {
+    for (let i = 0; i < cache.provinces.length; i++) {
+      const p = cache.provinces[i];
+      if (cache.groupedCores.has(p.core) && !state.provinces[p.id]?.isCapital) continue;
+      const liveProv = state.provinces[p.id];
+      if (!Boolean(liveProv?.isCapital ?? p.isCapital)) continue;
+      const vz = p.centerX * fx + p.centerY * fy + p.centerZ * fz;
+      if (vz < 0.14) continue;
+      const sx = cx + (p.centerX * rx + p.centerY * ry + p.centerZ * rz) * radius;
+      const sy = cy - (p.centerX * ux + p.centerY * uy + p.centerZ * uz) * radius;
+      if (sx < -20 || sx > cw + 20 || sy < -20 || sy > ch + 20) continue;
+      const isMine = liveProv?.owner === playerIso;
+      const r = (isMine ? 3.8 : 2.5) * effDpr;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fillStyle = isMine ? '#fbbf24' : '#f8fafc';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(0.75, 0.9 * effDpr);
+      ctx.stroke();
+    }
   }
 
   if (showBuildingBadges) {
@@ -2373,25 +2381,6 @@ export function drawOrthographicGlobe(
   for (const st of stackMap.values()) {
     const ownerColor = state.countries[st.ownerId]?.color || '#64748b';
     if (!showFullArmyCounters && !st.hasSelected && !st.isWarEnemy) {
-      const dr = (st.isMine ? 4.4 : 3.4) * effDpr;
-      ctx.beginPath();
-      ctx.arc(st.sx, st.sy, dr, 0, Math.PI * 2);
-      ctx.fillStyle = st.isMine ? '#38bdf8' : ownerColor;
-      ctx.fill();
-      ctx.strokeStyle = '#020617';
-      ctx.lineWidth = 1.0 * effDpr;
-      ctx.stroke();
-      if (outArmyHits) {
-        outArmyHits.push({
-          cssX: st.sx / effDpr,
-          cssY: st.sy / effDpr,
-          cssHW: 8,
-          cssHH: 8,
-          provId: st.provId,
-          armyIds: st.armies.map((u) => u.id),
-          mineIds: st.armies.filter((u) => u.ownerId === playerIso).map((u) => u.id),
-        });
-      }
       continue;
     }
 
@@ -2400,51 +2389,53 @@ export function drawOrthographicGlobe(
       ? fmtShortMp(st.totalMp)
       : formatMaskedManpower(st.totalMp, intelVis);
 
-    const badgeW = Math.max(38, 36 + mpLabel.length * 4.5) * effDpr;
-    const badgeH = 18 * effDpr;
+    const badgeW = Math.max(42, 38 + mpLabel.length * 4.6) * effDpr;
+    const badgeH = 18.5 * effDpr;
     const bx = st.sx - badgeW * 0.5;
     const by = st.sy - badgeH * 0.5;
 
     ctx.save();
     if (st.hasSelected) {
-      ctx.shadowColor = '#fbbf24';
-      ctx.shadowBlur = 12 * effDpr;
+      ctx.shadowColor = 'rgba(251, 191, 36, 0.65)';
+      ctx.shadowBlur = 11 * effDpr;
     } else {
       ctx.shadowColor = 'rgba(2, 6, 23, 0.72)';
       ctx.shadowBlur = 5 * effDpr;
       ctx.shadowOffsetY = 1.5 * effDpr;
     }
-    drawRoundedRectPath(ctx, bx, by, badgeW, badgeH, 4.5 * effDpr);
+    drawRoundedRectPath(ctx, bx, by, badgeW, badgeH, 4 * effDpr);
     ctx.fillStyle = st.isWarEnemy
-      ? 'rgba(136, 19, 55, 0.94)'
+      ? 'rgba(54, 14, 24, 0.95)'
       : st.isNaval
-      ? 'rgba(12, 42, 74, 0.94)'
-      : 'rgba(15, 23, 42, 0.94)';
+      ? 'rgba(9, 32, 56, 0.95)'
+      : st.isMine
+      ? 'rgba(12, 24, 46, 0.95)'
+      : 'rgba(15, 23, 42, 0.93)';
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = st.hasSelected ? '#fbbf24' : st.isWarEnemy ? '#fb7185' : st.isMine ? '#38bdf8' : '#475569';
-    ctx.lineWidth = (st.hasSelected ? 1.8 : 1.05) * effDpr;
+    ctx.strokeStyle = st.hasSelected ? '#fbbf24' : st.isWarEnemy ? '#fb7185' : st.isMine ? (st.isNaval ? '#7dd3fc' : '#60a5fa') : '#475569';
+    ctx.lineWidth = (st.hasSelected ? 1.8 : 0.95) * effDpr;
     ctx.stroke();
 
     // Subtle glass top highlight
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.fillRect(bx + 4 * effDpr, by + 1 * effDpr, badgeW - 8 * effDpr, 2 * effDpr);
+    ctx.fillRect(bx + 3.5 * effDpr, by + 1 * effDpr, badgeW - 7 * effDpr, 1.8 * effDpr);
 
-    // Owner color stripe
-    ctx.fillStyle = ownerColor;
-    ctx.fillRect(bx + 1.5 * effDpr, by + 2.5 * effDpr, 3 * effDpr, badgeH - 5 * effDpr);
+    // Sleek allegiance accent stripe (matches 2D tactical counters)
+    ctx.fillStyle = st.isWarEnemy ? '#f43f5e' : st.isMine ? (st.isNaval ? '#38bdf8' : '#3b82f6') : ownerColor;
+    ctx.fillRect(bx + 1.4 * effDpr, by + 2.5 * effDpr, 2.5 * effDpr, badgeH - 5.2 * effDpr);
 
     // Unit glyph + manpower
     ctx.font = `700 ${Math.round(9.4 * effDpr)}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = st.isNaval ? '#7dd3fc' : '#fde68a';
-    ctx.fillText(unitGlyph(st.primaryType), bx + 6.5 * effDpr, st.sy + 0.3 * effDpr);
+    ctx.fillText(unitGlyph(st.primaryType), bx + 6.5 * effDpr, st.sy + 0.1 * effDpr);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(mpLabel, bx + badgeW - 4.5 * effDpr, st.sy + 0.3 * effDpr);
+    ctx.fillText(mpLabel, bx + badgeW - 4.5 * effDpr, st.sy + 0.1 * effDpr);
 
     // Stack count tag
     if (st.armies.length > 1) {

@@ -676,6 +676,73 @@ export function banPoliticalParty(state: GameState, countryId: string, partyId: 
   return { ok: true, msg: `${p.name} yargı kararıyla kapatıldı.` };
 }
 
+export function formPartyAlliance(
+  state: GameState,
+  countryId: string,
+  partyId: string
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c || c.isStatelessOrg) return { ok: false, msg: 'Geçersiz ülke.' };
+  const campName = (c.economy.oppositionCampaign?.partyName || c.partyName || '').toLocaleLowerCase('tr-TR');
+  const myParty = c.isOppositionMode
+    ? c.parties.find((x) => x.name.toLocaleLowerCase('tr-TR') === campName) || c.parties.find((x) => !x.isRuling)
+    : c.parties.find((x) => x.isRuling) || c.parties[0];
+  const target = c.parties.find((x) => x.id === partyId);
+  if (!myParty || !target || myParty.id === target.id) return { ok: false, msg: 'Geçersiz parti seçimi.' };
+  if (target.isBanned) return { ok: false, msg: 'Kapatılmış partiyle ittifak kurulamaz.' };
+  const myBlocName = myParty.allianceName || (c.isOppositionMode ? 'Muhalefet İttifakı' : 'İktidar İttifakı');
+  const myBlocColor = myParty.allianceColor || (c.isOppositionMode ? '#38bdf8' : '#f59e0b');
+  if (target.allianceName && target.allianceName === myBlocName) {
+    return { ok: false, msg: `${target.name} zaten ittifakınızda.` };
+  }
+  if (!myParty.allianceName) {
+    myParty.allianceName = myBlocName;
+    myParty.allianceColor = myBlocColor;
+  }
+  target.allianceName = myBlocName;
+  target.allianceColor = myBlocColor;
+  c.stability = Math.min(100, c.stability + 3);
+  c.legitimacy = Math.min(100, c.legitimacy + 2);
+  if (c.parliament && !c.isOppositionMode) {
+    const bonusSeats = Math.max(8, Math.round((c.parliament.totalSeats * Math.min(25, target.popularity)) / 100));
+    c.parliament.rulingSeats = Math.min(c.parliament.totalSeats - 10, c.parliament.rulingSeats + bonusSeats);
+  }
+  return {
+    ok: true,
+    msg: `${target.name} ile "${myBlocName}" kuruldu/genişletildi (+3 İstikrar, +2 Meşruiyet).`,
+  };
+}
+
+export function breakPartyAlliance(
+  state: GameState,
+  countryId: string,
+  partyId: string
+): { ok: boolean; msg: string } {
+  const c = state.countries[countryId];
+  if (!c || c.isStatelessOrg) return { ok: false, msg: 'Geçersiz ülke.' };
+  const campName = (c.economy.oppositionCampaign?.partyName || c.partyName || '').toLocaleLowerCase('tr-TR');
+  const myParty = c.isOppositionMode
+    ? c.parties.find((x) => x.name.toLocaleLowerCase('tr-TR') === campName) || c.parties.find((x) => !x.isRuling)
+    : c.parties.find((x) => x.isRuling) || c.parties[0];
+  const target = c.parties.find((x) => x.id === partyId);
+  if (!myParty || !target || myParty.id === target.id) return { ok: false, msg: 'Geçersiz parti seçimi.' };
+  if (!target.allianceName || target.allianceName !== myParty.allianceName) {
+    return { ok: false, msg: `${target.name} ile aktif ittifakınız yok.` };
+  }
+  const oldBloc = target.allianceName;
+  target.allianceName = undefined;
+  target.allianceColor = undefined;
+  c.stability = Math.max(5, c.stability - 2);
+  if (c.parliament && !c.isOppositionMode) {
+    const lostSeats = Math.max(8, Math.round((c.parliament.totalSeats * Math.min(25, target.popularity)) / 100));
+    c.parliament.rulingSeats = Math.max(25, c.parliament.rulingSeats - lostSeats);
+  }
+  return {
+    ok: true,
+    msg: `${target.name} ile "${oldBloc}" ittifakı sonlandırıldı (-2 İstikrar).`,
+  };
+}
+
 export function oppositionAttemptCoup(
   state: GameState,
   countryId: string,

@@ -477,7 +477,17 @@ export interface ParliamentMotionDef {
     | 'defense_surge'
     | 'foreign_loan_mandate'
     | 'strait_defense_act'
-    | 'public_welfare_act';
+    | 'public_welfare_act'
+    | 'tax_relief_act'
+    | 'green_energy_act'
+    | 'education_reform_act'
+    | 'healthcare_expansion_act'
+    | 'infrastructure_stimulus_act'
+    | 'anti_corruption_act'
+    | 'press_freedom_act'
+    | 'internal_security_act'
+    | 'environment_protection_act'
+    | 'affordable_housing_act';
   titleTR: string;
   titleEN: string;
   descTR: string;
@@ -577,6 +587,96 @@ export const PARLIAMENT_MOTIONS_CATALOG: ParliamentMotionDef[] = [
     difficultyPenalty: -8,
     cooldownDays: 180,
   },
+  {
+    id: 'tax_relief_act',
+    titleTR: 'Vergi İndirimi & Yatırım Teşvik Yasası',
+    titleEN: 'Tax Relief & Investment Incentive Act',
+    descTR: 'Halk memnuniyetini artırır, huzursuzluğu düşürür; hazineden kısa vadeli feragat sağlar (-$3.000).',
+    descEN: 'Boosts approval and reduces unrest (-$3,000 treasury).',
+    difficultyPenalty: -4,
+    cooldownDays: 150,
+  },
+  {
+    id: 'green_energy_act',
+    titleTR: 'Yenilenebilir Enerji & İklim Dönüşüm Paketi',
+    titleEN: 'Green Energy & Climate Transition Act',
+    descTR: 'Enflasyonu ve dışa bağımlılığı baskılar, uluslararası itibarı yükseltir (-$4.500).',
+    descEN: 'Lowers inflation pressure and raises international standing (-$4,500).',
+    difficultyPenalty: -10,
+    cooldownDays: 180,
+  },
+  {
+    id: 'education_reform_act',
+    titleTR: 'Eğitim, Bilim & Teknoloji Seferberliği',
+    titleEN: 'Education, Science & Tech Reform',
+    descTR: '+35 Bilim Puanı ve +3 İstikrar kazandırır (-$4.000).',
+    descEN: 'Grants +35 Research Points and +3 Stability (-$4,000).',
+    difficultyPenalty: -6,
+    cooldownDays: 180,
+  },
+  {
+    id: 'healthcare_expansion_act',
+    titleTR: 'Ücretsiz Sağlık & Hastane Erişim Yasası',
+    titleEN: 'Universal Healthcare Expansion Act',
+    descTR: 'İstikrar +5, Meşruiyet +4, Huzursuzluk -5 (-$4.500).',
+    descEN: 'Stability +5, Legitimacy +4, Unrest -5 (-$4,500).',
+    difficultyPenalty: -5,
+    cooldownDays: 180,
+  },
+  {
+    id: 'infrastructure_stimulus_act',
+    titleTR: 'Ulaşım, Demiryolu & Altyapı Yatırım Yasası',
+    titleEN: 'Transport & Infrastructure Stimulus',
+    descTR: 'Rastgele 3 ilde refah ve sadakati artırır, ekonomiyi canlandırır (-$5.000).',
+    descEN: 'Boosts loyalty & growth across 3 provinces (-$5,000).',
+    difficultyPenalty: -8,
+    cooldownDays: 180,
+  },
+  {
+    id: 'anti_corruption_act',
+    titleTR: 'Şeffaflık & Yolsuzlukla Mücadele Yasası',
+    titleEN: 'Transparency & Anti-Corruption Act',
+    descTR: 'Meşruiyet +8, İstikrar +3, Hazineye geri kazanım +$4.000 (Bazı çevreler tepki gösterir).',
+    descEN: 'Legitimacy +8, Stability +3, recovers $4,000 to treasury.',
+    difficultyPenalty: -20,
+    cooldownDays: 210,
+  },
+  {
+    id: 'press_freedom_act',
+    titleTR: 'Basın Özgürlüğü & İfade Hakları Yasası',
+    titleEN: 'Press Freedom & Civil Rights Act',
+    descTR: 'Dış ilişkileri (+4) ve meşruiyeti (+5) güçlendirir, huzursuzluğu düşürür.',
+    descEN: 'Improves foreign relations (+4) & legitimacy (+5), lowers unrest.',
+    difficultyPenalty: -12,
+    cooldownDays: 180,
+  },
+  {
+    id: 'internal_security_act',
+    titleTR: 'İç Güvenlik & Siber Savunma Yasası',
+    titleEN: 'Internal Security & Cyber Defense Act',
+    descTR: 'Huzursuzluğu -8 düşürür, güvenlik kapasitesini artırır (-$3.200, -2 Meşruiyet).',
+    descEN: 'Reduces unrest by -8 (-$3,200, -2 Legitimacy).',
+    difficultyPenalty: -14,
+    cooldownDays: 150,
+  },
+  {
+    id: 'environment_protection_act',
+    titleTR: 'Su, Tarım & Çevre Koruma Yasası',
+    titleEN: 'Water, Agriculture & Environment Act',
+    descTR: 'Gıda stokunu (+45) artırır, istikrara +3 katkı verir (-$2.800).',
+    descEN: 'Adds +45 food reserve and +3 Stability (-$2,800).',
+    difficultyPenalty: -6,
+    cooldownDays: 180,
+  },
+  {
+    id: 'affordable_housing_act',
+    titleTR: 'Sosyal Konut & Kira Dengeleme Yasası',
+    titleEN: 'Affordable Housing & Rent Relief Act',
+    descTR: 'Huzursuzluk -7, İstikrar +4, enflasyon baskısı -1.5 puan (-$4.200).',
+    descEN: 'Unrest -7, Stability +4, Inflation -1.5 (-$4,200).',
+    difficultyPenalty: -7,
+    cooldownDays: 180,
+  },
 ];
 
 export function submitParliamentMotion(
@@ -668,6 +768,63 @@ export function submitParliamentMotion(
     c.stability = Math.min(100, c.stability + 6);
     c.unrest = Math.max(0, c.unrest - 6);
     c.legitimacy = Math.min(100, c.legitimacy + 4);
+  } else if (motionId === 'tax_relief_act') {
+    if (c.economy.treasury < 3000) return { ok: false, passed: false, msgTR: 'Vergi indirimi paketi için yeterli bütçe yok.', msgEN: 'Insufficient budget for tax relief.' };
+    c.economy.treasury -= 3000;
+    c.unrest = Math.max(0, c.unrest - 6);
+    c.stability = Math.min(100, c.stability + 4);
+    c.legitimacy = Math.min(100, c.legitimacy + 3);
+  } else if (motionId === 'green_energy_act') {
+    if (c.economy.treasury < 4500) return { ok: false, passed: false, msgTR: 'Yeşil enerji paketi için yeterli bütçe yok.', msgEN: 'Insufficient budget for green energy.' };
+    c.economy.treasury -= 4500;
+    c.economy.inflation = Math.max(0.5, +(c.economy.inflation - 2.0).toFixed(1));
+    c.legitimacy = Math.min(100, c.legitimacy + 4);
+  } else if (motionId === 'education_reform_act') {
+    if (c.economy.treasury < 4000) return { ok: false, passed: false, msgTR: 'Eğitim reformu için yeterli bütçe yok.', msgEN: 'Insufficient budget for education reform.' };
+    c.economy.treasury -= 4000;
+    c.researchPoints = (c.researchPoints || 0) + 35;
+    c.stability = Math.min(100, c.stability + 3);
+  } else if (motionId === 'healthcare_expansion_act') {
+    if (c.economy.treasury < 4500) return { ok: false, passed: false, msgTR: 'Sağlık reformu için yeterli bütçe yok.', msgEN: 'Insufficient budget for healthcare reform.' };
+    c.economy.treasury -= 4500;
+    c.stability = Math.min(100, c.stability + 5);
+    c.legitimacy = Math.min(100, c.legitimacy + 4);
+    c.unrest = Math.max(0, c.unrest - 5);
+  } else if (motionId === 'infrastructure_stimulus_act') {
+    if (c.economy.treasury < 5000) return { ok: false, passed: false, msgTR: 'Altyapı paketi için yeterli bütçe yok.', msgEN: 'Insufficient budget for infrastructure stimulus.' };
+    c.economy.treasury -= 5000;
+    const owned = Object.values(state.provinces).filter((p) => p.owner === countryId).slice(0, 3);
+    for (const p of owned) {
+      p.loyalty = Math.min(100, (p.loyalty || 70) + 6);
+      p.unrest = Math.max(0, (p.unrest || 0) - 5);
+    }
+    c.stability = Math.min(100, c.stability + 3);
+  } else if (motionId === 'anti_corruption_act') {
+    c.economy.treasury += 4000;
+    c.legitimacy = Math.min(100, c.legitimacy + 8);
+    c.stability = Math.min(100, c.stability + 3);
+  } else if (motionId === 'press_freedom_act') {
+    c.legitimacy = Math.min(100, c.legitimacy + 5);
+    c.unrest = Math.max(0, c.unrest - 4);
+    for (const rel of Object.values(c.relations)) {
+      rel.score = Math.min(100, rel.score + 4);
+    }
+  } else if (motionId === 'internal_security_act') {
+    if (c.economy.treasury < 3200) return { ok: false, passed: false, msgTR: 'İç güvenlik yasası için yeterli bütçe yok.', msgEN: 'Insufficient budget for security act.' };
+    c.economy.treasury -= 3200;
+    c.unrest = Math.max(0, c.unrest - 8);
+    c.legitimacy = Math.max(5, c.legitimacy - 2);
+  } else if (motionId === 'environment_protection_act') {
+    if (c.economy.treasury < 2800) return { ok: false, passed: false, msgTR: 'Çevre koruma yasası için yeterli bütçe yok.', msgEN: 'Insufficient budget for environment act.' };
+    c.economy.treasury -= 2800;
+    c.economy.resources.food = (c.economy.resources.food || 0) + 45;
+    c.stability = Math.min(100, c.stability + 3);
+  } else if (motionId === 'affordable_housing_act') {
+    if (c.economy.treasury < 4200) return { ok: false, passed: false, msgTR: 'Sosyal konut yasası için yeterli bütçe yok.', msgEN: 'Insufficient budget for housing act.' };
+    c.economy.treasury -= 4200;
+    c.unrest = Math.max(0, c.unrest - 7);
+    c.stability = Math.min(100, c.stability + 4);
+    c.economy.inflation = Math.max(0.5, +(c.economy.inflation - 1.5).toFixed(1));
   }
 
   pol.lastBillDay = state.day;
@@ -960,6 +1117,23 @@ export function inviteCountryToJoinWar(
   const relToInviter = target.relations?.[inviterId]?.score ?? 0;
   const relToEnemy = mainEnemyId ? (target.relations?.[mainEnemyId]?.score ?? 0) : 0;
   const isAlly = (inviter.relations?.[targetCountryId]?.allianceUntilDay || 0) > state.day;
+  const isAllyOfEnemy = enemyIds.some(
+    (eId) => (target.relations?.[eId]?.allianceUntilDay || 0) > state.day
+  );
+  const goodWithBothSides =
+    (relToInviter >= 15 && relToEnemy >= 15) ||
+    enemyIds.every((eId) => (target.relations?.[eId]?.score ?? 0) >= 20);
+
+  // Neutrality right: if the called country has good relations (or an active alliance) with both sides,
+  // it can decline the call to war instead of automatically backing an aggressive expansion.
+  if (isAllyOfEnemy || (goodWithBothSides && (onAtk || relToEnemy >= 30))) {
+    return {
+      ok: true,
+      joined: false,
+      msgTR: `${target.nameTR} her iki ülkeyle de ilişkileri iyi olduğu için tarafsızlık hakkını kullandı ve savaşa katılmadı (${inviter.nameTR}: ${relToInviter}, karşı taraf: ${relToEnemy}).`,
+      msgEN: `${target.nameEN} invoked neutrality due to good relations with both sides and declined the call to war (${inviter.nameEN}: ${relToInviter}, opponent: ${relToEnemy}).`,
+    };
+  }
 
   const willing = isAlly || (relToInviter >= 25 && relToEnemy <= -15) || relToEnemy <= -45;
   if (!willing) {
@@ -1305,6 +1479,10 @@ export function processAiStateOrgsAndWarJoinsMonthly(state: GameState): NewsItem
       if (war.attackers.length + war.defenders.length >= 10) break;
       const allyAtk = war.attackers.some((id) => (c.relations?.[id]?.allianceUntilDay || 0) > state.day);
       const allyDef = war.defenders.some((id) => (c.relations?.[id]?.allianceUntilDay || 0) > state.day);
+      const goodAtk = war.attackers.some((id) => (c.relations?.[id]?.score ?? 0) >= 15);
+      const goodDef = war.defenders.some((id) => (c.relations?.[id]?.score ?? 0) >= 15);
+      // AI neutrality: if allied or friendly with both warring sides, stay neutral!
+      if ((allyAtk && allyDef) || (goodAtk && goodDef)) continue;
       const hateDef = war.defenders.some((id) => (c.relations?.[id]?.score ?? 0) <= -65);
       const hateAtk = war.attackers.some((id) => (c.relations?.[id]?.score ?? 0) <= -65);
       const side: 'attackers' | 'defenders' | null =
